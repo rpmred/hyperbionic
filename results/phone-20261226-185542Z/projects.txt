@@ -1,0 +1,18 @@
+INSTRUMENTATION_STATUS: record={"suite":"projects","pairs":0,"model":"Pixel 11 Pro XL","sdk":37,"target":37,"uid":10618,"pid":3766,"fingerprint":"google\/kodiak\/kodiak:17\/CP4A.261205.008.B2\/16937301:user\/release-keys","image":"e713fd9950939e1e3eda555514bfa09787af31d44fd316a9e67e3589b9fa0841"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"node","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"node=26.15.1 addon+package=42 child=42 link=ok localhost=ok","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10618,"pid":3797,"pair":-2,"ns":4220254711,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"python.wheel","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"wheel=42","err":"Cannot read termcap database;\nusing dumb terminal settings.","stdoutTruncated":0,"stderrTruncated":0,"uid":10618,"pid":3797,"pair":-2,"ns":8460359527,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"python.pool","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"python=3.15.3 sqlite=42 pool=36 shm=ok","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10618,"pid":3797,"pair":-2,"ns":822820015,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"go.pure","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"go=1.27.5 reads=1024 child=42","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10618,"pid":3797,"pair":-2,"ns":14375082951,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"go.cgo","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"cgo sqlite=42","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10618,"pid":3797,"pair":-2,"ns":3142532721,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"sqlite.clean","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"3.55.0|42","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10618,"pid":3797,"pair":-2,"ns":6180267197,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"sqlite.incremental","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"3.55.0|42","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10618,"pid":3797,"pair":-2,"ns":1628240823,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: failures=0
+INSTRUMENTATION_CODE: -1

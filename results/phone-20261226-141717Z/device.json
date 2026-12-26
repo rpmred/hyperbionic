@@ -1,0 +1,46 @@
+{
+  "apk": "11295d05870838ae40527cf8966104fb283376fc0f485a69791424410afa3cd8",
+  "image": "8a0334a9e499d5bf226db1203234923b69ba53f6819525c47f1fb5312ed8b70e",
+  "fingerprint": "google/kodiak/kodiak:17/CP4A.261205.008.B2/16937301:user/release-keys",
+  "pageSize": 4096,
+  "kernel": "6.12.81-android16-6-gda51e9e59a3c-ab16583845-4k",
+  "app": "dev.hyperbionic.lab",
+  "commands": [
+    [
+      "smoke",
+      0
+    ],
+    [
+      "reopen",
+      0
+    ],
+    [
+      "faults",
+      0
+    ],
+    [
+      "crash",
+      0
+    ],
+    [
+      "recovery",
+      0
+    ],
+    [
+      "projects",
+      0
+    ],
+    [
+      "saved",
+      0
+    ],
+    [
+      "direct",
+      30
+    ],
+    [
+      "linux",
+      30
+    ]
+  ]
+}

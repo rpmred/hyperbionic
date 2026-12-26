@@ -1,0 +1,6 @@
+INSTRUMENTATION_STATUS: record={"suite":"faults","pairs":0,"model":"Pixel 11 Pro XL","sdk":37,"target":37,"uid":10624,"pid":5463,"fingerprint":"google\/kodiak\/kodiak:17\/CP4A.261205.008.B2\/16937301:user\/release-keys","image":"e713fd9950939e1e3eda555514bfa09787af31d44fd316a9e67e3589b9fa0841"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"faults.storage","ok":true,"uid":10624,"pid":5483,"error":0,"cleanup":0,"out":"space digest publication quarantine=ok","pair":-2,"ns":69073202,"interactive":true,"savePower":false,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: failures=0
+INSTRUMENTATION_CODE: -1

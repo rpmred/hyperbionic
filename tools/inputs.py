@@ -1,4 +1,5 @@
 """Populate a content-checked cache. Package installation scripts are never executed."""
+
 import hashlib
 import json
 from concurrent.futures import ThreadPoolExecutor
@@ -17,8 +18,11 @@ def digest(path, algorithm="sha256"):
 
 
 def verify_vendor():
-    actual = {str(f.relative_to(ROOT)): digest(f) for f in (ROOT / "vendor/tawcroot").rglob("*")
-              if f.is_file()}
+    actual = {
+        str(f.relative_to(ROOT)): digest(f)
+        for f in (ROOT / "vendor/tawcroot").rglob("*")
+        if f.is_file()
+    }
     if actual != LOCK["tawcroot"]["files"]:
         raise ValueError("Vendored source differs from inputs.lock")
 
@@ -33,9 +37,23 @@ def fetch(offline):
         algorithm = spec.get("algorithm", "sha256")
         if not dest.exists() and not offline:
             with tempfile.TemporaryDirectory(dir=CACHE) as directory:
-                payload=Path(directory)/"part"
-                sp.run(["curl", "-fsSL", "--proto", "=https", "--retry", "2",
-                        "--max-time", "180", spec["url"], "-o", payload], check=True)
+                payload = Path(directory) / "part"
+                sp.run(
+                    [
+                        "curl",
+                        "-fsSL",
+                        "--proto",
+                        "=https",
+                        "--retry",
+                        "2",
+                        "--max-time",
+                        "180",
+                        spec["url"],
+                        "-o",
+                        payload,
+                    ],
+                    check=True,
+                )
                 if digest(payload, algorithm) != spec["digest"]:
                     raise ValueError(f"{name} download changed")
                 Path(payload).replace(dest)
@@ -45,7 +63,9 @@ def fetch(offline):
 
     with ThreadPoolExecutor(5) as pool:
         list(pool.map(verify, LOCK["artifacts"].items()))
-    print("Verified", len(LOCK["artifacts"]), "artifacts and vendored source", flush=True)
+    print(
+        "Verified", len(LOCK["artifacts"]), "artifacts and vendored source", flush=True
+    )
 
 
 if __name__ == "__main__":

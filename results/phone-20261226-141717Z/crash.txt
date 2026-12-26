@@ -1,0 +1,6 @@
+INSTRUMENTATION_STATUS: record={"suite":"crash","pairs":0,"model":"Pixel 11 Pro XL","sdk":37,"target":37,"uid":10618,"pid":27838,"fingerprint":"google\/kodiak\/kodiak:17\/CP4A.261205.008.B2\/16937301:user\/release-keys","image":"8a0334a9e499d5bf226db1203234923b69ba53f6819525c47f1fb5312ed8b70e"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"faults.crash","ok":true,"uid":10618,"pid":27852,"error":0,"cleanup":0,"out":"worker disconnected","pair":-2,"ns":56828645,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: failures=0
+INSTRUMENTATION_CODE: -1

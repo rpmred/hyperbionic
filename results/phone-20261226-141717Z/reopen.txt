@@ -1,0 +1,8 @@
+INSTRUMENTATION_STATUS: record={"suite":"reopen","pairs":0,"model":"Pixel 11 Pro XL","sdk":37,"target":37,"uid":10618,"pid":27705,"fingerprint":"google\/kodiak\/kodiak:17\/CP4A.261205.008.B2\/16937301:user\/release-keys","image":"8a0334a9e499d5bf226db1203234923b69ba53f6819525c47f1fb5312ed8b70e"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"direct.reopen","route":1,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"sqlite=42","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10618,"pid":27721,"pair":-2,"ns":148555232,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"linux.reopen","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10618,"pid":27721,"pair":-2,"ns":168231144,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: failures=0
+INSTRUMENTATION_CODE: -1

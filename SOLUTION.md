@@ -1,8 +1,8 @@
 # Hyperbionic engineering implementation plan
 
-**Decision record · 26 December 2026 · Personal research · Plan ready for implementation**
+**Decision record · 26 December 2026 · Personal research · Integrated research APK built · Linux performance gate failed**
 
-[Phone evidence](REVIEW.md) · [121-issue map](COVERAGE.md) · [Original brief](What%20breaks%20when%20you%20compile%20for%20Android%20Node%2C%20Python%2C%20Go.md) · [Project research](RESEARCH.md)
+[Build and run](docs/implementation.md) · [Integrated results](docs/qualification.md) · [Original pilot](REVIEW.md) · [121-issue map](COVERAGE.md) · [Original brief](What%20breaks%20when%20you%20compile%20for%20Android%20Node%2C%20Python%2C%20Go.md) · [Project research](RESEARCH.md)
 
 ## Decision
 
@@ -23,24 +23,25 @@ Target stock ARM64 Android, target SDK 37, ordinary app identity, no special gra
 
 ## One repository
 
-This is the **target tree**. The current directory holds research, a comparative pilot and source checkouts. The production tree has not been created. Keep the original brief, plan and evidence together. Exclude unrelated workspace files, local keys, caches, downloaded binaries and nested Git repositories.
+The integrated build uses this tree. The original brief, plan and evidence stay together. Keys, caches, downloaded binaries and reference checkouts stay outside version control.
 
 ```text
 hyperbionic/
   hb                       single build, test and reporting entry point
   inputs.lock              toolchains, artifacts, source revisions and digests
-  app/                     Android application, private service, JNI, packaging
-  host/                    C job API, routing, process supervision, workspace lifecycle
+  app/                     Android application, private service and workspace lifecycle
+  host/                    C job API, JNI and process supervision
   sdk/                     NDK toolchain overlay, feature probes, optional POSIX support
-  linux/                   Hyperbionic adapter, workspace format, compatibility tests
+  linux/                   Hyperbionic launch adapter
   vendor/tawcroot/         pinned production source subset and provenance
   tools/                   ELF verification, manifests, fixture packaging, result validation
   tests/                   contract, fault, workload and phone instrumentation tests
-  research/                frozen comparison harness and optional Shroot reproduction
-  docs/                    plan, original brief, issue decisions and benchmark evidence
+  projects/                trusted project manifests and sources
+  pilot/ and research/     comparison harness and reference checkout notes
+  docs/ and results/       usage, qualification and raw phone evidence
 ```
 
-**Build contract.** Use a checked-in Gradle wrapper for the Android app, NDK CMake for the host and SDK, and an isolated Make target for the freestanding Linux executable. One root `hb` command drives them. Pin the pilot’s NDK 28.2.13676358, Android SDK 37 and build-tools 36.0.0 initially. Record JDK, compiler and fixture versions. `hb fetch` verifies locked artifacts. After provisioning, `hb build --offline` produces one signed research APK, dependency manifest and symbols. `hb verify` checks packaging and contracts. `hb qualify --serial DEVICE` collects physical-phone evidence. These are proposed interfaces. The [existing pilot](pilot/README.md) has its own reproduction commands.
+**Build contract.** Use a checked-in Gradle wrapper for the Android app, NDK CMake for the host and SDK, and an isolated Make target for the freestanding Linux executable. One root `hb` command drives them. Pin the pilot’s NDK 28.2.13676358, Android SDK 37 and build-tools 36.0.0 initially. Record JDK, compiler and fixture versions. `hb fetch` verifies locked artifacts. After provisioning, `hb build --offline` produces one signed research APK, dependency manifest and symbols. `hb verify` checks packaging and contracts. `hb qualify --serial DEVICE` collects physical-phone evidence. These commands are implemented in [hb](hb). The [existing pilot](pilot/README.md) has its own reproduction commands.
 
 **Ownership rule.** App code calls the host. The host chooses direct execution or launches the Linux adapter as a separate executable. The SDK supplies build-time support to direct clients. No guest libc enters the Android process. The normal build has no dependency on `references/`, `.work/`, the comparison harness, an upstream Git remote or Shroot helpers.
 
@@ -72,7 +73,7 @@ Direct clients use native Bionic whenever its behavior satisfies the contract. T
 
 ### Job, storage and service ownership
 
-- **Host.** A non-exported [Android service in a private process](https://developer.android.com/guide/components/processes-and-threads) owns job state under the app UID. The versioned C interface accepts artifact and workspace IDs, argv, environment, cwd, borrowed stream descriptors and deadline. Expose start, poll, cancel, wait and close. A single reaper owns each child. Return launch error, exit status, signal, cancellation and cleanup status separately. Drain bounded stdout and stderr independently. No shell interpolation.
+- **Host.** A non-exported [Android service in a private process](https://developer.android.com/guide/components/processes-and-threads) owns job state under the app UID. The service resolves job IDs before calling the [versioned C interface](host/include/hyperbionic.h) with the route, library and workspace paths, argv, environment and timeout. The host owns the capture pipes. Expose start, poll, cancel, wait and close. A single reaper owns each child. Return launch error, exit status, signal, cancellation and cleanup status separately. Drain bounded stdout and stderr independently. No shell interpolation.
 - **Lifecycle.** Validate → acquire workspace lease → start → supervise → reap → release. Cancellation requests termination, waits a bounded grace period, then escalates against the owned job. Verify descendant cleanup before reuse. Quarantine an uncertain workspace on timeout or service death. On restart, reconcile incomplete jobs and preserve diagnostics. A private process contains crashes and shares app authority. Only trusted code is in scope.
 - **Workspace.** Keep direct data separate from Linux workspace generations. Each Linux generation owns `rootfs/` **and its sibling** `tawcroot/`. [Hard-link contents live in the latter](https://github.com/wmww/tawc/blob/dbbb0028b95c229b61c32f65f5d3138e68b210e1/notes/tawcroot/link-emulation.md). Never bind one writable project into two generations. Quiesce jobs, settle pending journal entries, and preserve both directories in export and restore. Stage, validate, sync and publish without replacement. Switch the active generation atomically. Retain the previous generation until verification. Reconcile uncertain post-rename outcomes before retry. Never discard newer project writes during rollback.
 - **Services.** Supply an explicit private temporary directory, environment, time-zone and trust data. Resolve DNS and granted network visibility through supported host APIs where applicable. Keep configuration out of per-file and per-child JNI calls. The Linux broker owns guest IPC names. Require exclusive create, unlink, late close, quota and process-death tests. No cross-route shared namespace in the first version.
@@ -100,6 +101,10 @@ Each row ends in a complete, verifiable deliverable. The first three rows establ
 
 For every input, report Android source portability, Linux binary execution and on-phone build-and-run separately. Record the first unsupported stage, including upstream build graph errors or missing packages. The [issue map](COVERAGE.md) assigns all 121 original IDs to work or explicit limits. Close an ID only with a reproducible test and scope, or a documented exclusion. Keep test names and package recipes out of runtime policy.
 
+## Follow-up investment decision
+
+[New Pixel experiments](docs/performance.md) show that the original launch cost obscured the relative overhead of recovery and Linux compatibility. Repeat the measurements with exclusive device access because another benchmark session overlapped the final runs. Fund the Bionic launch experiment and crash-safe workspace work first. Budget 8–13 engineer-days for those investigations. The measured two-page file design is a cost prototype. Keep recovery enabled for persistent jobs. The Linux route remains experimental.
+
 ## Performance acceptance
 
 **Overhead = 100 × (candidate elapsed / matched native elapsed − 1).** Apply it separately to median and nearest-rank p95 using unrounded times. Both must be ≤8% for target, both ≤10% for acceptance. Any breach fails that workflow. Missing controls, incorrect results, lost records, incomplete cleanup and incomparable work cannot pass.
@@ -109,4 +114,4 @@ For every input, report Android source portability, Linux binary execution and o
 3. Alternate order, exclude a declared warmup and retain at least 30 valid pairs per condition. Report cold app startup, fresh commands, steady sessions and sustained work separately. Include all required setup, teardown and verification for each user-facing workflow. Log failures and repeat unstable series separately. Track memory, CPU, energy and thermals.
 4. Gate offline install, file traversal, command trees, clean build, incremental build and restart independently. Diagnostic counters belong in a separate build. Never divide by unrelated startup work, average away a breach or redefine a workflow to meet the cap.
 
-**Current status.** The source boundary, tested Linux development loop and performance limits are backed by phone evidence. The unified product host, comparison against bare Android application builds, full workload matrix and multi-device qualification remain implementation deliverables. The plan makes no forecast that optimization will recover the gap.
+**Current status.** The final APK passed all 39 functional and diagnostic jobs on one physical Pixel. In the 60-pair qualification, direct file traversal exceeded the 10% ceiling at p95. Linux file traversal and child launches exceeded the ceiling at both median and p95. Direct child launches and both compute cases passed. A separate 60-pair repeat met the 8% target on all three direct cases. Linux file traversal and child launches failed again. The [qualification report](docs/qualification.md) separates builds, repetitions and correctness checks. Multi-device evidence, matched project controls, reboot recovery and full platform coverage remain open.

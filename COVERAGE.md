@@ -1,5 +1,7 @@
 # Native ARM64 review of all 121 issues
 
+[Integrated APK and usage](docs/implementation.md) · [Measured support and limits](docs/qualification.md)
+
 [Solution plan](SOLUTION.md) · [Comparative research](RESEARCH.md) · [Source inventory](What%20breaks%20when%20you%20compile%20for%20Android%20Node%2C%20Python%2C%20Go.md)
 
 This map records the direct Android SDK baseline. For Linux binaries, evaluate selective OS emulation separately using the [workflow performance gates](SOLUTION.md#performance-acceptance). Each ID has one primary owner. **SDK** covers generic build, packaging and library work. **App** covers integration and policy. **Upstream** indicates a project, package or toolchain dependency the SDK cannot fix transparently. **Limit** denotes incompatible or unproven semantics. All rows require validation. No runtime-specific patches, CPU emulation or privileged VM access are assumed.
@@ -17,7 +19,7 @@ The [single-repository plan](SOLUTION.md#implementation-order) defines the build
 | `app/` | P28–P32, N11–N14, Y10, Y18–Y19, G14–G19 | Real device, resource visibility, trust data, permission denial, network change and resolver behavior. |
 | `tests/workloads/` | N17–N18, Y9, Y12–Y13, Y21–Y22, Y32, G22, G24–G27 | Document upstream feature selections, runtime-specific limitations, bindings, database behavior and excluded targets. |
 
-[Phone evidence](REVIEW.md#cost-inside-a-running-process) establishes an initial Linux C fixture for P14–P15, P18 and P25. A generated executable, plugin and linked file worked in that workspace. This leaves Android direct behavior, real extensions, package managers and reboot recovery distinct and open. The static Go read test is a regression fixture. It does not qualify Go 1.27.5.
+[Phone evidence](REVIEW.md#cost-inside-a-running-process) establishes an initial Linux C fixture for P14–P15, P18 and P25. A generated executable, plugin and linked file worked in that workspace. The [integrated project logs](results/phone-20261226-185542Z/projects.txt) add Linux evidence for N8 and N15 (self-launch and link identity), Y11 (spawn pool and shared memory), G27 (cgo SQLite) and G28 (build and run). The Android and Linux results have distinct scopes. Neither a working example nor an installed package closes an entire issue. Reboot recovery remains open.
 
 ## Platform
 

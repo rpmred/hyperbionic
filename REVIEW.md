@@ -1,5 +1,7 @@
 # Hyperbionic runtime decision · 26 December 2026
 
+[Integrated APK and usage](docs/implementation.md) · [Measured support and limits](docs/qualification.md)
+
 **The [engineering plan](SOLUTION.md) selects direct execution as the default.** TAWC is the one Linux compatibility component worth retaining for this project. The additional [phase measurements](#cost-inside-a-running-process) show why routing all software through it would miss the budget. Shroot contributed design and regression evidence. Neither engine meets the full performance budget.
 
 [Phone pilot and reproduction](pilot/README.md) · [Raw evidence](results/) · [Architecture](SOLUTION.md) · [Original 121 issues](COVERAGE.md)
@@ -51,7 +53,7 @@ These are medians of the corresponding samples. The sum row uses per-run sums. T
 
 **Build and persistence.** The [build run](results/diagnostic-build.txt) checked shared inode identity and link count, compiled two C objects with Debian TinyCC, linked and ran the program, changed one source, rebuilt only that object and relinked. The expected exit changed from 41 to 42. A separate dynamically linked guest loaded a generated shared library by name and called an exported function returning 57. The [next app invocation](results/diagnostic-phases.txt) rechecked the hard links, program and plugin before timing. These checks cover one controlled fixture. They do not measure equivalent native build performance, package installation, reboot durability or arbitrary extensions.
 
-**Single-repository feasibility.** I exported just `tawcroot/src`, `tawcroot/include` and `tawcroot/Makefile` from the pinned TAWC commit into a fresh directory, 100 files total. The NDK production target built without the app, compositor, other reference repositories or test library. The stripped 182,392-byte executable matched both measured APKs byte for byte. The full upstream test build separately depends on [cleat](references/tawc/deps/deps.list#L34). This verifies source separability. The product repository has not been created or populated.
+**Single-repository feasibility.** I exported just `tawcroot/src`, `tawcroot/include` and `tawcroot/Makefile` from the pinned TAWC commit into a fresh directory, 100 files total. The NDK production target built without the app, compositor, other reference repositories or test library. The stripped 182,392-byte executable matched both measured APKs byte for byte. The full upstream test build separately depends on [cleat](references/tawc/deps/deps.list#L34). This verifies source separability. The integrated repository now contains this subset under [vendor/tawcroot](vendor/tawcroot).
 
 [Reproduction instructions](pilot/diagnostics/README.md) · [Phase analyzer](pilot/diagnostics/analyze.py) · [Raw records](results/diagnostic-phases.txt)
 

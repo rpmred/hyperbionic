@@ -6,6 +6,15 @@ endif()
 include(sdk/probes.cmake)
 set(CMAKE_C_STANDARD 11)
 set(CMAKE_C_VISIBILITY_PRESET hidden)
+# A cached compiler and the current sysroot can have distinct SDK prefixes.
+# Keep both spellings out of DWARF and therefore the linker's build ID.
+cmake_path(GET CMAKE_C_COMPILER PARENT_PATH compiler_bin)
+cmake_path(GET compiler_bin PARENT_PATH compiler_prefix)
+cmake_path(GET CMAKE_SYSROOT PARENT_PATH sysroot_prefix)
+add_compile_options("-ffile-prefix-map=${CMAKE_SOURCE_DIR}=."
+                    "-fdebug-prefix-map=${compiler_prefix}=/llvm"
+                    "-fdebug-prefix-map=${sysroot_prefix}=/llvm"
+                    "-fdebug-compilation-dir=.")
 add_link_options(-Wl,-z,max-page-size=16384,-z,defs)
 add_library(hb SHARED host/job.c host/jni.c linux/adapter.c tests/native/control.c)
 target_include_directories(hb PRIVATE host/include linux)

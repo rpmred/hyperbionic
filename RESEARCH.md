@@ -1,5 +1,7 @@
 # Hyperbionic · what already runs on stock Android
 
+[Integrated APK and usage](docs/implementation.md) · [Measured support and limits](docs/qualification.md)
+
 26 December 2026 · [Revised plan](SOLUTION.md) · [121-issue inventory](COVERAGE.md)
 
 ## Research before the pilot

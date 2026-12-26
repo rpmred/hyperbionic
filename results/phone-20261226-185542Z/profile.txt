@@ -1,0 +1,12 @@
+INSTRUMENTATION_STATUS: record={"suite":"profile","pairs":0,"model":"Pixel 11 Pro XL","sdk":37,"target":37,"uid":10618,"pid":5478,"fingerprint":"google\/kodiak\/kodiak:17\/CP4A.261205.008.B2\/16937301:user\/release-keys","image":"e713fd9950939e1e3eda555514bfa09787af31d44fd316a9e67e3589b9fa0841"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"direct.setup","route":1,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"files=256","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10618,"pid":5495,"pair":-2,"ns":209252210,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"direct.phases","route":1,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=10752698 exec1=1171182 exec8=10068255 walk8=36161787","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10618,"pid":5495,"pair":-2,"ns":230011726,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"linux.setup","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"files=256","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10618,"pid":5495,"pair":-2,"ns":248393512,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"linux.phases","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=10971276 exec1=9323671 exec8=41782760 walk8=115239400","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10618,"pid":5495,"pair":-2,"ns":357842182,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: failures=0
+INSTRUMENTATION_CODE: -1

@@ -50,3 +50,4 @@
             stock arm64 // no root // no vm // no emulator // 8% overhead or bust
 ```
 
+[Build and run](docs/implementation.md) · [Pixel results and limits](docs/qualification.md) · [Performance investigation](docs/performance.md) · [Engineering plan](SOLUTION.md) · [121-issue map](COVERAGE.md)

@@ -1,0 +1,7 @@
+{
+  "abi": "linux",
+  "argv": ["/bin/sh", "/work/projects/example/build.sh"],
+  "requires": ["/usr/bin/gcc", "/bin/sh"],
+  "expect": "result=42",
+  "timeout": 30000
+}
