@@ -1,0 +1,126 @@
+package dev.hyperbionic.lab;
+
+import android.content.Context;
+import android.system.Os;
+import android.system.OsConstants;
+import java.io.*;
+import java.nio.channels.FileChannel;
+import java.nio.channels.FileLock;
+import java.nio.file.*;
+import java.security.*;
+import java.util.concurrent.TimeUnit;
+import java.util.zip.GZIPInputStream;
+
+final class Workspace implements AutoCloseable {
+    private final Context app;
+    private final Path base;
+    private final FileChannel lease;
+    private final FileLock lock;
+    private final String image;
+    private boolean linuxReady;
+    private static final long FREE_MARGIN = 64L * 1024 * 1024;
+    private final long imageBytes;
+
+    Workspace(Context context, String hash, long bytes) throws Exception {
+        app = context;
+        image = hash;
+        imageBytes = bytes;
+        if (!image.matches("[a-f0-9]{64}")) throw new IOException("invalid image digest");
+        base = context.getFilesDir().toPath();
+        lease = FileChannel.open(base.resolve("lease"), StandardOpenOption.WRITE, StandardOpenOption.CREATE);
+        lock = lease.tryLock();
+        if (lock == null) { lease.close(); throw new IOException("workspace busy"); }
+        Files.createDirectories(base.resolve("direct"));
+    }
+
+    private static void sync(Path dir) throws Exception {
+        FileDescriptor fd = Os.open(dir.toString(), OsConstants.O_RDONLY,0);
+        try { Os.fsync(fd); } finally { Os.close(fd); }
+    }
+
+    private static void write(Path path, String content) throws Exception {
+        Path tmp = Files.createTempFile(path.getParent(),"pending-",".tmp");
+        try (FileOutputStream stream = new FileOutputStream(tmp.toFile())) {
+            stream.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            stream.getFD().sync();
+        }
+        Files.move(tmp,path,StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
+        sync(path.getParent());
+    }
+
+    static void space(long free,long required) throws IOException {
+        if (required < 0 || free - FREE_MARGIN < required) throw new IOException("insufficient private storage");
+    }
+
+    private void install(Path generation) throws Exception {
+        space(base.toFile().getUsableSpace(),imageBytes);
+        Path stage = Files.createTempDirectory(base,"stage-");
+        Path root = Files.createDirectory(stage.resolve("rootfs"));
+        Path log = stage.resolve("install.log");
+        ProcessBuilder tar = new ProcessBuilder("/system/bin/tar","-xf","-","-C",root.toString());
+        tar.redirectErrorStream(true).redirectOutput(log.toFile());
+        Process child = tar.start();
+        MessageDigest sha = MessageDigest.getInstance("SHA-256");
+        try (DigestInputStream source = new DigestInputStream(app.getAssets().open("rootfs.tar.gz"),sha);
+             InputStream expanded = new GZIPInputStream(source,131072);
+             OutputStream out = child.getOutputStream()) {
+            byte[] buf = new byte[131072];
+            for (int n; (n=expanded.read(buf))!=-1;) out.write(buf,0,n);
+        } catch (Exception e) {
+            child.destroyForcibly();
+            throw new IOException("extract failed " + read(log),e);
+        }
+        if (!child.waitFor(120,TimeUnit.SECONDS)) {
+            child.destroyForcibly();
+            throw new IOException("extraction timed out");
+        }
+        String digest = String.format("%064x",new java.math.BigInteger(1,sha.digest()));
+        if (child.exitValue()!=0) throw new IOException("extraction failed "+read(log));
+        publish(stage, generation, digest);
+    }
+
+    void publish(Path stage, Path generation, String digest) throws Exception {
+        Path root=stage.resolve("rootfs");
+        if (!digest.equals(image) || !Files.isRegularFile(root.resolve("usr/bin/probe")))
+            throw new IOException("invalid image "+digest);
+        Files.createDirectory(stage.resolve("tawcroot"));
+        sync(root);
+        write(stage.resolve("complete"),image);
+        if (Files.exists(generation)) throw new IOException("generation exists");
+        Files.move(stage,generation,StandardCopyOption.ATOMIC_MOVE);
+        sync(base);
+    }
+
+    static String read(Path file) throws IOException {
+        try (InputStream stream=Files.newInputStream(file)) {
+            byte[] data = new byte[2048];
+            return new String(data,0,Math.max(0,stream.read(data)),java.nio.charset.StandardCharsets.UTF_8);
+        }
+    }
+
+    Path workspace(boolean linux) throws Exception {
+        Path generation = linux ? base.resolve("g-"+image) : base;
+        if (Files.exists(generation.resolve("active-job"))) {
+            write(generation.resolve("quarantine"),"interrupted "+read(generation.resolve("active-job")));
+        }
+        if (Files.exists(generation.resolve("quarantine")))
+            throw new IOException("workspace requires inspection after interruption");
+        if (linux && !linuxReady) {
+            if (!Files.exists(generation)) install(generation);
+            if (!image.equals(read(generation.resolve("complete"))) ||
+                    !Files.isDirectory(generation.resolve("rootfs")) ||
+                    !Files.isDirectory(generation.resolve("tawcroot"))) throw new IOException("incomplete workspace");
+            write(base.resolve("active"),generation.getFileName().toString());
+            linuxReady = true;
+        }
+        return generation;
+    }
+
+    void begin(Path dir,String id) throws Exception { write(dir.resolve("active-job"),id); }
+    void end(Path dir,boolean clean) throws Exception {
+        if (!clean) write(dir.resolve("quarantine"),"cleanup uncertain");
+        Files.delete(dir.resolve("active-job"));
+        sync(dir);
+    }
+    public void close() throws IOException { lock.release(); lease.close(); }
+}

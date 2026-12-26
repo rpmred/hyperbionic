@@ -1,0 +1,7 @@
+#!/usr/bin/env sh
+set -eu
+: "${HB_SYSROOT:?set HB_SYSROOT to your Android target prefix}"
+export PKG_CONFIG_PATH=
+export PKG_CONFIG_LIBDIR="$HB_SYSROOT/usr/lib/aarch64-linux-android/pkgconfig:$HB_SYSROOT/usr/lib/pkgconfig:$HB_SYSROOT/usr/share/pkgconfig"
+export PKG_CONFIG_SYSROOT_DIR="$HB_SYSROOT"
+exec pkg-config "$@"

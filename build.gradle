@@ -1,0 +1,8 @@
+plugins { id 'base' }
+
+tasks.register('researchApk', Exec) {
+    group = 'build'
+    description = 'Cross compile for Android ARM64, package the fixture, sign and align the APK'
+    commandLine 'python3', 'tools/build.py'
+}
+assemble.dependsOn researchApk

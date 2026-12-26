@@ -1,0 +1,38 @@
+INSTRUMENTATION_STATUS: record={"uid":10593,"model":"Pixel 11 Pro XL","sdk":37,"target":37,"engine":"shroot","fixture":"6366c8b61fb989948e0d1a47950058345cbab91ac4c15bc97bd3d144bab08030","pairs":0,"fingerprint":"google\/kodiak\/kodiak:17\/CP4A.261205.008.B2\/16937301:user\/release-keys"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"import","path":"shroot","pair":-2,"ns":1347198784,"rc":0,"ok":true,"thermal":0,"out":""}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"clone","path":"shroot","pair":-2,"ns":225493409,"rc":0,"ok":true,"thermal":0,"out":"Created instance \/data\/user\/0\/dev.hyperbionic.pilot\/files\/shroot-6366c8b61fb989948e0d1a47950058345cbab91ac4c15bc97bd3d144bab08030\/store"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"hello","path":"shroot","pair":-2,"ns":306651038,"rc":0,"ok":true,"thermal":0,"out":"Hello, world!"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"go","path":"shroot","pair":-2,"ns":1839878831,"rc":0,"ok":true,"thermal":0,"out":"reads=1024"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"compile","path":"shroot","pair":-2,"ns":688524679,"rc":0,"ok":true,"thermal":0,"out":""}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"answer","path":"shroot","pair":-2,"ns":409144968,"rc":0,"ok":true,"thermal":0,"out":"compiled=42"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"child","path":"shroot","pair":-2,"ns":225615242,"rc":42,"ok":true,"thermal":0,"out":""}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"missing","path":"shroot","pair":-2,"ns":142797602,"rc":127,"ok":true,"thermal":0,"out":"md-bootstrap: prepare guest program errno=2"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"wait","path":"shroot","pair":-2,"ns":237843929,"rc":0,"ok":true,"thermal":0,"out":"ready"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"setup","path":"direct","pair":-2,"ns":128569504,"rc":0,"ok":true,"thermal":0,"out":"files=256"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"setup","path":"shroot","pair":-2,"ns":472887572,"rc":0,"ok":true,"thermal":0,"out":"files=256"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"walk","path":"shroot","pair":-1,"ns":308203694,"rc":0,"ok":true,"thermal":0,"out":"files=256"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"walk","path":"direct","pair":-1,"ns":119001770,"rc":0,"ok":true,"thermal":0,"out":"files=256"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"tree","path":"shroot","pair":-1,"ns":354277626,"rc":0,"ok":true,"thermal":0,"out":"children=8"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"tree","path":"direct","pair":-1,"ns":109204191,"rc":0,"ok":true,"thermal":0,"out":"children=8"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"cpu","path":"shroot","pair":-1,"ns":297500412,"rc":0,"ok":true,"thermal":0,"out":"cpu=132744266"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"cpu","path":"direct","pair":-1,"ns":142065258,"rc":0,"ok":true,"thermal":0,"out":"cpu=132744266"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: failures=0
+INSTRUMENTATION_CODE: -1

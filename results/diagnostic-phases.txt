@@ -1,0 +1,270 @@
+INSTRUMENTATION_STATUS: record={"uid":10593,"model":"Pixel 11 Pro XL","sdk":37,"target":37,"engine":"tawc","fixture":"76555c1ce8a89c9efdc1f5ec8437757ba1ca61bb784d99b2546a0294b22b2da1","pairs":60,"fingerprint":"google\/kodiak\/kodiak:17\/CP4A.261205.008.B2\/16937301:user\/release-keys"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"answer","path":"tawc","pair":-3,"ns":119832664,"rc":0,"ok":true,"thermal":0,"out":"compiled=42"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"hello","path":"tawc","pair":-2,"ns":124587082,"rc":0,"ok":true,"thermal":0,"out":"Hello, world!"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"go","path":"tawc","pair":-2,"ns":111892931,"rc":0,"ok":true,"thermal":0,"out":"reads=1024"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"compile","path":"tawc","pair":-2,"ns":75163385,"rc":0,"ok":true,"thermal":0,"out":""}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"answer","path":"tawc","pair":-2,"ns":83291066,"rc":0,"ok":true,"thermal":0,"out":"compiled=42"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"child","path":"tawc","pair":-2,"ns":138630243,"rc":42,"ok":true,"thermal":0,"out":""}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"missing","path":"tawc","pair":-2,"ns":127135353,"rc":127,"ok":true,"thermal":0,"out":"tawcroot: cannot exec \/work\/not-present: errno 2"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"wait","path":"tawc","pair":-2,"ns":133892941,"rc":0,"ok":true,"thermal":0,"out":"ready"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"setup","path":"direct","pair":-2,"ns":120531561,"rc":0,"ok":true,"thermal":0,"out":"files=256"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"setup","path":"tawc","pair":-2,"ns":151889790,"rc":0,"ok":true,"thermal":0,"out":"files=256"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"reopen","path":"tawc","pair":-3,"ns":158990066,"rc":0,"ok":true,"thermal":0,"out":""}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":-1,"ns":265318148,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=6654703 exec1=3579229 exec8=33083280 walk8=82060859"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":-1,"ns":190608034,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=8901031 exec1=1033943 exec8=10510937 walk8=32257656"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":0,"ns":178801482,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=4160026 exec1=875937 exec8=7149001 walk8=34494384"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":0,"ns":253729408,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=12092370 exec1=5184713 exec8=25695521 walk8=74627161"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":1,"ns":338007053,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=21252421 exec1=7301589 exec8=50870416 walk8=112699947"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":1,"ns":199117508,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=11039167 exec1=1319870 exec8=8762030 walk8=42412266"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":2,"ns":159722994,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=3421354 exec1=517917 exec8=4281370 walk8=18857119"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":2,"ns":230263357,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=4717994 exec1=3395131 exec8=36551197 walk8=81463151"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":3,"ns":316699449,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=12124296 exec1=6080339 exec8=40177281 walk8=117255191"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":3,"ns":169429727,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=8895730 exec1=1908880 exec8=11343463 walk8=19490625"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":4,"ns":180056352,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=6493281 exec1=1653541 exec8=8625703 walk8=32315573"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":4,"ns":308077479,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=9518021 exec1=5473350 exec8=37163983 walk8=112416050"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":5,"ns":324925611,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=17345000 exec1=5969808 exec8=36998593 walk8=119814644"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":5,"ns":182218070,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=5098292 exec1=1011953 exec8=6918386 walk8=34418869"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":6,"ns":180675701,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=5622344 exec1=930432 exec8=6343265 walk8=33711276"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":6,"ns":319002287,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=9619219 exec1=4413672 exec8=52412004 walk8=115885598"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":7,"ns":295630334,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=10055677 exec1=4390105 exec8=38610677 walk8=115156794"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":7,"ns":186023904,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=8799375 exec1=1161042 exec8=6752552 walk8=34916197"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":8,"ns":180323919,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=6410349 exec1=816120 exec8=5720495 walk8=33313749"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":8,"ns":311373954,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=10301302 exec1=4521188 exec8=35832353 walk8=121756952"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":9,"ns":311097574,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=10318750 exec1=4659193 exec8=36391162 walk8=118769487"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":9,"ns":177174607,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=3315313 exec1=1095026 exec8=5621145 walk8=32300755"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":10,"ns":183655899,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=6743359 exec1=2453620 exec8=8047880 walk8=33374140"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":10,"ns":248457914,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=6841781 exec1=3557578 exec8=39676171 walk8=82152942"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":11,"ns":305659423,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=9313714 exec1=4444098 exec8=32497161 walk8=122113202"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":11,"ns":184558956,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=8879479 exec1=3061172 exec8=11999921 walk8=19738073"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":12,"ns":148765676,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=3266156 exec1=297004 exec8=22033490 walk8=16233255"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":12,"ns":184866064,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=4700208 exec1=3931067 exec8=28099167 walk8=71867629"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":13,"ns":252622288,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=3724349 exec1=3766432 exec8=32720104 walk8=75565650"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":13,"ns":104829607,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=2737395 exec1=1178594 exec8=3710651 walk8=14008645"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":14,"ns":60021457,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=2331250 exec1=660078 exec8=3199323 walk8=14071146"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":14,"ns":179024477,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=5509374 exec1=2039689 exec8=11144713 walk8=73728879"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":15,"ns":160995764,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=4462579 exec1=2091822 exec8=24777188 walk8=62806223"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":15,"ns":90038816,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=2698151 exec1=659375 exec8=4541041 walk8=20995001"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":16,"ns":170354868,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=8833724 exec1=1365078 exec8=11579922 walk8=34739400"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":16,"ns":258826725,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=5693281 exec1=4041068 exec8=31210077 walk8=81469844"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":17,"ns":321000450,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=12240156 exec1=5113089 exec8=37042431 walk8=120313488"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":17,"ns":173147471,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=2485261 exec1=773437 exec8=8560079 walk8=16120338"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":18,"ns":173087419,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=9319531 exec1=1865390 exec8=15056849 walk8=20403281"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":18,"ns":308802600,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=8550704 exec1=4527812 exec8=37369234 walk8=117212639"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":19,"ns":320117808,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=11761249 exec1=5332579 exec8=37975885 walk8=120788696"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":19,"ns":161782757,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=2342787 exec1=462655 exec8=9374183 walk8=19492015"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":20,"ns":194387159,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=7021535 exec1=1535600 exec8=6805207 walk8=32815964"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":20,"ns":305656793,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=17054531 exec1=4655911 exec8=53795990 walk8=98671587"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":21,"ns":136295597,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=4161407 exec1=1840755 exec8=14254400 walk8=66257734"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":21,"ns":110607967,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=6747838 exec1=1173454 exec8=11423916 walk8=16747813"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":22,"ns":68340259,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=5069792 exec1=689505 exec8=8233463 walk8=16763229"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":22,"ns":185831846,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=5590130 exec1=4247395 exec8=36336355 walk8=84589894"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":23,"ns":316124996,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=12006353 exec1=4678037 exec8=35824905 walk8=120733931"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":23,"ns":184401898,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=4554974 exec1=895677 exec8=5122265 walk8=34149573"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":24,"ns":180661691,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=6679687 exec1=926682 exec8=7835714 walk8=34325260"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":24,"ns":283238200,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=6726599 exec1=3561682 exec8=34105687 walk8=119061093"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":25,"ns":290619189,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=12429402 exec1=4861406 exec8=46783281 walk8=93544191"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":25,"ns":186849988,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=5014114 exec1=1110599 exec8=12447448 walk8=33800495"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":26,"ns":184819477,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=11844442 exec1=1373021 exec8=8144880 walk8=32786292"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":26,"ns":308087522,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=15322292 exec1=4732359 exec8=36821026 walk8=115801900"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":27,"ns":279921897,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=10580496 exec1=4756353 exec8=42851865 walk8=82949253"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":27,"ns":162838790,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=3747735 exec1=946380 exec8=6193750 walk8=32565364"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":28,"ns":187758253,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=6781120 exec1=1283828 exec8=9764912 walk8=34968317"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":28,"ns":291533043,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=14987421 exec1=4022890 exec8=39158063 walk8=94321441"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":29,"ns":302103756,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=13789036 exec1=5764521 exec8=34437014 walk8=110789807"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":29,"ns":182283061,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=8226771 exec1=1259295 exec8=13982214 walk8=20376172"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":30,"ns":176254009,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=4886798 exec1=840198 exec8=6012275 walk8=33363645"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":30,"ns":260295205,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=7085651 exec1=3912213 exec8=28543385 walk8=87135519"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":31,"ns":177172169,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=7765416 exec1=1726406 exec8=26102308 walk8=70149775"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":31,"ns":166017499,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=8689765 exec1=1870745 exec8=12727136 walk8=32500243"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":32,"ns":189598289,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=3995365 exec1=1568698 exec8=10221328 walk8=39019166"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":32,"ns":302100231,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=8144166 exec1=6013845 exec8=40416988 walk8=115025624"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":33,"ns":315675257,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=10037370 exec1=5597214 exec8=41570224 walk8=114318862"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":33,"ns":188578148,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=6155485 exec1=1592526 exec8=13365521 walk8=34913369"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":34,"ns":161201394,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=4017683 exec1=1216302 exec8=3375469 walk8=15348671"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":34,"ns":210050362,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=6081744 exec1=3901641 exec8=36227525 walk8=81063932"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":35,"ns":294325543,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=9001292 exec1=7169400 exec8=39615374 walk8=115524269"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":35,"ns":161447029,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=4021364 exec1=701718 exec8=5833177 walk8=16765260"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":36,"ns":165599946,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=2967979 exec1=778464 exec8=4761136 walk8=16868447"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":36,"ns":318254553,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=10600103 exec1=7709297 exec8=42633896 walk8=117642301"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":37,"ns":321188824,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=10522968 exec1=8231563 exec8=38962707 walk8=116855389"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":37,"ns":193345794,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=3634828 exec1=1047006 exec8=11715156 walk8=37714624"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":38,"ns":177281273,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=3041052 exec1=1736224 exec8=14164558 walk8=32351041"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":38,"ns":310520959,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=10389635 exec1=4583203 exec8=39143879 walk8=114254556"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":39,"ns":320643929,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=16353619 exec1=5098610 exec8=37294280 walk8=117620181"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":39,"ns":188910622,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=9185469 exec1=1072812 exec8=7424350 walk8=26894504"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":40,"ns":158936274,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=2528021 exec1=1597265 exec8=6447865 walk8=18574182"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":40,"ns":311846203,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=10994063 exec1=5132265 exec8=40831708 walk8=119922587"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":41,"ns":236655543,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=12742214 exec1=3468072 exec8=15437969 walk8=73833436"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":41,"ns":89846222,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=2221614 exec1=708099 exec8=4674975 walk8=15261499"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":42,"ns":126474061,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=4135520 exec1=1231276 exec8=6877699 walk8=15262795"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":42,"ns":300969579,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=8424557 exec1=4635642 exec8=32407301 walk8=119445415"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":43,"ns":314775127,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=9121667 exec1=5001771 exec8=43607264 walk8=117162708"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":43,"ns":97045348,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=8628672 exec1=729635 exec8=4502344 walk8=17510573"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":44,"ns":163647054,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=11823828 exec1=2185469 exec8=14289401 walk8=20543073"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":44,"ns":313564345,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=11071772 exec1=4602500 exec8=44524010 walk8=115645805"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":45,"ns":313440283,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=8930911 exec1=5083949 exec8=33310817 walk8=122498227"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":45,"ns":187629242,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=4317578 exec1=1159271 exec8=10078411 walk8=33188828"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":46,"ns":179412560,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=10537135 exec1=1326771 exec8=6930286 walk8=32479895"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":46,"ns":315853459,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=11737646 exec1=4854141 exec8=42144254 walk8=119709764"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":47,"ns":314853980,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=12521936 exec1=5107959 exec8=42114698 walk8=116217889"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":47,"ns":195332915,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=8995442 exec1=3071902 exec8=10291760 walk8=35630609"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":48,"ns":183923747,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=6146692 exec1=2455182 exec8=12140625 walk8=33792187"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":48,"ns":318172913,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=9045979 exec1=5282406 exec8=42003713 walk8=118958654"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":49,"ns":303845595,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=13918308 exec1=4550364 exec8=39662979 walk8=96767603"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":49,"ns":182162627,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=7756406 exec1=985797 exec8=6971859 walk8=33913073"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":50,"ns":179552925,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=7842057 exec1=1848803 exec8=14899833 walk8=20579802"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":50,"ns":318875240,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=9997864 exec1=5798490 exec8=66917942 walk8=96272551"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":51,"ns":295605741,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=14637292 exec1=4933281 exec8=39154556 walk8=92276900"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":51,"ns":184957888,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=7684270 exec1=1203256 exec8=10490364 walk8=34126562"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":52,"ns":187201466,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=7344001 exec1=1165833 exec8=11684411 walk8=34248479"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":52,"ns":293278799,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=9922135 exec1=4367083 exec8=30168827 walk8=113688776"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":53,"ns":282357862,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=8900016 exec1=5348697 exec8=30502536 walk8=119598410"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":53,"ns":185015674,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=5458489 exec1=593308 exec8=3343176 walk8=27926875"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":54,"ns":166290624,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=1563046 exec1=334558 exec8=13281874 walk8=14873177"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":54,"ns":261785883,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=7705651 exec1=5820651 exec8=36684349 walk8=85442082"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":55,"ns":322134372,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=13286760 exec1=5165010 exec8=45057395 walk8=119530223"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":55,"ns":154609883,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=4172032 exec1=941458 exec8=7505208 walk8=17970572"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":56,"ns":180550769,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=8545834 exec1=1122734 exec8=7579192 walk8=33547865"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":56,"ns":309133574,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=8807022 exec1=5815843 exec8=35633192 walk8=119793577"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":57,"ns":273014564,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=5157448 exec1=4356744 exec8=31365391 walk8=79644738"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":57,"ns":185705753,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=4157994 exec1=1596709 exec8=5992276 walk8=37308463"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":58,"ns":187128618,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=10838124 exec1=1935677 exec8=11855287 walk8=21867890"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":58,"ns":324654917,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=10753959 exec1=5272239 exec8=46031588 walk8=119637134"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"tawc","pair":59,"ns":271729268,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=6947005 exec1=3852135 exec8=36558724 walk8=83993244"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"phases","path":"direct","pair":59,"ns":191451341,"rc":0,"ok":true,"thermal":0,"out":"files=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfiles=256\nfork8=5931588 exec1=1104374 exec8=10008178 walk8=36864426"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: failures=0
+INSTRUMENTATION_CODE: -1

@@ -1,0 +1,6 @@
+INSTRUMENTATION_STATUS: record={"uid":10593,"model":"Pixel 11 Pro XL","sdk":37,"target":37,"pairs":0,"fingerprint":"google\/kodiak\/kodiak:17\/CP4A.261205.008.B2\/16937301:user\/release-keys"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"import","path":"shroot","pair":-2,"ns":392073432,"rc":-35,"ok":false,"thermal":0,"out":"Guest image: entry \/usr\/lib\/aarch64-linux-gnu\/gconv\/IBM4517.so: Read-only file system\nGuest image: Resource deadlock would occur (errno=35)"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: failures=1
+INSTRUMENTATION_CODE: 0

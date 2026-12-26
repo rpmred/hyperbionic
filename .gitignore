@@ -1,0 +1,13 @@
+.work/
+__pycache__/
+/references/tawc/
+/references/bionicx/
+/references/android-on-linux/
+/plan-for-review.md
+/.cache/
+/.build/
+/.gradle/
+/build/
+*.jks
+/local.properties
+.DS_Store

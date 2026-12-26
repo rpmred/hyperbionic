@@ -1,0 +1,24 @@
+INSTRUMENTATION_STATUS: record={"uid":10593,"model":"Pixel 11 Pro XL","sdk":37,"target":37,"engine":"tawc","fixture":"76555c1ce8a89c9efdc1f5ec8437757ba1ca61bb784d99b2546a0294b22b2da1","pairs":0,"fingerprint":"google\/kodiak\/kodiak:17\/CP4A.261205.008.B2\/16937301:user\/release-keys"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"hello","path":"tawc","pair":-2,"ns":66758045,"rc":0,"ok":true,"thermal":0,"out":"Hello, world!"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"go","path":"tawc","pair":-2,"ns":131300987,"rc":0,"ok":true,"thermal":0,"out":"reads=1024"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"compile","path":"tawc","pair":-2,"ns":72713957,"rc":0,"ok":true,"thermal":0,"out":""}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"answer","path":"tawc","pair":-2,"ns":122164973,"rc":0,"ok":true,"thermal":0,"out":"compiled=42"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"child","path":"tawc","pair":-2,"ns":148193081,"rc":42,"ok":true,"thermal":0,"out":""}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"missing","path":"tawc","pair":-2,"ns":118284607,"rc":127,"ok":true,"thermal":0,"out":"tawcroot: cannot exec \/work\/not-present: errno 2"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"wait","path":"tawc","pair":-2,"ns":162956796,"rc":0,"ok":true,"thermal":0,"out":"ready"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"setup","path":"direct","pair":-2,"ns":110509920,"rc":0,"ok":true,"thermal":0,"out":"files=256"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"setup","path":"tawc","pair":-2,"ns":183338010,"rc":0,"ok":true,"thermal":0,"out":"files=256"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"buildtest","path":"tawc","pair":-2,"ns":313360534,"rc":0,"ok":true,"thermal":0,"out":""}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: failures=0
+INSTRUMENTATION_CODE: -1

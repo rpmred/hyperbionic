@@ -1,0 +1,283 @@
+{
+  "artifacts": {
+    "libc6.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/g/glibc/libc6_2.41-12+deb13u5_arm64.deb",
+      "digest": "0966fc3da1a26cc57647c68b5736f791b6e7eb498173a7993f63b6c89b4ed4f5"
+    },
+    "libc6-dev.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/g/glibc/libc6-dev_2.41-12+deb13u5_arm64.deb",
+      "digest": "ff13ef61799ef4a9526a9e9568a8b91311f25f4211ea2ab1dd63028c000b0451"
+    },
+    "libgcc-s1.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/g/gcc-14/libgcc-s1_14.2.0-19_arm64.deb",
+      "digest": "1108bc87879833d6d9a145f22a4a15cddb34e065b4b5f4b97bee586adbac2851"
+    },
+    "hello.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/h/hello/hello_2.10-5_arm64.deb",
+      "digest": "7a917c7f44fbd3373dff0f35a0b6bdf8ef564ff90579d8b130ff52fbf33fce1f"
+    },
+    "tcc.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/t/tcc/tcc_0.9.27+git20200814.62c30a4a-2_arm64.deb",
+      "digest": "8d83d2fd86fef75efa361affb52198d9e8ca8a94e1aa35c31b60566def5b99aa"
+    },
+    "libatomic1.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/g/gcc-14/libatomic1_14.2.0-19_arm64.deb",
+      "digest": "7ccff90234484bf21ae5ecb79d25b6a84b2f4038f65dd139085b2e3a937cd8dc"
+    },
+    "libstdc++6.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/g/gcc-14/libstdc++6_14.2.0-19_arm64.deb",
+      "digest": "6669b0c52a2e7c6af9adfdabce3ff6e286065cdfbc7b85280862b5f799daebee"
+    },
+    "gcc-14-aarch64-linux-gnu.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/g/gcc-14/gcc-14-aarch64-linux-gnu_14.2.0-19_arm64.deb",
+      "digest": "5ff736a332ba5d60ad463355ed25c8c39da1281acf9155cc2f8a55fc1d478be8"
+    },
+    "cpp-14-aarch64-linux-gnu.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/g/gcc-14/cpp-14-aarch64-linux-gnu_14.2.0-19_arm64.deb",
+      "digest": "8e588ac3efe06f7784b08feac584c70e6965b74c045bae7e4e80bb42938f7dbe"
+    },
+    "libgcc-14-dev.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/g/gcc-14/libgcc-14-dev_14.2.0-19_arm64.deb",
+      "digest": "64b8ebc7182a69aa9525df6eab5e7eb849b947e350d821549f8a8a3e9b19e5ba"
+    },
+    "binutils-aarch64-linux-gnu.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/b/binutils/binutils-aarch64-linux-gnu_2.44-3_arm64.deb",
+      "digest": "79cbf1459118bce3535133ffbf1fd2adbd57af65271f95c829af5cfa7f474168"
+    },
+    "libbinutils.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/b/binutils/libbinutils_2.44-3_arm64.deb",
+      "digest": "c51c0cc0272202d00fc3e6da8b96bfed2a428c239b689363abddd3bac6bd7a02"
+    },
+    "libctf-nobfd0.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/b/binutils/libctf-nobfd0_2.44-3_arm64.deb",
+      "digest": "7b1894cbd09bd59507af259ba680a1f5d3b68c6ba9e5d69508ea2d75b3f01be6"
+    },
+    "libctf0.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/b/binutils/libctf0_2.44-3_arm64.deb",
+      "digest": "12cb7df9eafd965c00c38a8720c5b78e7b0106390f69fe180a3b3589f407d550"
+    },
+    "libjansson4.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/j/jansson/libjansson4_2.14-2+b3_arm64.deb",
+      "digest": "7938472b1ddfa8b0c8f58d5f44406ae7a77a342dbb502a02f6bf292b4f853ab0"
+    },
+    "libsframe1.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/b/binutils/libsframe1_2.44-3_arm64.deb",
+      "digest": "d4a90764fa79858347aaa3197bc4489404f005d9cdbea9b2ec75a607ea5ff518"
+    },
+    "libgmp10.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/g/gmp/libgmp10_6.3.0+dfsg-3_arm64.deb",
+      "digest": "a27bbc27f119161ea9702c8dd66f54131cdf0d2ca73000f50ea91ef2fdfef0fb"
+    },
+    "libisl23.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/i/isl/libisl23_0.27-1_arm64.deb",
+      "digest": "21c490db3fa5f0a517c55090a199334da6164589772ebd922dff1e569c78515d"
+    },
+    "libmpc3.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/m/mpclib3/libmpc3_1.3.1-1+b3_arm64.deb",
+      "digest": "d4cfe026a624e51641c80ef2af77387185714f62f3b5c87035e62d9ed8d9eec1"
+    },
+    "libmpfr6.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/m/mpfr4/libmpfr6_4.2.2-1_arm64.deb",
+      "digest": "628a4ef58cc6815880f72e9d3953984a379a017e4042bc575f1fcbf3954d79ac"
+    },
+    "libzstd1.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/libz/libzstd/libzstd1_1.5.7+dfsg-1_arm64.deb",
+      "digest": "924540bd59fdbfa77a0604360efdaca54411a43daf11c7e002a3c64791b67448"
+    },
+    "zlib1g.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/z/zlib/zlib1g_1.3.dfsg+really1.3.1-1+deb13u1_arm64.deb",
+      "digest": "0e41b3d7ad8ad7fcd36dd4d61ca91a70018478fc4af652e044f4be770784ddff"
+    },
+    "linux-libc-dev.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/l/linux/linux-libc-dev_6.12.117-1_all.deb",
+      "digest": "8b4848725a2705e5b1612f2135c44300716690ba762368ab87df127e9a5ed416"
+    },
+    "dash.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/d/dash/dash_0.5.12-12_arm64.deb",
+      "digest": "ce4c8688a1a3ea510186ba95aba74d4c49863094e47e1effc0b602839e840c04"
+    },
+    "libsqlite3-dev.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/s/sqlite3/libsqlite3-dev_3.46.1-7+deb13u2_arm64.deb",
+      "digest": "094aabe9e348895d14e1ec3d33fcb261df7722f33eca15c9318a4a880ea17a95"
+    },
+    "libsqlite3-0.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/s/sqlite3/libsqlite3-0_3.46.1-7+deb13u2_arm64.deb",
+      "digest": "5b09efca71cb7a16d67f5453af3989ae1a84fe6b68c6dd3913de527cb0ca23aa"
+    },
+    "libexpat1.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/e/expat/libexpat1_2.9.0-1~deb13u1_arm64.deb",
+      "digest": "d9e1c50fcdad079fe16d77f1578adcc763be1bf7f2da7fa8adca7010b0c84c83"
+    },
+    "libbz2-1.0.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/b/bzip2/libbz2-1.0_1.0.8-6_arm64.deb",
+      "digest": "3537fe4fc577a60c8a9568873cd577db7ebc135eb8bb1825f18caf8972d9d2f2"
+    },
+    "liblzma5.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/x/xz-utils/liblzma5_5.8.1-1+deb13u2_arm64.deb",
+      "digest": "88f3aa499dc30edf01b9209ab40f11e37edfbecef971f84f4721de1874ed4827"
+    },
+    "libffi8.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/libf/libffi/libffi8_3.4.8-2_arm64.deb",
+      "digest": "d84a783b818f2386627604e64b793eb4ac5bb9ea1ba321a194a1c9c82fe09a01"
+    },
+    "libuuid1.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/u/util-linux/libuuid1_2.41.5-0+deb13u1_arm64.deb",
+      "digest": "448ad6b190184dbff24508ef2eda88bd737a5ffc0f9750eb779fcf9885292bea"
+    },
+    "libzstd-dev.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/libz/libzstd/libzstd-dev_1.5.7+dfsg-1_arm64.deb",
+      "digest": "05cf42de5c9fdf17f49f663b47bfe736f10fbc7080fcc3a86ac43d5d670de149"
+    },
+    "libcrypt1.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/libx/libxcrypt/libcrypt1_4.4.38-1_arm64.deb",
+      "digest": "b9aaa808aa3812b3de3e54eb5dfb16762c1779db032604abef2354c02fdc29b8"
+    },
+    "libcrypt-dev.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/libx/libxcrypt/libcrypt-dev_4.4.38-1_arm64.deb",
+      "digest": "eec6d4658495cdb8ce505cad91e0918edb8086677f280f3851c07ccd70543054"
+    },
+    "go1.27.5.linux-arm64.tar.gz": {
+      "url": "https://go.dev/dl/go1.27.5.linux-arm64.tar.gz",
+      "algorithm": "sha256",
+      "digest": "6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb"
+    },
+    "node-v26.15.1-linux-arm64.tar.xz": {
+      "url": "https://nodejs.org/dist/v26.15.1/node-v26.15.1-linux-arm64.tar.xz",
+      "algorithm": "sha256",
+      "digest": "47740c479c839dec174bfffccda8207540211c4d33031759fa168472f2fa6420"
+    },
+    "sqlite-amalgamation-3550000.zip": {
+      "url": "https://www.sqlite.org/2026/sqlite-amalgamation-3550000.zip",
+      "algorithm": "sha3_256",
+      "digest": "d1ae05ff834bde94ce8d795034d3727ea12fae09711b96703539ba580b824214"
+    },
+    "python-linux.tar.gz": {
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.15.3%2B20261215-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz",
+      "digest": "f3cc37a6c2bc9e6e7b1dbae6c4b831a9c40721e06030b8421d0dc1669057e46d"
+    }
+  },
+  "toolchain": {
+    "ndk": "28.2.13676358",
+    "sdk": 37,
+    "minimum": 34,
+    "buildTools": "36.0.0",
+    "gradle": "9.9.4",
+    "jdk": 21,
+    "zig": "0.16.0",
+    "cmake": "4.4.4"
+  },
+  "tawcroot": {
+    "source": "https://github.com/wmww/tawc",
+    "revision": "dbbb0028b95c229b61c32f65f5d3138e68b210e1",
+    "paths": [
+      "tawcroot/src",
+      "tawcroot/include",
+      "tawcroot/Makefile",
+      "LICENSE.MIT"
+    ],
+    "arm64": "fbbedc218b0983efc64ffbebe16f15df68877bd681a815fe95485e06bc45e5eb",
+    "files": {
+      "vendor/tawcroot/LICENSE.MIT": "9d3d5eaf56a806858bc38364d32aae696b6a94d5746f4b24d050ef4cfcbe02ad",
+      "vendor/tawcroot/Makefile": "8bdbc80d89143100c2ec5f1cf12b141b8f09946d0540ec3946c23ead6b4aa0f0",
+      "vendor/tawcroot/include/arch/aarch64.h": "5f6b549780351e529c4e61dc5f7a91eedb9dadb31d91f67dc3b18df0c8fad1eb",
+      "vendor/tawcroot/include/arch/x86_64.h": "e59d6cc68bfbc28b5be1852e48931ebdd79e326b0aa0c095c049c96057441552",
+      "vendor/tawcroot/include/arch.h": "8acd1c3bc649abe9d0a6cf04030f437d2a8219b363f59062ffb517bf474a56b3",
+      "vendor/tawcroot/include/chroot.h": "e5416251560800597b2080ce96b0825af75955098ab52bee862b09d02c2bd036",
+      "vendor/tawcroot/include/dirent_filter.h": "71740b2067f93d55f655e3abf65218c1dca808029c6644000c86d4993914be25",
+      "vendor/tawcroot/include/dispatch.h": "1fd7d65813911bb039d8aaaf30db96a53b1bcf2aa40d732d80ef410da6c793cf",
+      "vendor/tawcroot/include/errno_neg.h": "d520b55134f12221014a1fc0bf907573cd0bdeb104a385bb14311ed226ecedce",
+      "vendor/tawcroot/include/exec_handler.h": "e5a426bec936ed51a94fd794739f93e0276e9d125f588788398688bcad28385f",
+      "vendor/tawcroot/include/exec_state.h": "0a43aaadbc34155322f8aa84e5fd396c85cd730629ee88592aae472b4dad0d87",
+      "vendor/tawcroot/include/fdtab.h": "3a6a1b4a93c2913f85a0101283b807df778fccaf5694245e38cca36e47326616",
+      "vendor/tawcroot/include/filter.h": "7be893e3375c7c16ddbb299a4f259e3614d0bc92091f387fd07f4e42c24e2cb9",
+      "vendor/tawcroot/include/filter_build.h": "fe9d7930f11d586d64b303e14eddd5d8ceb220b96d96236d827fe34d6a04b630",
+      "vendor/tawcroot/include/handler.h": "6f4936ef1a291f9bd1f3272f066c0129ad680de00c47630a508904977252564a",
+      "vendor/tawcroot/include/handoff_nr.h": "b00c169eb99e4b7f82390945f3f49a9d4d979257b864e6e4d646f6c2ca9bb9c9",
+      "vendor/tawcroot/include/identity.h": "dd124036568eb73c2093427cd76693e365cde80da1c361f94fbf9f43272c71a8",
+      "vendor/tawcroot/include/io.h": "c9c88346c3469cab67e56db15abf1d4ec9b9f62b1574bc43f9ab7351ddb65765",
+      "vendor/tawcroot/include/ioctl_cmds.h": "15b3f02f1e9191bd553cb223bd0e9b5e27b7dd9b875061e8420d8da50935247e",
+      "vendor/tawcroot/include/ipc.h": "4a1c531b91df984fb28d32465a029fd0a9ef865b83bf37583af88a67260b8e89",
+      "vendor/tawcroot/include/linkstore.h": "17d6ead3764c87c735aac4af57dcf9e62f091fea5eff1090f054914921bfeb60",
+      "vendor/tawcroot/include/loader_elf.h": "cae2b977b3dbbdb06bdeefa81a8cf6bc18da5a71bd227638f53cfd6bfd3c103f",
+      "vendor/tawcroot/include/loader_exec.h": "485739407832b75ca2bdd431ff40ad479d7145584d12aac60b6f6d0925d3eba3",
+      "vendor/tawcroot/include/loader_jump.h": "9c2b607cbfff553f89fac3014269520cf02e2b7dd975ddd2cb8b7dffd2189d2d",
+      "vendor/tawcroot/include/loader_map.h": "8a173371d46379969fc5767dc8a7d910ed51ad2e5caeb765f742fb7ebf275028",
+      "vendor/tawcroot/include/loader_stack.h": "1a1f17eb1f4202d489ece759fd4b6147547b3ec7ce7c55d7fbc9a0866cda419f",
+      "vendor/tawcroot/include/path.h": "9c3176cff0f0bf4af5bc96e329545e78e7c46df12020a72fe1abdc648bc17d15",
+      "vendor/tawcroot/include/path_scratch.h": "eac0a6ab342042568f5a673bfbf7913c63e5bacacf5c2c4ee380228d10a7385d",
+      "vendor/tawcroot/include/path_walk.h": "45074fc526d137eea06a923b582b9069576f331ed40d377b152150eed53b9894",
+      "vendor/tawcroot/include/proc_shadow.h": "6e476d6551b3e226401c299d2f6ec5fc35d15ceaf57b37d83be0001eedf237b5",
+      "vendor/tawcroot/include/proctitle.h": "d1a339b47922843fd6293b814fd41ab7a4ee41229a95ecffe1f333c58d414990",
+      "vendor/tawcroot/include/raw_sys.h": "4193351411ceda7d890510c3655767f0d44cebb8d411e468c68a8bdc9bb75921",
+      "vendor/tawcroot/include/rescue.h": "d21e62ba00073c06181c6790bbe23f11817e4d0adf04da41ed51cbcb3370a974",
+      "vendor/tawcroot/include/resume.h": "74c491b2beed474552532684daeac6cce9fe78b6498425bf84878232bd9711e1",
+      "vendor/tawcroot/include/rtnl_emu.h": "251774b15650816f43186e059d3376f66338caf9e38403322c09808ba651d2c3",
+      "vendor/tawcroot/include/seqlock.h": "38ed3eafc326707f8b0b864f97ec3e44ba0c1449e65cbd6d8f39eb4434626b77",
+      "vendor/tawcroot/include/shm.h": "1cca7a2712ccae04385eea0ecf16b54b251c8bb464950d44d58147e51f33445e",
+      "vendor/tawcroot/include/sigalt.h": "64705a157c9b96da1b7d0ff42cb194e09ff788be1a625ef5b18bb18d1f8b6025",
+      "vendor/tawcroot/include/signal_shadow.h": "87d0704de4cbd5e72c9133a5439b13633c166204f204580b7603b446f0bed126",
+      "vendor/tawcroot/include/stack_budget.h": "62bb8bb5b3579929b5daf486ba3b96e4d2ee8a7626eeac3919a7e24e3583ee78",
+      "vendor/tawcroot/include/supervisor.h": "1eb04c0aa664f7168305dccb4798967c6f4eda45683c22c506e0dc03c7cbd67b",
+      "vendor/tawcroot/include/syscalls_control.h": "dc61866225e455c4f2b4b7c75c88f988b4b399089297670488d2a71cbd9a00a7",
+      "vendor/tawcroot/include/syscalls_fs.h": "dfefdf50a1844b60b3b1e86aff8e1b9a7d7b3aa8845cdd80d55ec9c24d5a1ec6",
+      "vendor/tawcroot/include/syscalls_fs_internal.h": "7affc1ac361b8e8f9a1c67e223ef5beb32852480a5cd112d17bc1dd69d701470",
+      "vendor/tawcroot/include/syscalls_socket.h": "6489dc37888b2280d5faf8d0be8885740263e5e042f67745543d54f278548c0f",
+      "vendor/tawcroot/include/syscalls_wait.h": "a225ecff602889eb5c276463723cf88ca5cc41a98784f550c404d81207f4939e",
+      "vendor/tawcroot/include/sysnr.h": "b7144e1d808771fb0fe1c5f11727e6e4a9fa6464511b7ed07725f2eebde27270",
+      "vendor/tawcroot/include/tawc_string.h": "a7897e3cba00a1e6ddd18b0480442d12019453d25fed7709892ca96201b891d6",
+      "vendor/tawcroot/include/tawc_uapi.h": "29d71555f31de317a7d9f524bed738ee9f4a8716b1cd27d50455a04abf435f38",
+      "vendor/tawcroot/include/tawcroot.h": "fc363f86b1ab7116fa65ce653ef7c852f0b1b5451fa07ec2c97c7a9c5e15480b",
+      "vendor/tawcroot/include/usercopy.h": "44e9410427d18f9c2b28949c0c95a9c27daeb366ed1123b87d2eab11cefe2623",
+      "vendor/tawcroot/include/uts.h": "0f5ce628df0e2424c26fe28bfa5db684985d3b04685df1bada991a3779a92243",
+      "vendor/tawcroot/src/arch/aarch64_loader_jump.S": "86cfb99249a1d427c57a05773610230c4ddc5843fb952c64b432b95b373c88fb",
+      "vendor/tawcroot/src/arch/aarch64_stub.S": "97e2d79e47b264a2e9aa1771b92f9e794e6ba55cb9b51dbe0da6c1955058a4c3",
+      "vendor/tawcroot/src/arch/x86_64_loader_jump.S": "f06e6b8beac9c1d64b12f1f283cdcf2ca7962e77d411a7c099228c06bb19a7eb",
+      "vendor/tawcroot/src/arch/x86_64_stub.S": "e2fad2dcadb3baa2f7380b404df36ca4f46e631d122f9e0255ae685b17a065a0",
+      "vendor/tawcroot/src/chroot.c": "f4f360dc71d540afde6ebff064eb968dc43a62d1f2d7dbfde6d5a4c2e5eec26a",
+      "vendor/tawcroot/src/dirent_filter.c": "c1cef5ef9b8c5158d44fe7b1bca1bccd6e7f8f5fa23de95da7762f47c98582c1",
+      "vendor/tawcroot/src/dispatch.c": "b7ad0c1e3e1c452a7835df07fc4e2f76c0ab7804edf4630b8ff135356bbe11bb",
+      "vendor/tawcroot/src/exec_handler.c": "d9e8fd782b0cc6586741b26540822cf60dfb9b8114b651dca4a489171f9af966",
+      "vendor/tawcroot/src/exec_state.c": "209fb037f1b3d77a2f4f630fda2f129946a2aed7c96dcf072471b994b21428d8",
+      "vendor/tawcroot/src/filter.c": "3969acb66e0aa37671bf34193dfbc729f2e26feec6bcb70d13c2825b44e4d1d9",
+      "vendor/tawcroot/src/filter_build.c": "c1461a16919446f3ecf2344ce44dfd35577647b0a7cdf3e18d97798c3ce4ba4b",
+      "vendor/tawcroot/src/handler.c": "e159626c7b617445b3233e94e6aa9c7d4b4e0b34c5ce860f1620b2b7c692fcb1",
+      "vendor/tawcroot/src/identity.c": "e661dc8e6906776f2632e0caf937a3e6b9079a560622479b0a1505f753170246",
+      "vendor/tawcroot/src/io.c": "4336ed42c12efeee615927fffb0e2914190f67055029bb2939ef96fc6e186300",
+      "vendor/tawcroot/src/ipc_broker.c": "a99c5b6a8a74b6b3cdfe5bfb883c6536309e7fcf0c63a8adc3ec1267ce070048",
+      "vendor/tawcroot/src/ipc_client.c": "b70b3bc4c26a4316d1d16b1bb6d41a67181947e9b860d357307fde18d2a34410",
+      "vendor/tawcroot/src/linkstore.c": "35540ae37cea9902f069e8ba0bb9b6e177ecf7e6d4b0fe12528d6a8ff4510b50",
+      "vendor/tawcroot/src/loader_elf.c": "c446ec077ab036b81a018d2f21654daef00bcdd9a5a8064d2bc9721d8a712556",
+      "vendor/tawcroot/src/loader_exec.c": "7aefe916ae7856cd30d99bb0ff9639b1ead55eac33ed3dc943a8669981fa5f65",
+      "vendor/tawcroot/src/loader_map.c": "84c1ac9d6260187f13f722aac8b5da479dfbb9211525fbb642b8d52a56f362e0",
+      "vendor/tawcroot/src/loader_stack.c": "eec5a33d2a19ca06a4fe757a53009133976579da1e55ccb41bef3bb1a101b588",
+      "vendor/tawcroot/src/main.c": "25696c2ca45cedf7204082c1e1358fca33266f7867244d4d232a37582134fcd1",
+      "vendor/tawcroot/src/path.c": "babcfd0667df015cca4333ea1bca7c4aa2975bfc322eae9c082f8932bc481cb9",
+      "vendor/tawcroot/src/path_scratch.c": "55796eeb31cad10cedfbb033b124c60879f5be055ca3efdc8b528749664fa026",
+      "vendor/tawcroot/src/path_walk.c": "e0172a70f7851d84bc6ec8079910bb22030066796d4a8b907b55c3c202eb0344",
+      "vendor/tawcroot/src/proc_shadow.c": "4a5580dfee67edec64515850a7080bba9700d9acc643c5963b496c34df67be84",
+      "vendor/tawcroot/src/proctitle.c": "1e8620d2e0c33a1f00521e31b197978ddd8408e1c9b48fe68d002482a79a29bb",
+      "vendor/tawcroot/src/rescue.c": "1ad5a28251d7577a460d0b0ec791e6db0e1efdc04a4036b3e9103bd934397e93",
+      "vendor/tawcroot/src/resume.c": "766047718bfc16fed26c1cbf3c195c16dfc37d003f41ece6618d58b3cfc19911",
+      "vendor/tawcroot/src/rtnl_emu.c": "910361be0e06948955df24c939e10641deb29272dd72c58f7aa9b1feedc659ab",
+      "vendor/tawcroot/src/seqlock.c": "ab94e47ac96ff96f91d3f5922389a8b5619c55feb7b6e515274882b5c0339bd3",
+      "vendor/tawcroot/src/shm.c": "0cd3681d9fe4405056739a7fff3f051f5e3edc65f6d9f7b709a27e28b0d346a5",
+      "vendor/tawcroot/src/sigalt.c": "679d20ac49da0776461c81b5a7cfa4ac2b3a809660fcdd2db73dd2631d7d82a9",
+      "vendor/tawcroot/src/signal_shadow.c": "e10b00378406fbb9781d6c0e2379b50b01d3e9895673a48c2bf0fc50106cfe3f",
+      "vendor/tawcroot/src/strings.c": "7d87a9ccb344bac8393d8b142d0850099e63f28ea3db5f8cd595ff909eecc2ea",
+      "vendor/tawcroot/src/supervisor.c": "18d96f4f061b53f2f205b10acadc0b544d77b8ac62d58054d7119ff58a58001a",
+      "vendor/tawcroot/src/syscalls_control.c": "584b578734e3d79f6a7137308d41886bedc0e28ba70afba408778d3abb3f37f7",
+      "vendor/tawcroot/src/syscalls_fd.c": "537ea4761d778ed1d8365dad84f4576036121192bf800c3e42d5b9e42ed368a8",
+      "vendor/tawcroot/src/syscalls_fs.c": "2f78db423944d0334a9e1de0512d13fc5c81af7f332f4cc638e56ac5aa64514d",
+      "vendor/tawcroot/src/syscalls_ioctl.c": "e877e2e8dc942d6e636f7771df0a10f3a4c7bb817c19208c5eb2affbcb0840ea",
+      "vendor/tawcroot/src/syscalls_ipc.c": "40416a274977c54b47b7ed642d2cb598c3be175f1631d80ae08cc923af4db235",
+      "vendor/tawcroot/src/syscalls_legacy_x86.c": "43fa81ec33cc99c9604b2e3904daed8a52fb3f30ff4995c1079580d5873df8ec",
+      "vendor/tawcroot/src/syscalls_link.c": "8275763a774e292f532747c697a80f79e0530c8fc2ddaa3e6e3d643e39ea74f0",
+      "vendor/tawcroot/src/syscalls_socket.c": "73638ada16aa0712ce5ef6b670527a63405f42c0c721b94c5cfb67a3767b115f",
+      "vendor/tawcroot/src/syscalls_stat.c": "69be9fd485a075304fee1d33dc6df72c5aabe8de3f2a82d8dd6a27826ea4d70d",
+      "vendor/tawcroot/src/syscalls_wait.c": "9565a0d1054a63423dd20f2e456ec8c5667d906ff0a9d65d067fea58f69ee30a",
+      "vendor/tawcroot/src/syscalls_xattr.c": "96e14c1cae942293a66a4d6418e0cc2897f7391b00736169bb5c01af195f9bbc",
+      "vendor/tawcroot/src/usercopy.c": "014834f4fa1a3de8a1ff64967f8f2e9012ddbd4dd0af29b4d7fc307524d08bd4",
+      "vendor/tawcroot/src/uts.c": "1b69a009cce02a04332991ec6efd04df75c4db07b53d390270d976db9f3a75f2"
+    }
+  }
+}

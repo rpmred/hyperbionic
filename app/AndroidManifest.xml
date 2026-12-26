@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.hyperbionic.lab" android:versionCode="1" android:versionName="0.1">
+    <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="37"/>
+    <application android:allowBackup="false" android:debuggable="false"
+        android:extractNativeLibs="true" android:label="Hyperbionic">
+        <service android:name=".RuntimeService" android:exported="false" android:process=":worker"/>
+    </application>
+    <instrumentation android:name=".Runner" android:targetPackage="dev.hyperbionic.lab"
+        android:functionalTest="true"/>
+</manifest>

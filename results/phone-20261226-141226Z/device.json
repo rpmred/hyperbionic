@@ -1,0 +1,14 @@
+{
+  "apk": "20bcbb5eadfc6110b7d579897f232a021f864a8af811b67858d792c7af7794cf",
+  "image": "a768f082a4b2727629323def2c39176172ea8cd0f64314f7044148e0c4d5fff4",
+  "fingerprint": "google/kodiak/kodiak:17/CP4A.261205.008.B2/16937301:user/release-keys",
+  "pageSize": 4096,
+  "kernel": "6.12.81-android16-6-gda51e9e59a3c-ab16583845-4k",
+  "app": "dev.hyperbionic.lab",
+  "commands": [
+    [
+      "linux",
+      30
+    ]
+  ]
+}

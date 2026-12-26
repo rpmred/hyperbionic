@@ -1,0 +1,5 @@
+#pragma once
+#cmakedefine01 HB_HAVE_POSIX_SPAWN
+#cmakedefine01 HB_HAVE_GETRANDOM
+#cmakedefine01 HB_HAVE_SHM_OPEN
+#cmakedefine01 HB_HAVE_ARGP
