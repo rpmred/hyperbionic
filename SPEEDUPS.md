@@ -10,7 +10,7 @@ My benchmarks used the same Pixel from 13:55 to about 14:16 local time. That ove
 
 ## Patch 1: check each folder once, not on every call
 
-`path_walk.c` makes one `readlinkat` call for every folder in a path, on every file call. An `lstat` of `src/m1/deep/er/f1.txt` from `/root/repo` takes 8 kernel calls. The patch brings that down to 3:
+`path_walk.c` makes one `readlinkat` call for every folder in a path, on every file call. An `lstat` of `src/m1/deep/er/f1.txt` from `/root/repo` needs 8 kernel calls to find and read the file, and 3 with the patch (counted from the code, once the folder is remembered):
 
 - The kernel has just resolved the working folder and any open folder, so they can't contain links. The walk starts after them.
 - Folders that were already walked are remembered with device, inode and creation time. One `statx` confirms them, so a replaced folder is noticed. The memory is dropped on `chroot`.
