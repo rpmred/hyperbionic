@@ -59,6 +59,12 @@ long tawc_guest_read_string(struct tawc_guest_reader *r, char *dst,
 const unsigned char *tawc_guest_peek(struct tawc_guest_reader *r,
 				     const void *guest_src, size_t *avail);
 
+/* The end of the stack this image was started on. What lies between it and
+ * a stack pointer into that stack is readable and writable, and taken for
+ * so without asking the kernel: nearly every pointer of a call made
+ * without a trap (fastcall.h), which runs on the guest's stack. */
+extern uintptr_t tawc_stack_end;
+
 /* Is the page (of TAWC_GUEST_PAGE) at `p` readable? */
 int tawc_guest_readable(const void *p);
 

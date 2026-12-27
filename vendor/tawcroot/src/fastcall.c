@@ -36,7 +36,10 @@ struct fpath {
 	const char *res;    /* symlink-free up to the leaf, below root_fd */
 	int    known;       /* the leaf too: it exists as no symlink, or not */
 	int    plain;       /* known, and no open of it can wait */
-	int    dev_null;    /* it is /dev/null; root_fd is /dev */
+	int    bound;       /* it is /dev/null or /proc/filesystems, below
+	                     * the bind's root_fd */
+	int    dir;         /* asked for as a directory: `x/`, `x/.`, `..` */
+	int    self;        /* no name in it: the cwd, above it, or / */
 	uint32_t gen;
 	int    dd;
 	size_t n, base;     /* of key; of the cwd's part in it */
@@ -101,7 +104,7 @@ static int fetch(char *out, const char *g)
 
 /* `s` onto p->key[0..n), the cwd, as path_walk.c's normalize does. The cwd
  * holds no symlink, so `..` climb it here; after a name they stay, for the
- * cache to know. A trailing '/' or `.` asks for a directory: not here. */
+ * cache to know. */
 static int append(struct fpath *p, const char *s, size_t n)
 {
 	int named = 0;
@@ -110,9 +113,12 @@ static int append(struct fpath *p, const char *s, size_t n)
 		const char *q = s;
 		while (*q && *q != '/') q++;
 		size_t len = (size_t)(q - s);
-		if (len == 0) return 0;
+		if (len == 0) {
+			p->dir = 1;
+			break;
+		}
 		if (len == 1 && s[0] == '.') {
-			if (!*q) return 0;
+			p->dir = !*q;
 		} else if (len == 2 && s[0] == '.' && s[1] == '.' && !named) {
 			n = parent_end(p->key, n);
 		} else {
@@ -127,10 +133,33 @@ static int append(struct fpath *p, const char *s, size_t n)
 		if (!*q) break;
 		s = q;
 	}
-	if (!named) return 0;
+	p->self = !named;
+	p->dir |= p->self;
 	p->key[n] = 0;
 	p->n = n;
 	return 1;
+}
+
+/* /dev/null, and what libselinux makes every coreutil read. */
+static int resolve_bound(struct fpath *p)
+{
+	const int null = p->n == 8 && memcmp(p->key, "dev/null", 8) == 0;
+	if (p->dir || (!null && !(p->n == 16 &&
+				  memcmp(p->key, "proc/filesystems", 16) == 0)))
+		return 0;
+	const size_t dl = null ? 3 : 4;
+	for (size_t i = 0; i < tawcroot_n_binds; i++) {
+		const struct tawcroot_bind *b = &tawcroot_binds[i];
+		if (!b->active || !below(p->key, p->n, b->dst, b->dst_len))
+			continue;
+		if (p->bound || b->dst_len != dl || b->src_len != dl + 1 ||
+		    memcmp(b->src, null ? "/dev" : "/proc", dl + 1) != 0)
+			return 0;
+		p->root_fd = b->src_fd;
+		p->bound = 1;
+	}
+	p->res = p->key + dl + 1;
+	return p->bound;
 }
 
 static NOINLINE int resolve(struct fpath *p, int dirfd, const char *g, int follow)
@@ -138,7 +167,7 @@ static NOINLINE int resolve(struct fpath *p, int dirfd, const char *g, int follo
 	p->seq = tawcroot_view_seq();
 	if ((p->seq & 1) || !tawcroot_pathcache_on() || !g) return 0;
 	p->root_fd = tawcroot_rootfs_fd;
-	p->known = p->plain = p->dd = p->dev_null = 0;
+	p->known = p->plain = p->dd = p->bound = p->dir = 0;
 	char raw[CAP];
 	if (!fetch(raw, g) || !raw[0]) return 0;
 	size_t cwd = 0;
@@ -150,21 +179,13 @@ static NOINLINE int resolve(struct fpath *p, int dirfd, const char *g, int follo
 	}
 	if (!append(p, raw, cwd)) return 0;
 	const size_t n = p->n;
-	if (special(p->key, n)) {
-		if (n != 8 || memcmp(p->key, "dev/null", 8) != 0) return 0;
-		for (size_t i = 0; i < tawcroot_n_binds; i++) {
-			const struct tawcroot_bind *b = &tawcroot_binds[i];
-			if (!b->active || !below(p->key, n, b->dst, b->dst_len))
-				continue;
-			if (p->dev_null || b->dst_len != 3 || b->src_len != 4 ||
-			    memcmp(b->src, "/dev", 4) != 0)
-				return 0;
-			p->root_fd = b->src_fd;
-			p->dev_null = 1;
-		}
-		p->res = "null";
-		return p->dev_null;
+	if (special(p->key, n)) return resolve_bound(p);
+	if (p->self) {
+		p->known = 1;
+		p->res = n ? p->key : ".";
+		return 1;
 	}
+	follow |= p->dir;
 	p->gen = tawcroot_pathcache_gen(p->dd);
 	int fl;
 	if (follow) {
@@ -207,6 +228,18 @@ static int same_view(const struct fpath *p)
 	return tawcroot_view_seq() == p->seq;
 }
 
+/* Have the kernel insist on a directory, if that was asked for. */
+static int as_dir(struct fpath *p)
+{
+	if (!p->dir || p->self) return 1;
+	const size_t n = tawc_strlen(p->res);
+	if (n + 2 > CAP) return 0;
+	char *r = p->res == p->key ? p->key : p->out;
+	r[n] = '/';
+	r[n + 1] = 0;
+	return 1;
+}
+
 /* What a followed leaf that resolve() doesn't know is. Known to be no
  * symlink afterwards, and remembered as the walk would; else 0. */
 static NOINLINE int probe_leaf(struct fpath *p, long *err)
@@ -246,7 +279,7 @@ static NOINLINE void use_shim(int fd)
 }
 
 static NOINLINE struct tawc_fast_ret fast_open(int dirfd, const char *g, int flags,
-				      int mode, int from_ld)
+				      int mode)
 {
 	const int known_flags = O_ACCMODE | O_CREAT | O_EXCL | O_TRUNC |
 				O_APPEND | O_CLOEXEC | O_NOCTTY | O_NOFOLLOW |
@@ -261,7 +294,8 @@ static NOINLINE struct tawc_fast_ret fast_open(int dirfd, const char *g, int fla
 		return BAIL;
 	struct fpath p;
 	if (!resolve(&p, dirfd, g, follow)) return BAIL;
-	if (p.dev_null) {
+	if (p.dir && (!follow || (flags & O_CREAT))) return BAIL;
+	if (p.bound) {
 		if (!follow || (flags & O_DIRECTORY) || !same_view(&p))
 			return BAIL;
 		return finish(tawc_openat(p.root_fd, p.res, flags, mode));
@@ -271,13 +305,23 @@ static NOINLINE struct tawc_fast_ret fast_open(int dirfd, const char *g, int fla
 		if (!probe_leaf(&p, &e)) return BAIL;
 		if (e && !(flags & O_CREAT)) return DONE(e);
 	}
-	if ((waits && !p.plain) || !same_view(&p)) return BAIL;
-	/* A symlink put there meanwhile is ELOOP, and so a handler's. */
-	long fd = tawc_openat(p.root_fd, p.res, flags | O_NOFOLLOW, mode);
-	if (from_ld && fd >= 0 && (flags & O_ACCMODE) == O_RDONLY &&
-	    tawcroot_shim_is_libc(p.res))
-		use_shim((int)fd);
-	return finish(fd);
+	if ((waits && !p.plain && !p.dir) || !as_dir(&p) || !same_view(&p))
+		return BAIL;
+	return finish(tawc_openat(p.root_fd, p.res, flags, mode));
+}
+
+/* ld.so's: libc gets its patched copy, also when the open itself is a
+ * handler's (the first program of a session finds the cache empty). */
+static struct tawc_fast_ret ld_open(int dirfd, const char *g, int flags, int mode)
+{
+	struct tawc_fast_ret r = fast_open(dirfd, g, flags, mode);
+	if (!r.done)
+		r = DONE(tawcroot_trapping_syscall(TAWC_SYS_openat, dirfd, (long)g,
+						   flags, mode, 0, 0));
+	if (r.rv >= 0 && (flags & O_ACCMODE) == O_RDONLY &&
+	    tawcroot_shim_is_libc(g))
+		use_shim((int)r.rv);
+	return r;
 }
 
 static NOINLINE struct tawc_fast_ret fast_stat(int dirfd, const char *g,
@@ -287,13 +331,14 @@ static NOINLINE struct tawc_fast_ret fast_stat(int dirfd, const char *g,
 		return BAIL;
 	const int follow = !(flags & AT_SYMLINK_NOFOLLOW);
 	struct fpath p;
-	if (!resolve(&p, dirfd, g, follow) || p.dev_null || !same_view(&p))
+	if (!resolve(&p, dirfd, g, follow) || p.bound || !same_view(&p))
 		return BAIL;
 	long rv = TAWC_RAW(TAWC_SYS_fstatat, p.root_fd, (long)p.res, (long)out,
 			   flags | AT_SYMLINK_NOFOLLOW, 0, 0);
 	if (rv) return finish(rv);
 	/* To be followed, or perhaps an emulated hard link's name. */
-	if (S_ISLNK(out->st_mode)) return BAIL;
+	if (S_ISLNK(out->st_mode) || (p.dir && !S_ISDIR(out->st_mode)))
+		return BAIL;
 	out->st_uid = 0;
 	out->st_gid = 0;
 	return DONE(0);
@@ -303,13 +348,13 @@ static NOINLINE struct tawc_fast_ret fast_access(int dirfd, const char *g, int m
 {
 	if ((mode & 2) && tawcroot_root_ro) return BAIL;
 	struct fpath p;
-	if (!resolve(&p, dirfd, g, 1) || p.dev_null) return BAIL;
+	if (!resolve(&p, dirfd, g, 1) || p.bound) return BAIL;
 	if (!p.known) {
 		long e;
 		if (!probe_leaf(&p, &e)) return BAIL;
 		if (e) return DONE(e);
 	}
-	if (!same_view(&p)) return BAIL;
+	if (!as_dir(&p) || !same_view(&p)) return BAIL;
 	return finish(TAWC_RAW(TAWC_SYS_faccessat, p.root_fd, (long)p.res, mode,
 			       0, 0, 0));
 }
@@ -319,7 +364,7 @@ static NOINLINE struct tawc_fast_ret fast_readlink(int dirfd, const char *g, cha
 {
 	if (size <= 0 || !buf) return BAIL;
 	struct fpath p;
-	if (!resolve(&p, dirfd, g, 0) || p.dev_null || !same_view(&p))
+	if (!resolve(&p, dirfd, g, 0) || p.bound || p.dir || !same_view(&p))
 		return BAIL;
 	/* Nearly always asked of something that is none (realpath). A link
 	 * may be an emulated hard link's, or name us. */
@@ -370,8 +415,8 @@ struct tawc_fast_ret tawcroot_fast_call(const long *r, long from_ld)
 {
 	switch (r[8]) {
 	case TAWC_SYS_openat:
-		return fast_open((int)r[0], (const char *)r[1], (int)r[2],
-				 (int)r[3], (int)from_ld);
+		return (from_ld ? ld_open : fast_open)(
+			(int)r[0], (const char *)r[1], (int)r[2], (int)r[3]);
 	case TAWC_SYS_fstatat:
 		return fast_stat((int)r[0], (const char *)r[1],
 				 (struct stat *)r[2], (int)r[3]);

@@ -11,6 +11,15 @@
 #include "sysnr.h"
 
 int tawc_usercopy_works = 0;
+uintptr_t tawc_stack_end = 0;
+
+/* No mapping but the stack is within 128 MiB of its end (mmap_base). */
+static int on_stack(uintptr_t p)
+{
+	const uintptr_t sp = (uintptr_t)__builtin_frame_address(0);
+	const uintptr_t end = tawc_stack_end;
+	return p >= sp && p < end && end - sp < (64u << 20);
+}
 
 /* The current task id, never cached: a fork child or new thread has a
  * different one, and the parent's would read the parent's memory. */
@@ -53,7 +62,7 @@ static long readv_guest(void *dst, size_t len, const void *src)
  * of process_vm_readv's cost. */
 static int page_readable(uintptr_t p)
 {
-	return TAWC_RAW(TAWC_SYS_rt_sigprocmask, -1, (long)(p & ~(uintptr_t)7),
+	return on_stack(p) || TAWC_RAW(TAWC_SYS_rt_sigprocmask, -1, (long)(p & ~(uintptr_t)7),
 			0, 8, 0, 0) == TAWC_EINVAL;
 }
 
@@ -65,7 +74,7 @@ int tawc_guest_readable(const void *p)
 /* And writable? Stores this thread's signal mask there. */
 static int word_writable(uintptr_t p)
 {
-	return TAWC_RAW(TAWC_SYS_rt_sigprocmask, 0, 0, (long)p, 8, 0, 0) == 0;
+	return on_stack(p) || TAWC_RAW(TAWC_SYS_rt_sigprocmask, 0, 0, (long)p, 8, 0, 0) == 0;
 }
 
 /* Bytes from `p` to the end of its 4 KiB page. A readable byte means a

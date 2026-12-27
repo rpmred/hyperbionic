@@ -118,6 +118,8 @@ void tawcroot_exec_direct_child(int argc, char **argv, char **envp,
 		if (aux->a_type == TAWC_AT_EXECFN)
 			self = (char *)(uintptr_t)aux->a_val;
 	if (!self) FAIL(82);
+	/* It is the topmost string. */
+	tawc_stack_end = ((uintptr_t)self | (TAWC_GUEST_PAGE - 1)) + 1;
 
 	tawc_usercopy_works = 1;
 	if (!tawcroot_view_adopt(&g_st.view,

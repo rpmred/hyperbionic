@@ -39,6 +39,22 @@ tawcroot_raw_syscall_ret:
 	ret
 	.size tawcroot_raw_syscall, .-tawcroot_raw_syscall
 
+	/* The same as the guest would: from an address that traps. */
+	.global tawcroot_trapping_syscall
+	.hidden tawcroot_trapping_syscall
+	.type   tawcroot_trapping_syscall, %function
+tawcroot_trapping_syscall:
+	mov     x8, x0
+	mov     x0, x1
+	mov     x1, x2
+	mov     x2, x3
+	mov     x3, x4
+	mov     x4, x5
+	mov     x5, x6
+	svc     #0
+	ret
+	.size tawcroot_trapping_syscall, .-tawcroot_trapping_syscall
+
 	/* Handoff trampoline: see the x86_64 twin. The result stays in
 	 * x0, which the kernel's seccomp rollback leaves in place for the
 	 * marker trap. */

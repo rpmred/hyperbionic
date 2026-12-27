@@ -43,6 +43,7 @@
 #include "proctitle.h"
 #include "raw_sys.h"
 #include "supervisor.h"
+#include "usercopy.h"
 #include "stack_budget.h"
 
 /* Init-only: runs on tawcroot's own full-size stack, never on a
@@ -92,6 +93,7 @@ static void capture_host_auxv(int argc, char **argv)
 	char **envp = derive_envp(argc, argv);
 	while (*envp) envp++;
 	tawcroot_loader_set_host_auxv(envp + 1);
+	tawc_stack_end = ((uintptr_t)(envp + 1) | (TAWC_GUEST_PAGE - 1)) + 1;
 }
 
 /* `--exec-child <fd>`: a bare decimal, else -1. Testhost's smoke

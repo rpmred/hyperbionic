@@ -37,5 +37,9 @@ struct tawc_fast_ret {
 	long done;   /* 0: make the call the usual way */
 };
 
+/* A raw syscall that goes to its handler, as the guest's own do. */
+long tawcroot_trapping_syscall(long nr, long a, long b, long c, long d,
+			       long e, long f);
+
 /* `r`: the guest's x0..x15. */
 struct tawc_fast_ret tawcroot_fast_call(const long *r, long from_ld);
