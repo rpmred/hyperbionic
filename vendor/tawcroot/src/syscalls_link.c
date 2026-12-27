@@ -13,6 +13,7 @@
 #include "io.h"
 #include "linkstore.h"
 #include "path.h"
+#include "pathcache.h"
 #include "path_scratch.h"
 #include "raw_sys.h"
 #include "shm.h"
@@ -200,7 +201,7 @@ static int shm_two(const struct fs_path *told, const struct fs_path *tnew,
  * or of an object fd would be an uncounted referrer. Only then the
  * host linkat; EACCES/EPERM engage emulation, except for a directory
  * source (the kernel's own EPERM). */
-static long handle_linkat(const tawcroot_syscall_args *args, ucontext_t *uc)
+static long do_linkat(const tawcroot_syscall_args *args, ucontext_t *uc)
 {
 	(void)uc;
 	const char *oldpath = (const char *)(uintptr_t)args->b;
@@ -287,6 +288,15 @@ static long handle_linkat(const tawcroot_syscall_args *args, ucontext_t *uc)
 			    npath, rv);
 }
 
+/* Emulated names are symlinks, and a symlink can be linked. */
+static long handle_linkat(const tawcroot_syscall_args *args, ucontext_t *uc)
+{
+	tawcroot_pathcache_bump();
+	long rv = do_linkat(args, uc);
+	tawcroot_pathcache_bump();
+	return rv;
+}
+
 /* unlink of an emulated name is a counted DEL. AT_REMOVEDIR passes
  * through: the kernel ENOTDIRs a symlink leaf itself. */
 static long handle_unlinkat(const tawcroot_syscall_args *args, ucontext_t *uc)
@@ -315,10 +325,22 @@ static long handle_unlinkat(const tawcroot_syscall_args *args, ucontext_t *uc)
 	if (t.is_root)
 		return (flag & AT_REMOVEDIR) ? TAWC_EBUSY : TAWC_EISDIR;
 	char tok[TAWCROOT_LINK_TOKEN_MAX];
-	if (!(flag & AT_REMOVEDIR) && tawcroot_fs_emulated_leaf(&t, tok))
-		return tawcroot_link_del(tok, t.fd, t.path);
-	long rv = TAWC_RAW(TAWC_SYS_unlinkat, t.fd, (long)t.path, flag,
-			   0, 0, 0);
+	int kind_of_leaf = 0;
+	long rv;
+	if (!(flag & AT_REMOVEDIR)) {
+		kind_of_leaf = tawcroot_fs_leaf_link(&t, tok);
+		if (kind_of_leaf) tawcroot_pathcache_bump();
+	} else {
+		tawcroot_pathcache_bump_rmdir();
+	}
+	if (kind_of_leaf == 2)
+		rv = tawcroot_link_del(tok, t.fd, t.path);
+	else
+		rv = TAWC_RAW(TAWC_SYS_unlinkat, t.fd, (long)t.path, flag,
+			      0, 0, 0);
+	if (kind_of_leaf) tawcroot_pathcache_bump();
+	if (kind_of_leaf == 2) return rv;
+	if (flag & AT_REMOVEDIR) tawcroot_pathcache_bump_rmdir();
 	/* `..` reaches the kernel as "<dir>/.", which is EINVAL here. */
 	if (rv == TAWC_EINVAL && (flag & AT_REMOVEDIR)) {
 		const char *p = scratch->buf[0];
@@ -353,8 +375,11 @@ static long handle_symlinkat(const tawcroot_syscall_args *args,
 					  TAWCROOT_PATH_PARENT_CREATE,
 					  TAWCROOT_PATH_INTENT_WRITE, &t);
 	if (e) return e;
-	return TAWC_RAW(TAWC_SYS_symlinkat, (long)tgt, t.fd,
-			(long)tawcroot_fs_arg(&t), 0, 0, 0);
+	tawcroot_pathcache_bump();
+	long rv = TAWC_RAW(TAWC_SYS_symlinkat, (long)tgt, t.fd,
+			   (long)tawcroot_fs_arg(&t), 0, 0, 0);
+	tawcroot_pathcache_bump();
+	return rv;
 }
 
 /* renameat and renameat2 share this; renameat is flags 0. Both operands
@@ -385,16 +410,27 @@ static long do_renameat(int olddirfd, const char *oldpath,
 	 * off the symlink, EXCHANGE swaps entries without count change, and
 	 * opaque targets make moving a name free. */
 	char ntok[TAWCROOT_LINK_TOKEN_MAX], otok[TAWCROOT_LINK_TOKEN_MAX];
-	if (!(rflags & (RENAME_NOREPLACE | RENAME_EXCHANGE)) &&
-	    tawcroot_fs_emulated_leaf(&tnew, ntok)) {
+	int nlink = tawcroot_fs_leaf_link(&tnew, ntok);
+	/* Moving a plain file onto anything but a symlink leaves every
+	 * cached path as it was; most renames are that. */
+	struct stat st;
+	int bump = nlink || (rflags & RENAME_EXCHANGE) ||
+		   TAWC_RAW(TAWC_SYS_fstatat, told.fd, (long)opath, (long)&st,
+			    AT_SYMLINK_NOFOLLOW, 0, 0) != 0 ||
+		   !S_ISREG(st.st_mode);
+	if (bump) tawcroot_pathcache_bump();
+	if (!(rflags & (RENAME_NOREPLACE | RENAME_EXCHANGE)) && nlink == 2) {
 		if (tawcroot_fs_emulated_leaf(&told, otok) &&
 		    tawc_streq(otok, ntok))
 			return 0;
-		return tawcroot_link_clobber(told.fd, opath,
-					     tnew.fd, npath, rflags);
+		rv = tawcroot_link_clobber(told.fd, opath,
+					   tnew.fd, npath, rflags);
+	} else {
+		rv = TAWC_RAW(TAWC_SYS_renameat2, told.fd, (long)opath,
+			      tnew.fd, (long)npath, rflags, 0);
 	}
-	return TAWC_RAW(TAWC_SYS_renameat2, told.fd, (long)opath,
-			tnew.fd, (long)npath, rflags, 0);
+	if (bump) tawcroot_pathcache_bump();
+	return rv;
 }
 
 static long handle_renameat2(const tawcroot_syscall_args *args,

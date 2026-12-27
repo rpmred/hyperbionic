@@ -7,6 +7,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdint.h>
 
 /* Current root: O_PATH | O_DIRECTORY, reserved (guest can't close it).
  * Replaced by chroot(2) emulation. The view globals here are read
@@ -21,6 +22,12 @@ extern int tawcroot_rootfs_fd;
  * A fork child of a write in progress rolls the view back (path.c). */
 void tawcroot_view_write_begin(void);
 void tawcroot_view_write_end(void);
+
+/* For pathcache.c: the view's sequence (odd: being replaced), and a hash
+ * of what decides how a path resolves, the root and the bind mount
+ * points. Read the sequence before and after hashing. */
+uint32_t tawcroot_view_seq(void);
+uint64_t tawcroot_view_hash(uint64_t (*h)(const char *, size_t, uint64_t));
 
 /* Kernel-canonical host path of the current root. */
 extern char   tawcroot_rootfs_host_path[4096];

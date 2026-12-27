@@ -238,6 +238,23 @@ int tawcroot_fs_fd_in_ro_bind(int fd, int opath_passes)
 	return tawcroot_host_path_in_ro_bind(hostp, (size_t)n);
 }
 
+int tawcroot_fs_leaf_link(const struct fs_path *t,
+			  char tok[TAWCROOT_LINK_TOKEN_MAX])
+{
+	if (!t->path[0]) return 0;
+	char lnk[TAWCROOT_LINK_TOKEN_PREFIX_LEN + TAWCROOT_LINK_TOKEN_MAX + 1];
+	long n = tawc_readlinkat(t->fd, t->path, lnk, sizeof lnk - 1);
+	if (n < 0) return 0;
+	lnk[n] = 0;
+	const char *tokp;
+	if ((size_t)n < sizeof lnk - 1 &&
+	    tawcroot_link_target_is_token(lnk, &tokp) &&
+	    tawc_str_copy(tok, TAWCROOT_LINK_TOKEN_MAX, tokp) >= 0 &&
+	    tawcroot_linkstore_latent_upgrade() >= 0)
+		return 2;
+	return 1;
+}
+
 int tawcroot_fs_emulated_leaf(const struct fs_path *t,
 			      char tok[TAWCROOT_LINK_TOKEN_MAX])
 {

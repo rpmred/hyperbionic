@@ -13,6 +13,7 @@
 #include "ipc.h"
 #include "linkstore.h"
 #include "path.h"
+#include "pathcache.h"
 #include "raw_sys.h"
 #include "supervisor.h"
 #include "tawc_string.h"
@@ -82,10 +83,12 @@ void tawcroot_supervisor_init(const struct tawcroot_supervisor_args *args)
 
 	/* (5.5) Hardlink-emulation store (linkstore.h); never fails hard. */
 	tawcroot_linkstore_configure(args->store_host_path);
+	tawcroot_pathcache_open(tawcroot_store_host_path, args->top_level);
 
-	/* (6) Memoise well-known guest paths and initialise the dispatch
-	 * table BEFORE installing the handler. The handler reads both. */
-	tawcroot_path_memoize_well_known();
+	/* (6) Memoise well-known guest paths (the cache, when there is one,
+	 * knows them) and initialise the dispatch table BEFORE installing
+	 * the handler. The handler reads both. */
+	if (!tawcroot_pathcache_on()) tawcroot_path_memoize_well_known();
 	tawcroot_dispatch_init();
 
 	/* (7) Install the SIGSYS handler. After this point we can run
@@ -210,6 +213,7 @@ void tawcroot_rootfs_init(const char *rootfs,
 		.bind_ro          = bind_ro,
 		.n_binds          = n_binds,
 		.store_host_path  = store,
+		.top_level        = 1,
 	};
 	tawcroot_supervisor_init(&sa);
 

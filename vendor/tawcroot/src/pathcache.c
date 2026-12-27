@@ -13,7 +13,8 @@
 #include "tawc_string.h"
 #include "tawc_uapi.h"
 
-#define SLOTS 1024u
+#define SLOTS 4096u
+#define SAME  0xffu                   /* rlen: resolves to itself */
 #define MAGIC 0x3165686361636374ULL   /* "tccache1" */
 
 struct pc_entry {
@@ -84,9 +85,9 @@ static uint64_t salt(void)
 
 void tawcroot_pathcache_open(const char *store, int fresh)
 {
-	char path[1024];
+	static char path[4096];   /* init only */
 	size_t pos = 0;
-	if (!store || tawc_str_append(path, sizeof path, &pos, store) ||
+	if (!store || !store[0] || tawc_str_append(path, sizeof path, &pos, store) ||
 	    tawc_str_append(path, sizeof path, &pos, ".cache"))
 		return;
 	long fd = tawc_openat(AT_FDCWD, path,
@@ -155,13 +156,17 @@ long tawcroot_pathcache_get(const char *key, size_t n, int dotdot,
 	uint64_t kh = hash(key, n, salt() + (uint64_t)dotdot);
 	for (int way = 0; way < 2; way++) {
 		const struct pc_entry *e = &g_tab[slot(kh, way)];
-		size_t rn = e->rlen;
+		size_t rn = e->rlen, at = n;
+		if (rn == SAME) {
+			rn = n;
+			at = 0;
+		}
 		if (e->klen != n || e->gen != gen ||
-		    n + rn > TAWCROOT_PC_DATA || rn >= cap ||
+		    at + rn > TAWCROOT_PC_DATA || rn >= cap ||
 		    memcmp(e->data, key, n) != 0)
 			continue;
-		memcpy(out, e->data + n, rn);
-		if (__atomic_load_n(&e->sum, __ATOMIC_RELAXED) !=
+		memcpy(out, e->data + at, rn);
+		if (__atomic_load_n(&e->sum, __ATOMIC_ACQUIRE) !=
 		    entry_sum(kh, out, rn, gen))
 			continue;
 		out[rn] = 0;
@@ -173,9 +178,8 @@ long tawcroot_pathcache_get(const char *key, size_t n, int dotdot,
 void tawcroot_pathcache_put(const char *key, size_t n, int dotdot,
 			    uint32_t gen, const char *res, size_t rn)
 {
-	if (!g_tab || n == 0 || n + rn > TAWCROOT_PC_DATA || n > 255 ||
-	    rn > 255)
-		return;
+	int same = rn == n && memcmp(key, res, n) == 0;
+	if (!g_tab || n == 0 || (same ? n : n + rn) > TAWCROOT_PC_DATA) return;
 	uint64_t kh = hash(key, n, salt() + (uint64_t)dotdot);
 	struct pc_entry *e = &g_tab[slot(kh, 0)];
 	uint32_t g0 = tawcroot_pathcache_gen(0), g1 = tawcroot_pathcache_gen(1);
@@ -187,10 +191,10 @@ void tawcroot_pathcache_put(const char *key, size_t n, int dotdot,
 	}
 	__atomic_store_n(&e->sum, 0, __ATOMIC_RELAXED);
 	e->klen = (uint8_t)n;
-	e->rlen = (uint8_t)rn;
+	e->rlen = same ? (uint8_t)SAME : (uint8_t)rn;
 	e->gen  = gen;
 	memcpy(e->data, key, n);
-	memcpy(e->data + n, res, rn);
+	if (!same) memcpy(e->data + n, res, rn);
 	__atomic_store_n(&e->sum, entry_sum(kh, res, rn, gen), __ATOMIC_RELEASE);
 }
 

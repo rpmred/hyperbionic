@@ -71,6 +71,11 @@ int tawcroot_fs_proc_shadow(const struct fs_path *t);
  * fd metadata-write check). */
 int tawcroot_fs_fd_in_ro_bind(int fd, int opath_passes);
 
+/* What `t`'s leaf is, in one readlink: 0 not a symlink, 1 a symlink,
+ * 2 an emulated hardlink name (`tok` filled, store open). */
+int tawcroot_fs_leaf_link(const struct fs_path *t,
+			  char tok[TAWCROOT_LINK_TOKEN_MAX]);
+
 /* 1 and `tok` filled when `t`'s leaf is an emulated hardlink name (a
  * token symlink) and the store is open — a LATENT store is opened on
  * the hit. The one gate every NOFOLLOW surface uses. */

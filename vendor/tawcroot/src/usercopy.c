@@ -47,6 +47,22 @@ static long readv_guest(void *dst, size_t len, const void *src)
 	return rv;
 }
 
+/* Is the page holding `p` readable? rt_sigprocmask reads its 8-byte set
+ * before it looks at `how`: EFAULT for a bad address, EINVAL otherwise,
+ * the mask untouched. No task lookup and no page pinning, so a fraction
+ * of process_vm_readv's cost. */
+static int page_readable(uintptr_t p)
+{
+	return TAWC_RAW(TAWC_SYS_rt_sigprocmask, -1, (long)(p & ~(uintptr_t)7),
+			0, 8, 0, 0) == TAWC_EINVAL;
+}
+
+/* And writable? Stores this thread's signal mask there. */
+static int word_writable(uintptr_t p)
+{
+	return TAWC_RAW(TAWC_SYS_rt_sigprocmask, 0, 0, (long)p, 8, 0, 0) == 0;
+}
+
 /* Bytes from `p` to the end of its 4 KiB page. A readable byte means a
  * readable page (also on 16 KiB-page kernels, whose pages are whole
  * multiples of this), so reads bounded this way never fail part-way. */
@@ -61,21 +77,20 @@ long tawc_copy_string_from_guest(char *dst, size_t cap,
 	if (!dst || cap == 0) return TAWC_EFAULT;
 	if (!guest_src) return TAWC_EFAULT;
 
-	/* One read per page: over-reading past the NUL within the same
-	 * page is safe, crossing into the next page is not. */
+	/* One probe per page, then plain loads: a page unmapped by another
+	 * thread between the two is the guest's own crash. */
 	size_t off = 0;
 	while (off < cap) {
 		size_t want = cap - off;
 		size_t page = to_page_end(guest_src + off);
 		if (want > page) want = page;
-		long got = readv_guest(dst + off, want, guest_src + off);
-		if (got <= 0) return TAWC_EFAULT;
-		for (long i = 0; i < got; i++) {
-			if (dst[off + i] == 0) {
+		if (!page_readable((uintptr_t)(guest_src + off)))
+			return TAWC_EFAULT;
+		const volatile char *s = guest_src + off;
+		for (size_t i = 0; i < want; i++)
+			if ((dst[off + i] = s[i]) == 0)
 				return (long)(off + i);  /* len excl NUL */
-			}
-		}
-		off += (size_t)got;
+		off += want;
 	}
 	return TAWC_ENAMETOOLONG;
 }
@@ -158,6 +173,12 @@ const unsigned char *tawc_guest_peek(struct tawc_guest_reader *r,
 long tawc_copy_from_guest(void *dst, size_t n, const void *guest_src)
 {
 	if (!dst || !guest_src) return TAWC_EFAULT;
+	if (n <= to_page_end(guest_src)) {
+		if (n && !page_readable((uintptr_t)guest_src))
+			return TAWC_EFAULT;
+		memcpy(dst, guest_src, n);
+		return 0;
+	}
 	long got = readv_guest(dst, n, guest_src);
 	if (got < 0) return TAWC_EFAULT;
 	if ((size_t)got != n) return TAWC_EFAULT;
@@ -168,6 +189,15 @@ long tawc_copy_to_guest(void *guest_dst, const void *src, size_t n)
 {
 	if (!guest_dst || !src) return TAWC_EFAULT;
 	if (n == 0) return 0;
+	/* Both ends probed cover every page of a copy this short. */
+	if (n >= 8 && n <= TAWC_GUEST_PAGE) {
+		uintptr_t p = (uintptr_t)guest_dst;
+		if (!word_writable(p) ||
+		    (n > to_page_end(guest_dst) && !word_writable(p + n - 8)))
+			return TAWC_EFAULT;
+		memcpy(guest_dst, src, n);
+		return 0;
+	}
 	if (!tawc_usercopy_works) return TAWC_EFAULT;
 	struct iovec liov = { .iov_base = (void *)src,    .iov_len = n };
 	struct iovec riov = { .iov_base = guest_dst,      .iov_len = n };

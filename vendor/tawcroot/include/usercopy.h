@@ -1,5 +1,9 @@
 /* Guarded guest-memory access.
  *
+ * Short copies probe the page with a syscall that only touches 8 bytes
+ * of it, then use plain loads and stores; long ones and tiny writes go
+ * through process_vm_readv/writev as described below.
+ *
  * Even though the guest shares our address space (we manual-loaded it
  * into our own VM), guest pointers are still untrusted syscall args:
  * a guest may pass a NULL or wild pointer to openat(), and the kernel's

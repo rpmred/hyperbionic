@@ -31,6 +31,9 @@ struct tawcroot_supervisor_args {
 	/* Signal mask to install (never SIGSYS): 0 at the top-level entry,
 	 * the guest's pre-exec mask in --exec-child. */
 	uint64_t sigmask;
+
+	/* The session's first process: the path cache starts empty. */
+	int top_level;
 };
 
 /* On failure exit_groups with:

@@ -209,6 +209,22 @@ static int view_read_retry(uint32_t s)
 	return __atomic_load_n(&g_view_seq, __ATOMIC_RELAXED) != s;
 }
 
+uint32_t tawcroot_view_seq(void)
+{
+	return __atomic_load_n(&g_view_seq, __ATOMIC_ACQUIRE);
+}
+
+uint64_t tawcroot_view_hash(uint64_t (*h)(const char *, size_t, uint64_t))
+{
+	uint64_t v = h(tawcroot_rootfs_host_path,
+		       tawcroot_rootfs_host_path_len, 1);
+	for (size_t i = 0; i < tawcroot_n_binds; i++) {
+		const struct tawcroot_bind *b = &tawcroot_binds[i];
+		if (b->active) v = h(b->dst, b->dst_len, v);
+	}
+	return v;
+}
+
 static uint32_t g_view_write_s;
 
 void tawcroot_view_write_begin(void)
