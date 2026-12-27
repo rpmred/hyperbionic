@@ -1,0 +1,3 @@
+: "${ANDROID_SERIAL:?Set ANDROID_SERIAL to the test device}"
+sh -c 'adb shell mkdir -p /data/local/tmp/gr-bionicx/r /data/local/tmp/gr-bionicx/t && adb push root.tar contract-before.tar contract-after.tar rt-before.so rt-after.so work.sh /data/local/tmp/gr-bionicx/ | tail -1; adb shell "cd /data/local/tmp/gr-bionicx/r && tar xf ../root.tar; cd .. && rm root.tar; for v in before after; do tar xf contract-\$v.tar && rm contract-\$v.tar; done; du -sh ."' > o-push.txt 2>&1
+adb shell "cd /data/local/tmp/gr-bionicx; sh work.sh before setup; sh work.sh before check > c1; rm -f r/etc/resolv.conf; sh work.sh after check > c2; sed s/rt-before/rt-after/ c1 | diff - c2 && echo same; wc -l c1; head -70 c1; for v in before after; do sh work.sh \$v contract; done" > o-same.txt 2>&1
