@@ -11,10 +11,16 @@
  * three fds: the program's 0, 1 and 2. The answer is an int32_t: the pid,
  * or -errno if nothing was started. The program is the caller's child, not
  * ours (CLONE_PARENT), so FD's other end must be with our parent. It leads
- * a process group of its own, starts in our working directory and dies with
- * the caller. ESTALE: the rootfs is no longer the one we have open.
+ * a process group of its own and starts in our working directory. ESTALE:
+ * the rootfs is no longer the one we have open; EAGAIN: 256 programs are
+ * running. If the program can't be run it says so and exits with 126 or 127,
+ * as one started the usual way does.
  *
- * Ends when FD's other end is closed. */
+ * Every start is a session of its own: it sees what others have changed in
+ * the image since the last one.
+ *
+ * When FD's other end is closed, as it is when the caller dies, the programs
+ * that still run are killed and this process ends. */
 
 #pragma once
 

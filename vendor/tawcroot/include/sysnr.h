@@ -110,6 +110,7 @@
 #define TAWC_SYS_pipe                __NR_pipe
 #define TAWC_SYS_pipe2               __NR_pipe2
 #define TAWC_SYS_pivot_root          __NR_pivot_root
+#define TAWC_SYS_pidfd_send_signal   __NR_pidfd_send_signal
 #define TAWC_SYS_poll                __NR_poll
 #define TAWC_SYS_ppoll               __NR_ppoll
 #define TAWC_SYS_pause               __NR_pause
