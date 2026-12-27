@@ -90,7 +90,7 @@
  
 --- orig/tawcroot/tests/hosted/test_fastcall.c
 +++ mine/tawcroot/tests/hosted/test_fastcall.c
-@@ -0,0 +1,206 @@
+@@ -0,0 +1,242 @@
 +/* tawcroot_fast_call (fastcall.h) off a directory's fd: if it answers, then
 + * as the handler does, also where a name is not the rootfs's own file.
 + * (test_path_fuzz.c compares ordinary directories with the kernel.) */
@@ -295,6 +295,42 @@
 +
 +	close(proc); close(deep); close(mnt); close(share); close(usr);
 +	close(root); close(etc);
++	th_teardown(&v);
++}
++
++/* A folder of a read-only bind is on the rootfs's own device here. */
++test(fast_open_off_a_read_only_bind)
++{
++	th_view v;
++	th_setup(&v, "fast-ro");
++	tawcroot_pathcache_close();
++	tawcroot_pathcache_open(tawcroot_rootfs_host_path, 1);
++	char p[4400];
++	snprintf(p, sizeof p, "%s/usr/share/mnt", v.root);
++	test_true(rh_mkdir_p(p, 0755));
++	const char *src = th_add_bind_ro(&v, "/usr/share/mnt");
++	snprintf(p, sizeof p, "%s/kept", src);
++	int f = open(p, O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
++	test_true(f >= 0 && write(f, "kept", 4) == 4);
++	close(f);
++	int mnt = dir_fd(test_ctx, "/usr/share/mnt");
++	static const int writing[] = {
++		O_WRONLY, O_RDWR, O_RDONLY | O_TRUNC, O_WRONLY | O_APPEND,
++		O_WRONLY | O_NOFOLLOW, O_RDWR | O_NONBLOCK,
++	};
++	for (size_t i = 0; i < sizeof writing / sizeof *writing; i++) {
++		struct tawc_fast_ret r = fast(TAWC_SYS_openat, mnt, NAME("kept"),
++					      writing[i] | O_CLOEXEC, 0);
++		test_true(!r.done || r.rv == TAWC_EROFS);
++	}
++	struct tawc_fast_ret r = fast(TAWC_SYS_openat, mnt, NAME("kept"),
++				      O_RDONLY | O_CLOEXEC, 0);
++	char got[8] = "";
++	test_true(!r.done || (r.rv >= 0 && read((int)r.rv, got, 8) == 4));
++	if (r.done && r.rv >= 0) close((int)r.rv);
++	struct stat st;
++	test_true(stat(p, &st) == 0 && st.st_size == 4);
++	close(mnt);
 +	th_teardown(&v);
 +}
 --- orig/tawcroot/tests/hosted/test_fd_handlers.c
