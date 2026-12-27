@@ -408,7 +408,8 @@ const uint8_t tawcroot_fast_nr[TAWC_FAST_NRS] = {
 	[TAWC_SYS_readlinkat] = 1, [TAWC_SYS_getcwd] = 1, [TAWC_SYS_dup3] = 1,
 	[TAWC_SYS_getuid] = 1, [TAWC_SYS_geteuid] = 1, [TAWC_SYS_getgid] = 1,
 	[TAWC_SYS_getegid] = 1, [TAWC_SYS_rt_sigaction] = 1,
-	[TAWC_SYS_rt_sigprocmask] = 1,
+	[TAWC_SYS_rt_sigprocmask] = 1, [TAWC_SYS_clone] = 1,
+	[TAWC_SYS_execve] = 1,
 };
 
 struct tawc_fast_ret tawcroot_fast_call(const long *r, long from_ld)
@@ -437,6 +438,17 @@ struct tawc_fast_ret tawcroot_fast_call(const long *r, long from_ld)
 		    (unsigned)r[1] >= TAWCROOT_RESERVED_FD_BASE)
 			return BAIL;
 		return DONE(TAWC_RAW(TAWC_SYS_dup3, r[0], r[1], r[2], 0, 0, 0));
+	case TAWC_SYS_clone: {
+		long rv = tawcroot_fork(r);
+		return rv == TAWC_ENOSYS ? BAIL : DONE(rv);
+	}
+	case TAWC_SYS_execve: {
+		long rv = tawcroot_exec_fast((const char *)r[0],
+					     (const char *const *)r[1],
+					     (const char *const *)r[2]);
+		/* What a search of $PATH meets; the rest is the handler's. */
+		return rv == TAWC_ENOENT || rv == TAWC_ENOTDIR ? DONE(rv) : BAIL;
+	}
 	case TAWC_SYS_getuid:
 	case TAWC_SYS_geteuid:
 	case TAWC_SYS_getgid:

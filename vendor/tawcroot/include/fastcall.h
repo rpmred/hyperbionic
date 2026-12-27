@@ -37,6 +37,15 @@ struct tawc_fast_ret {
 	long done;   /* 0: make the call the usual way */
 };
 
+/* clone(2) with these arguments, outside the handler (syscalls_ipc.c), if
+ * it is a plain fork; else -ENOSYS. */
+long tawcroot_fork(const long a[5]);
+
+/* execve(2) outside the handler (exec_handler.c). Returns only if it fails,
+ * then maybe 1: leave it to the handler. */
+long tawcroot_exec_fast(const char *path, const char *const *argv,
+			const char *const *envp);
+
 /* A raw syscall that goes to its handler, as the guest's own do. */
 long tawcroot_trapping_syscall(long nr, long a, long b, long c, long d,
 			       long e, long f);

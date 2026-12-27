@@ -1056,6 +1056,33 @@ static long exec_trapped(int dirfd, const char *guest_path,
 	                guest_sigmask(uc));
 }
 
+long tawcroot_exec_fast(const char *path, const char *const *argv,
+                        const char *const *envp)
+{
+	const uint64_t all = ~SIGSYS_BIT;
+	uint64_t old;
+	/* The mask the handler runs with. */
+	(void)TAWC_RAW(TAWC_SYS_rt_sigprocmask, 2 /* SIG_SETMASK */, (long)&all,
+	               (long)&old, 8, 0, 0);
+	uint64_t mask = old;
+	if (tawc_sigshadow_blocked_any() &&
+	    tawc_sigshadow_blocked_get((int)TAWC_RAW(TAWC_SYS_gettid, 0, 0, 0,
+	                                             0, 0, 0)))
+		mask |= SIGSYS_BIT;
+	long r = DECLINED;
+	struct exec_scratch *s = scratch_get();
+	if (s) {
+		if (path && tawc_copy_string_from_guest(s->path, sizeof s->path,
+		                                        path) > 0) {
+			const char *p = s->path;
+			r = direct_exec(&s, &p, argv, envp, mask);
+		}
+		if (r == DECLINED) scratch_put(s);
+	}
+	(void)TAWC_RAW(TAWC_SYS_rt_sigprocmask, 2, (long)&old, 0, 8, 0, 0);
+	return r;
+}
+
 static long handle_execve(const tawcroot_syscall_args *args, ucontext_t *uc)
 {
 	return exec_trapped(AT_FDCWD, (const char *)args->a,

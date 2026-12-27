@@ -57,7 +57,7 @@ int tawcroot_shim_open(int fd, const struct stat *st, int is_ld)
 
 #else
 
-#define FORMAT 2          /* of the patching below; part of the name */
+#define FORMAT 3          /* of the patching below; part of the name */
 #define MAX_SIZE (16u << 20)
 #define SVC 0xd4000001u
 
@@ -115,8 +115,21 @@ static int shim_name(char *out, size_t cap, const struct stat *st, int is_ld)
 /* Is this the site of a call tawcroot_fast answers? Its number is loaded
  * into x8 a few instructions before. A wrong guess is harmless, since the
  * stub makes any call correctly, but the sites that must stay as they are
- * (clone, sigreturn, thread exit, the cancellable one that glibc
- * recognises by address, whose number comes in a register) never match. */
+ * (sigreturn, thread exit, the cancellable one that glibc recognises by
+ * address, whose number comes in a register, and a clone whose child gets
+ * another stack than the stub's) never match. */
+static int plain_fork(const uint32_t *code, size_t i)
+{
+	int flags = 0, flags_hi = 0, stack = 0;
+	for (size_t back = 1; back <= 10 && back <= i; back++) {
+		uint32_t w = code[i - back];
+		flags    |= w == 0xd2800220u;     /* mov x0, #SIGCHLD */
+		flags_hi |= w == 0xf2a02400u;     /* movk x0, #0x120, lsl #16 */
+		stack    |= w == 0xd2800001u;     /* mov x1, #0 */
+	}
+	return flags && flags_hi && stack;
+}
+
 static int wanted(const uint32_t *code, size_t i)
 {
 	for (size_t back = 1; back <= 16 && back <= i; back++) {
@@ -138,7 +151,10 @@ static int wanted(const uint32_t *code, size_t i)
 			case TAWC_SYS_getegid:
 			case TAWC_SYS_rt_sigaction:
 			case TAWC_SYS_rt_sigprocmask:
+			case TAWC_SYS_execve:
 				return 1;
+			case TAWC_SYS_clone:
+				return plain_fork(code, i);
 			}
 			return 0;
 		}

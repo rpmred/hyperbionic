@@ -562,6 +562,21 @@ static long clone_handoff(ucontext_t *uc, const long a[6])
 	return rv;
 }
 
+long tawcroot_fork(const long a[5])
+{
+	const uint64_t all = ~(1ULL << (31 - 1));   /* SIGSYS never is */
+	uint64_t mask;
+	if (a[1] || (a[0] & (CLONE_VM_ | CLONE_VFORK_))) return TAWC_ENOSYS;
+	/* As in the handler: no guest code before child_reset(). */
+	(void)TAWC_RAW(TAWC_SYS_rt_sigprocmask, 2 /* SIG_SETMASK */, (long)&all,
+		       (long)&mask, 8, 0, 0);
+	const int tid = (int)TAWC_RAW(TAWC_SYS_gettid, 0, 0, 0, 0, 0, 0);
+	long rv = TAWC_RAW(TAWC_SYS_clone, a[0], 0, a[2], a[3], a[4], 0);
+	if (rv == 0) child_reset(tid, a[0]);
+	(void)TAWC_RAW(TAWC_SYS_rt_sigprocmask, 2, (long)&mask, 0, 8, 0, 0);
+	return rv;
+}
+
 static long handle_clone(const tawcroot_syscall_args *args, ucontext_t *uc)
 {
 	const long a[6] = { args->a, args->b, args->c, args->d, args->e,
