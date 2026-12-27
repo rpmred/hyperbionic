@@ -531,6 +531,44 @@ static int name_in(int fd, const char *g, char *name)
 	return 1;
 }
 
+/* The name stat_in() last found to be a file, through which fd, and which
+ * file; `now`: the cache's from before, so that it ends with any change of a
+ * name. Only a hint, which other threads may be changing: open_hinted()
+ * looks at what it got. */
+static struct {
+	char     name[32];
+	int      fd;
+	uint32_t now;
+	ino_t    ino;
+} hint;
+
+static void hint_put(int fd, const char *name, uint32_t now, ino_t ino)
+{
+	size_t n = tawc_strlen(name) + 1;
+	if (n > sizeof hint.name) return;
+	memcpy(hint.name, name, n);
+	hint.fd = fd;
+	hint.now = now;
+	hint.ino = ino;
+}
+
+/* Most programs open what they have just looked at. No second look first:
+ * a file's open can't wait, and whatever the name has come to mean since,
+ * a link included, is another file. (O_NOFOLLOW would show in F_GETFL.) */
+static struct tawc_fast_ret open_hinted(int fd, const char *name, int flags,
+					uint64_t dev)
+{
+	struct stat st;
+	const ino_t ino = hint.ino;
+	long f = tawc_openat(fd, name, flags, 0);
+	if (f < 0) return BAIL;
+	if (TAWC_RAW(TAWC_SYS_fstat, f, (long)&st, 0, 0, 0, 0) == 0 &&
+	    st.st_dev == dev && st.st_ino == ino)
+		return DONE(f);
+	tawc_close((int)f);
+	return BAIL;
+}
+
 /* An open of such a name: one look says all that must be known first. The
  * shared table has nothing to add, and an entry for every file of a folder
  * costs page faults. A bind of the rootfs's own device may be read-only. */
@@ -543,6 +581,12 @@ static NOINLINE struct tawc_fast_ret open_in(int fd, const char *g, int flags)
 		for (size_t i = 0; i < tawcroot_n_binds; i++)
 			if (tawcroot_binds[i].read_only) return BAIL;
 	const uint64_t dev = root_dev();
+	if (dev && fd == hint.fd && !(flags & O_TRUNC) &&
+	    (flags & O_ACCMODE) == O_RDONLY && tawc_streq(name, hint.name) &&
+	    tawcroot_pathcache_on() && hint.now == tawcroot_pathcache_now()) {
+		struct tawc_fast_ret r = open_hinted(fd, name, flags, dev);
+		if (r.done) return r;
+	}
 	if (!dev || TAWC_RAW(TAWC_SYS_fstatat, fd, (long)name, (long)&st,
 			     AT_SYMLINK_NOFOLLOW, 0, 0) != 0 ||
 	    st.st_dev != dev || !(S_ISREG(st.st_mode) || S_ISDIR(st.st_mode)))
@@ -659,10 +703,12 @@ static NOINLINE struct tawc_fast_ret stat_in(int fd, const char *g,
 	char name[CAP];
 	if (!name_in(fd, g, name)) return BAIL;
 	const uint64_t dev = root_dev();
+	const uint32_t now = tawcroot_pathcache_now();
 	if (!dev || TAWC_RAW(TAWC_SYS_fstatat, fd, (long)name, (long)out,
 			     flags | AT_SYMLINK_NOFOLLOW, 0, 0) != 0 ||
 	    out->st_dev != dev || S_ISLNK(out->st_mode))
 		return BAIL;
+	if (S_ISREG(out->st_mode)) hint_put(fd, name, now, out->st_ino);
 	out->st_uid = 0;
 	out->st_gid = 0;
 	return DONE(0);
