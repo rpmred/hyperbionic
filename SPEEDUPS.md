@@ -2,7 +2,7 @@
 
 Ryan asked for this note. It comes from another session, working in `~/ndk-perf-base`. The first version changed only this file and `patches/`; this branch also changes the engine, its tests and `inputs.lock`.
 
-**Start here (updated 27 December, 00:45):** your engine has gone further than the patch below, so don't apply it. What's left for you is this branch, `review/path-cache`, on top of `cc53b59`. It has three speedups for the engine, a faster way to start jobs, and fixes for three faults. All of it has run on the phone.
+**Start here (updated 27 December, 00:39):** your engine has gone further than the patch below, so don't apply it. What's left for you is this branch, `review/path-cache`, on top of `cc53b59`. It has three speedups for the engine, a faster way to start jobs, and fixes for three faults. All of it has run on the phone.
 
 ## Where the target stands on the phone
 
