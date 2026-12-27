@@ -39,6 +39,7 @@ ifeq ($(ABI),host)
   UBSAN ?= -fsanitize=undefined -fsanitize-trap=all -fno-sanitize=alignment
   ARCH_CFLAGS := $(UBSAN)
   READELF := readelf
+  ARCH_LDFLAGS := -Wl,-z,relro
   PROD_BIN := tawcroot
   TESTHOST_BIN := tawcroot-testhost
   RUN_DIR := $(OUT)
@@ -64,7 +65,12 @@ else
   CC := $(NDK_BIN)/$(ABI)-linux-android29-clang
   READELF := $(NDK_BIN)/llvm-readelf
   STRIP := $(NDK_BIN)/llvm-strip
-  ARCH_LDFLAGS := -Wl,-z,max-page-size=16384
+  # One read-only segment, and what an exec touches side by side
+  # (src/hot.order), so that starting a program faults in few pages.
+  ARCH_CFLAGS += -ffunction-sections -fdata-sections -mno-global-merge
+  ARCH_LDFLAGS := -Wl,-z,max-page-size=16384 -Wl,-z,norelro \
+    -Wl,--no-rosegment -Wl,--symbol-ordering-file=$(T)/src/hot.order \
+    -Wl,--no-warn-symbol-ordering
   PROD_BIN := libtawcroot.so
   TESTHOST_BIN := libtawcroot-testhost.so
   # Matches scripts/lib/tawc-scratch.sh; test.sh --device pushes here.
@@ -83,7 +89,7 @@ TAWC_CFLAGS := -O2 -fno-strict-aliasing -fno-stack-protector -fvisibility=hidden
     -Wall -Wextra -Werror -Wframe-larger-than=1024 -D_GNU_SOURCE -I$(T)/include \
     $(ARCH_CFLAGS) $(EXTRA_CFLAGS)
 TAWC_LDFLAGS := -static -nostdlib -nostartfiles -Wl,--build-id=none \
-    -Wl,-z,noexecstack -Wl,-z,relro $(ARCH_LDFLAGS) -Wl,--image-base=$(BASE)
+    -Wl,-z,noexecstack $(ARCH_LDFLAGS) -Wl,--image-base=$(BASE)
 # Test drivers run on the process's own stack and may use big frames.
 TESTHOST_CFLAGS := $(TAWC_CFLAGS) -DTAWCROOT_TESTHOST=1 -I$(TS)/testhost/include \
     -Wno-frame-larger-than

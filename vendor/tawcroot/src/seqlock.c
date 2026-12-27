@@ -3,8 +3,6 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "loader_exec.h"
-#include "loader_map.h"
 #include "raw_sys.h"
 #include "seqlock.h"
 #include "sysnr.h"
@@ -12,22 +10,19 @@
 #define MADV_WIPEONFORK_ 18
 
 static uint32_t g_writers_plain;
+/* The largest page, so that nothing else is wiped with it. In .bss that is
+ * past the file: MADV_WIPEONFORK is for anonymous memory (elsewhere it
+ * fails, and the plain counter does). */
+static uint8_t g_wiped[16384] __attribute__((aligned(16384)));
 uint32_t *tawc_seq_writers = &g_writers_plain;
 
 void tawc_seq_init(void)
 {
 	if (tawc_seq_writers != &g_writers_plain) return;
-	size_t len = tawcroot_host_page_size();
-	long m = tawc_mmap((void *)0, len,
-	                   TAWC_MM_PROT_READ | TAWC_MM_PROT_WRITE,
-	                   TAWC_MM_MAP_PRIVATE | TAWC_MM_MAP_ANON, -1, 0);
-	if (tawc_loader_mmap_is_err((uintptr_t)m)) return;
-	if (TAWC_RAW(TAWC_SYS_madvise, m, (long)len, MADV_WIPEONFORK_,
-	             0, 0, 0) != 0) {
-		(void)tawc_munmap((void *)(uintptr_t)m, len);
+	if (TAWC_RAW(TAWC_SYS_madvise, (long)g_wiped, sizeof g_wiped,
+	             MADV_WIPEONFORK_, 0, 0, 0) != 0)
 		return;
-	}
-	uint32_t *w = (uint32_t *)(uintptr_t)m;
+	uint32_t *w = (uint32_t *)(void *)g_wiped;
 	*w = __atomic_load_n(&g_writers_plain, __ATOMIC_RELAXED);
 	tawc_seq_writers = w;
 }

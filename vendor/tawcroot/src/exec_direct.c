@@ -14,6 +14,7 @@
 #include "loader_jump.h"
 #include "loader_map.h"
 #include "loader_stack.h"
+#include "path_scratch.h"
 #include "pathcache.h"
 #include "proctitle.h"
 #include "raw_sys.h"
@@ -66,6 +67,23 @@ int tawcroot_exec_direct_is_child(char *const *envp, size_t envc)
 
 static struct tawcroot_exec_direct g_st;
 
+/* What src/hot.order puts between these is what every exec writes, with
+ * the first path scratch slots used before it and the first trap's stack
+ * after it: one call instead of a page fault each. */
+static char g_hot_begin[16], g_hot_end[16];
+#define HOT_BEFORE (2 * sizeof(struct tawcroot_path_scratch))
+
+static void populate(void)
+{
+	uintptr_t page = tawcroot_host_page_size();
+	uintptr_t lo = (uintptr_t)g_hot_begin, hi = (uintptr_t)g_hot_end;
+	if (hi < lo || hi - lo > 64 * 1024) return;
+	lo = (lo - HOT_BEFORE) & ~(page - 1);
+	hi = (hi + TAWC_SIGALT_SLOT + page - 1) & ~(page - 1);
+	(void)TAWC_RAW(TAWC_SYS_madvise, (long)lo, (long)(hi - lo),
+		       23 /* MADV_POPULATE_WRITE */, 0, 0, 0);
+}
+
 static const char *load(int fd, uintptr_t *below,
 			struct tawc_loader_placement *pl)
 {
@@ -84,6 +102,7 @@ static const char *load(int fd, uintptr_t *below,
 void tawcroot_exec_direct_child(int argc, char **argv, char **envp,
 				size_t envc, void *auxv)
 {
+	populate();
 	const char *const text = envp[envc - 1] + TAWCROOT_EXEC_DIRECT_MARK_LEN;
 	tawcroot_text_get(&g_st, text, sizeof g_st);
 	const uint32_t ns = g_st.n_strings;

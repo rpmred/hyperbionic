@@ -11,7 +11,9 @@ struct tawcroot_path_scratch *tawcroot_path_scratch_acquire(void)
 	unsigned spins = 0;
 #endif
 	for (;;) {
-		for (int i = 0; i < TAWCROOT_PATH_SCRATCH_SLOTS; i++) {
+		/* From the last, which hot.order puts next to the other
+		 * data every exec touches. */
+		for (int i = TAWCROOT_PATH_SCRATCH_SLOTS - 1; i >= 0; i--) {
 			int expected = 0;
 			if (__atomic_compare_exchange_n(&g_path_scratch[i].in_use,
 							&expected, 1, 0,

@@ -16,7 +16,7 @@
  * may still point at one after the call (the register rule), and a
  * signal handler running between the rewind and the re-execution may
  * make the same kind of call. They differ from the guest's mask only
- * in SIGSYS. Entry 0 is the {NULL, 8} pack for a pselect6/io_pgetevents
+ * in SIGSYS. Entry 0 is the {NULL, 0} pack for a pselect6/io_pgetevents
  * pack whose mask pointer is NULL. When the table is full (or the
  * instruction can't be re-read for a rewind), the call is handed off
  * (resume.h) with its mask in the slot's scratch: still in guest
@@ -37,7 +37,7 @@
 #include "usercopy.h"
 
 #define SIGSYS_BIT (1ULL << (31 - 1))
-#define N_MASKS 128
+#define N_MASKS 512
 
 struct sigset_pack {
 	uint64_t p;     /* const sigset_t * */
@@ -51,17 +51,20 @@ struct wait_mask {
 	uint32_t pad_;
 };
 
-/* One page, read-only except while an entry is appended (under
+/* Whole pages (of 16 KiB too), read-only from the first time a register
+ * is pointed at them except while an entry is appended (under
  * g_add_lock): a guest that reuses a rewound register as its own
  * pointer can't write through it. */
-static struct wait_mask g_masks[N_MASKS] __attribute__((aligned(4096)));
-_Static_assert(sizeof g_masks == 4096, "one page");
+static struct wait_mask g_masks[N_MASKS] __attribute__((aligned(16384)));
+_Static_assert(sizeof g_masks == 16384, "whole pages");
 static uint32_t g_n_masks = 1;   /* entry 0 is the NULL pack */
+static int g_read_only;
 static int g_add_lock;
 
 static void table_writable(int w)
 {
 	(void)tawc_mprotect(g_masks, sizeof g_masks, w ? 3 : 1);
+	__atomic_store_n(&g_read_only, !w, __ATOMIC_RELAXED);
 }
 
 /* The published entry holding `m`, or NULL when the table is full. */
@@ -143,7 +146,9 @@ static long wait_packed(const tawcroot_syscall_args *args, ucontext_t *uc)
 	if (tawc_copy_from_guest(&pk, sizeof pk,
 				 (const void *)(uintptr_t)a[5]) < 0)
 		return TAWC_EFAULT;
+	/* All zero: the kernel only looks at the size of a set it gets. */
 	const struct sigset_pack *target = &g_masks[0].pack;
+	if (!__atomic_load_n(&g_read_only, __ATOMIC_RELAXED)) table_writable(0);
 	uint64_t m = 0;
 	if (pk.p) {
 		long e = fetch_mask((long)pk.p, (long)pk.n, &m);
@@ -190,11 +195,6 @@ static long handle_packed(const tawcroot_syscall_args *args, ucontext_t *uc)
 
 void tawcroot_wait_register(void)
 {
-	table_writable(1);
-	g_masks[0].pack.p = 0;
-	g_masks[0].pack.n = sizeof g_masks[0].mask;
-	g_masks[0].ready = 1;
-	table_writable(0);
 	uintptr_t lo = (uintptr_t)&g_masks[0];
 	uintptr_t hi = (uintptr_t)&g_masks[N_MASKS];
 	static const struct { int nr, arg; tawcroot_handler_fn fn; } T[] = {
