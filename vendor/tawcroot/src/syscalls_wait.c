@@ -55,15 +55,22 @@ struct wait_mask {
  * is pointed at them except while an entry is appended (under
  * g_add_lock): a guest that reuses a rewound register as its own
  * pointer can't write through it. */
-static struct wait_mask g_masks[N_MASKS] __attribute__((aligned(16384)));
-_Static_assert(sizeof g_masks == 16384, "whole pages");
+/* Aligned by hand: all of .bss would be, and so start on a page of its
+ * own, where it shares .data's. */
+#define MASKS_BYTES 16384
+static _Alignas(16) uint8_t g_masks_room[2 * MASKS_BYTES];
+#define g_masks ((struct wait_mask *)(((uintptr_t)g_masks_room + \
+				       MASKS_BYTES - 1) & \
+				      ~(uintptr_t)(MASKS_BYTES - 1)))
+_Static_assert(N_MASKS * sizeof(struct wait_mask) == MASKS_BYTES,
+	       "whole pages");
 static uint32_t g_n_masks = 1;   /* entry 0 is the NULL pack */
 static int g_read_only;
 static int g_add_lock;
 
 static void table_writable(int w)
 {
-	(void)tawc_mprotect(g_masks, sizeof g_masks, w ? 3 : 1);
+	(void)tawc_mprotect(g_masks, MASKS_BYTES, w ? 3 : 1);
 	__atomic_store_n(&g_read_only, !w, __ATOMIC_RELAXED);
 }
 

@@ -56,6 +56,9 @@ tawcroot_handler_fn tawcroot_dispatch_get(int nr);
 /* Register every handler: the single source of truth for the trap
  * set, which the filter reads. */
 void tawcroot_dispatch_init(void);
+/* In an image that inherits its filter: fill the table at the first trap.
+ * Most programs have none (fastcall.h). */
+void tawcroot_dispatch_init_later(void);
 
 /* Fill `out` with every registered number, ascending; returns the
  * total count, which may exceed `out_cap`. */

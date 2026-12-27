@@ -3,6 +3,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "io.h"
+#include "loader_map.h"
+#include "loader_exec.h"
 #include "raw_sys.h"
 #include "seqlock.h"
 #include "sysnr.h"
@@ -10,21 +13,30 @@
 #define MADV_WIPEONFORK_ 18
 
 static uint32_t g_writers_plain;
-/* The largest page, so that nothing else is wiped with it. In .bss that is
- * past the file: MADV_WIPEONFORK is for anonymous memory (elsewhere it
- * fails, and the plain counter does). */
-static uint8_t g_wiped[16384] __attribute__((aligned(16384)));
 uint32_t *tawc_seq_writers = &g_writers_plain;
+int tawc_seq_pending;
 
 void tawc_seq_init(void)
 {
-	if (tawc_seq_writers != &g_writers_plain) return;
-	if (TAWC_RAW(TAWC_SYS_madvise, (long)g_wiped, sizeof g_wiped,
-	             MADV_WIPEONFORK_, 0, 0, 0) != 0)
-		return;
-	uint32_t *w = (uint32_t *)(void *)g_wiped;
-	*w = __atomic_load_n(&g_writers_plain, __ATOMIC_RELAXED);
-	tawc_seq_writers = w;
+	if (tawc_seq_writers == &g_writers_plain) tawc_seq_pending = 1;
+}
+
+/* Every writer comes here first, so none counts itself in the plain word
+ * while another sets up the page. */
+void tawc_seq_setup(void)
+{
+	const size_t len = (size_t)tawcroot_host_page_size();
+	long m = tawc_mmap(0, len, TAWC_MM_PROT_READ | TAWC_MM_PROT_WRITE,
+			   TAWC_MM_MAP_PRIVATE | TAWC_MM_MAP_ANON, -1, 0);
+	uint32_t *was = &g_writers_plain;
+	if (!tawc_loader_mmap_is_err((uintptr_t)m) &&
+	    (TAWC_RAW(TAWC_SYS_madvise, m, (long)len, MADV_WIPEONFORK_, 0, 0,
+		      0) != 0 ||
+	     !__atomic_compare_exchange_n(&tawc_seq_writers, &was,
+					  (uint32_t *)(uintptr_t)m, 0,
+					  __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST)))
+		(void)tawc_munmap((void *)(uintptr_t)m, len);
+	__atomic_store_n(&tawc_seq_pending, 0, __ATOMIC_RELEASE);
 }
 
 void tawc_seq_repair(struct tawc_seqlock *l)

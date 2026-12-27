@@ -34,6 +34,8 @@ static struct {
 	tawcroot_trap_pred p;
 } g_preds[MAX_PREDS];
 static size_t g_n_preds;
+static int g_later;    /* the table is still to be filled */
+static int g_no_filter;
 
 long tawcroot_deny_enosys(const tawcroot_syscall_args *args, ucontext_t *uc)
 {
@@ -69,6 +71,7 @@ void tawcroot_dispatch_install(int nr, tawcroot_handler_fn fn)
 
 static void add_pred(int nr, tawcroot_trap_pred p, int arg)
 {
+	if (g_no_filter) return;
 	int per_nr = 0;
 	for (size_t i = 0; i < g_n_preds; i++) {
 		if (g_preds[i].nr != nr) continue;
@@ -118,12 +121,23 @@ void tawcroot_dispatch_trap(int nr, struct tawcroot_trap *out)
 tawcroot_handler_fn tawcroot_dispatch_get(int nr)
 {
 	if (nr < 0 || nr >= TAWCROOT_DISPATCH_MAX) return 0;
+	/* Two threads may both do it, with the same outcome: they only
+	 * store the same pointers. */
+	if (__atomic_load_n(&g_later, __ATOMIC_ACQUIRE)) {
+		tawcroot_dispatch_init();
+		__atomic_store_n(&g_later, 0, __ATOMIC_RELEASE);
+	}
 	return g_dispatch[nr];
+}
+
+void tawcroot_dispatch_init_later(void)
+{
+	g_no_filter = g_later = 1;
 }
 
 void tawcroot_dispatch_init(void)
 {
-	tawc_seq_init();
+	if (!g_later) tawcroot_identity_reset();
 	tawcroot_identity_register();
 	tawcroot_fs_register();
 	tawcroot_fd_register();

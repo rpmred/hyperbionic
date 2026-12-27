@@ -239,6 +239,7 @@ static uint32_t g_view_write_s;
 
 void tawcroot_view_write_begin(void)
 {
+	tawc_seq_ready();
 	for (unsigned spins = 0;;) {
 		uint32_t s = __atomic_load_n(&g_view_seq, __ATOMIC_RELAXED);
 		if (s & 1) {

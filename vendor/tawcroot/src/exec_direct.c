@@ -18,6 +18,7 @@
 #include "pathcache.h"
 #include "proctitle.h"
 #include "raw_sys.h"
+#include "seqlock.h"
 #include "shim.h"
 #include "sigalt.h"
 #include "signal_shadow.h"
@@ -68,19 +69,17 @@ int tawcroot_exec_direct_is_child(char *const *envp, size_t envc)
 
 static struct tawcroot_exec_direct g_st;
 
-/* What src/hot.order puts between these is what every exec writes, with
- * the first path scratch slots used before it and the first trap's stack
- * after it: one call instead of a page fault each. */
+/* What src/hot.order puts between these is what every exec writes: one
+ * call instead of a page fault each. */
 static char g_hot_begin[16], g_hot_end[16];
-#define HOT_BEFORE (2 * sizeof(struct tawcroot_path_scratch))
 
 static void populate(void)
 {
 	uintptr_t page = tawcroot_host_page_size();
 	uintptr_t lo = (uintptr_t)g_hot_begin, hi = (uintptr_t)g_hot_end;
 	if (hi < lo || hi - lo > 64 * 1024) return;
-	lo = (lo - HOT_BEFORE) & ~(page - 1);
-	hi = (hi + TAWC_SIGALT_SLOT + page - 1) & ~(page - 1);
+	lo &= ~(page - 1);
+	hi = (hi + page - 1) & ~(page - 1);
 	(void)TAWC_RAW(TAWC_SYS_madvise, (long)lo, (long)(hi - lo),
 		       23 /* MADV_POPULATE_WRITE */, 0, 0, 0);
 }
@@ -88,8 +87,9 @@ static void populate(void)
 static const char *load(int fd, uintptr_t *below,
 			struct tawc_loader_placement *pl)
 {
-	static _Alignas(16) uint8_t pbuf[TAWC_LOADER_PHDR_MAX];
-	static struct tawc_loader_image img;
+	/* On the stack, whose pages ld.so uses next. */
+	_Alignas(16) uint8_t pbuf[TAWC_LOADER_PHDR_MAX];
+	struct tawc_loader_image img;
 	if (tawc_loader_read_image(fd, tawcroot_host_page_size(), pbuf, &img) != 0 ||
 	    img.e_machine != TAWC_EM_HOST ||
 	    tawc_loader_map_below(&img, fd, *below, pl) != 0 ||
@@ -129,7 +129,7 @@ void tawcroot_exec_direct_child(int argc, char **argv, char **envp,
 	uintptr_t below = tawcroot_pathcache_adopt(g_st.cache_fd);
 	if (!below) tawcroot_path_memoize_well_known();
 	tawcroot_shim_adopt(g_st.shim_fd);
-	tawcroot_dispatch_init();
+	tawcroot_dispatch_init_later();
 	if (tawcroot_install_handler() != 0) FAIL(94);
 	tawcroot_adopt_self_and_exe(self, ours[TAWC_ED_EXE]);
 	if (!ours[TAWC_ED_EXE][0]) tawcroot_set_guest_exe(g_st.exe_fd, path);
@@ -191,6 +191,7 @@ void tawcroot_exec_direct_child(int argc, char **argv, char **envp,
 	uintptr_t *sp = (uintptr_t *)argv - 1;
 	memmove(sp + ns, sp,
 		((size_t)argc + 2 + (envc - ns)) * sizeof(uintptr_t));
+	tawc_seq_init();
 	tawc_loader_jump((uintptr_t)(sp + ns),
 			 g_st.interp_fd >= 0 ? ld.entry : exe.entry);
 }

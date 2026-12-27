@@ -360,7 +360,6 @@ static long handle_getresgid(const tawcroot_syscall_args *args, ucontext_t *uc)
 
 void tawcroot_identity_register(void)
 {
-	tawcroot_identity_reset();
 
 	tawcroot_dispatch_install(TAWC_SYS_getuid,     handle_getuid);
 	tawcroot_dispatch_install(TAWC_SYS_geteuid,    handle_geteuid);

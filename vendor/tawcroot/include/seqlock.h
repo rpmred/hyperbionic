@@ -41,9 +41,17 @@ struct tawc_seqlock {
 /* Writers active in this address space. */
 extern uint32_t *tawc_seq_writers;
 
-/* Point tawc_seq_writers at a wipe-on-fork page. Once per process
- * image, single-threaded; later calls are no-ops. */
+/* Have the first write from here on point tawc_seq_writers at a
+ * wipe-on-fork page. Until then the count is a plain word: startup's
+ * writes are over before the first fork. */
 void tawc_seq_init(void);
+extern int tawc_seq_pending;
+void tawc_seq_setup(void);
+static inline void tawc_seq_ready(void)
+{
+	if (__atomic_load_n(&tawc_seq_pending, __ATOMIC_ACQUIRE))
+		tawc_seq_setup();
+}
 
 /* A sequence `l` has held odd for a while: repair it if no writer in
  * this address space holds it. */
@@ -72,6 +80,7 @@ static inline void tawc_seq_read(struct tawc_seqlock *l, uint32_t *dst)
  * read it with plain loads to compute its update. */
 static inline uint32_t tawc_seq_write_begin(struct tawc_seqlock *l)
 {
+	tawc_seq_ready();
 	for (unsigned spins = 0;;) {
 		uint32_t s = __atomic_load_n(&l->seq, __ATOMIC_RELAXED);
 		if (s & 1) {

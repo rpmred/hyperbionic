@@ -14,6 +14,7 @@
 #include "linkstore.h"
 #include "path.h"
 #include "pathcache.h"
+#include "seqlock.h"
 #include "shim.h"
 #include "raw_sys.h"
 #include "supervisor.h"
@@ -116,6 +117,7 @@ void tawcroot_supervisor_init(const struct tawcroot_supervisor_args *args)
 	 * for /proc/self/exe). Pinned for the life of the APK install,
 	 * so the value stays valid across subsequent execveats. */
 	tawcroot_init_self_host_path();
+	tawc_seq_init();
 }
 
 /* Parse "src:dst[:ro]" into a NUL-terminated `src_buf`, a NUL-
