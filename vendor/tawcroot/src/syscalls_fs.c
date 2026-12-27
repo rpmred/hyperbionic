@@ -22,6 +22,7 @@
 #include "io.h"
 #include "linkstore.h"
 #include "path.h"
+#include "pathcache.h"
 #include "path_scratch.h"
 #include "proc_shadow.h"
 #include "raw_sys.h"
@@ -86,6 +87,7 @@ static long translate_abs(const char *abs, tawcroot_path_mode mode,
 	out->fd      = r.base_fd;
 	out->is_root = (suffix[0] == 0);
 	out->ro      = r.ro;
+	out->plain   = r.plain;
 	return 0;
 }
 
@@ -144,6 +146,7 @@ long tawcroot_fs_translate_local(struct tawcroot_path_scratch *scratch,
 	char *suffix   = scratch->buf[slot + 1];
 	out->path = suffix;
 	out->ro   = 0;
+	out->plain = 0;
 	/* The kernel ignores dirfd for absolute paths, even invalid ones. */
 	if (dirfd == AT_FDCWD || path_buf[0] == '/')
 		return translate_abs(path_buf, mode, intent, out);
@@ -461,7 +464,7 @@ static long handle_openat(const tawcroot_syscall_args *args, ucontext_t *uc)
 	}
 
 	/* Blocking opens wait in guest context. */
-	if (open_may_block(t.fd, p, flags)) {
+	if (!t.plain && open_may_block(t.fd, p, flags)) {
 		long h = open_handoff(uc, &t, p, flags, mode, erofs_creat_retry);
 		if (h != 0) return h;
 	}
@@ -714,9 +717,12 @@ static long handle_mknodat(const tawcroot_syscall_args *args, ucontext_t *uc)
 					  TAWCROOT_PATH_INTENT_WRITE, &t);
 	if (e) return e;
 	const char *p = tawcroot_fs_arg(&t);
+	unsigned int ifmt = mode & S_IFMT;
+	int waits = ifmt == S_IFIFO || ifmt == S_IFCHR;
+	if (waits) tawcroot_pathcache_bump();
 	long rv = TAWC_RAW(TAWC_SYS_mknodat, t.fd, (long)p, args->c, args->d,
 			   0, 0);
-	unsigned int ifmt = mode & S_IFMT;
+	if (waits) tawcroot_pathcache_bump();
 	/* Only a fake-root-swallowable device refusal gets a placeholder. */
 	if ((ifmt != S_IFCHR && ifmt != S_IFBLK) || rv == 0 ||
 	    fake_root_swallow(rv) != 0)

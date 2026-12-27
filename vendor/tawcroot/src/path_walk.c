@@ -13,6 +13,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <sys/stat.h>
+
 #include "errno_neg.h"
 #include "io.h"
 #include "linkstore.h"
@@ -24,6 +26,7 @@
 #include "rescue.h"
 #include "sysnr.h"
 #include "tawc_string.h"
+#include "tawc_uapi.h"
 
 static int is_dotdot(const char *p)
 {
@@ -305,16 +308,17 @@ static int has_dotdot(const char *suf, size_t n)
  * it resolves to. The leaf counts only when it is to be followed.
  * Returns the resolved length, or -1 with `suf` untouched. */
 static long cached_prefix(char *suf, size_t cap, size_t from, int follow,
-			  char *tmp)
+			  char *tmp, int *plain)
 {
 	size_t len = tawc_strlen(suf);
 	size_t end = len;
 	int dd = has_dotdot(suf, len);
 	if (!follow) end = parent_len(suf, end);
 	while (end > from) {
+		int fl;
 		long n = tawcroot_pathcache_get(
 			suf, end, dd && has_dotdot(suf, end), tmp,
-			TAWCROOT_PATH_SCRATCH_SIZE);
+			TAWCROOT_PATH_SCRATCH_SIZE, &fl);
 		if (n >= 0) {
 			size_t r = (size_t)n;
 			const char *rest = suf + end;
@@ -323,6 +327,7 @@ static long cached_prefix(char *suf, size_t cap, size_t from, int follow,
 			if (r + rl + 1 > cap) return -1;
 			memmove(suf + r, rest, rl + 1);
 			memcpy(suf, tmp, r);
+			*plain = end == len && (fl & TAWCROOT_PC_PLAIN);
 			return n;
 		}
 		end = parent_len(suf, end);
@@ -333,7 +338,7 @@ static long cached_prefix(char *suf, size_t cap, size_t from, int follow,
 /* Remember that `key` (as asked, normalized) resolved to `res`. When the
  * leaf was not followed only the directory part is known. */
 static void remember(const char *key, const char *res, int follow,
-		     uint32_t gen, uint32_t gen_dd)
+		     uint32_t gen, uint32_t gen_dd, int plain)
 {
 	size_t kn = tawc_strlen(key), rn = tawc_strlen(res);
 	if (!follow) {
@@ -343,7 +348,8 @@ static void remember(const char *key, const char *res, int follow,
 		rn = parent_len(res, rn);
 	}
 	int dd = has_dotdot(key, kn);
-	tawcroot_pathcache_put(key, kn, dd, dd ? gen_dd : gen, res, rn);
+	tawcroot_pathcache_put(key, kn, dd, dd ? gen_dd : gen, res, rn,
+			       follow && plain ? TAWCROOT_PC_PLAIN : 0);
 }
 
 /* Where a walk ended: at most one of `bind` and `on_store`. */
@@ -352,6 +358,7 @@ struct walk_end {
 	int on_store;                      /* `suf` is relative to link/ */
 	int dir_marker;                    /* a followed leaf's target ended
 	                                    * in '/' or '/.' */
+	int plain;                         /* tawcroot_path_result */
 };
 
 /* Resolve symlinks and `..` in `suf` (normalized, rootfs-relative) in
@@ -402,7 +409,8 @@ static long walk_rootfs(int root_fd, char *suf, size_t cap,
 			}
 			reroute = 0;
 			if (!cache) break;
-			long n = cached_prefix(suf, cap, i, follow, tmp);
+			long n = cached_prefix(suf, cap, i, follow, tmp,
+					       &out->plain);
 			if (n < 0) break;
 			i = (size_t)n;
 			is_dir = n == 0;
@@ -410,7 +418,8 @@ static long walk_rootfs(int root_fd, char *suf, size_t cap,
 		}
 		if (suf[i] == '/') i++;
 		if (!suf[i]) {
-			if (key) remember(key, suf, follow, gen, gen_dd);
+			if (key) remember(key, suf, follow, gen, gen_dd,
+					  out->plain);
 			return 0;
 		}
 		size_t start = i;
@@ -440,7 +449,7 @@ static long walk_rootfs(int root_fd, char *suf, size_t cap,
 
 		/* NOFOLLOW / PARENT_*: the syscall takes the leaf as-is. */
 		if (!suf[end] && !follow) {
-			if (key) remember(key, suf, follow, gen, gen_dd);
+			if (key) remember(key, suf, follow, gen, gen_dd, 0);
 			return 0;
 		}
 
@@ -448,22 +457,41 @@ static long walk_rootfs(int root_fd, char *suf, size_t cap,
 		if (n < 0) {
 			char saved = suf[end];
 			suf[end] = 0;
+			struct stat st;
+			/* The leaf's type goes into the cache with it. */
+			n = cache && !saved
+				? TAWC_RAW(TAWC_SYS_fstatat, root_fd, (long)suf,
+					   (long)&st, AT_SYMLINK_NOFOLLOW, 0, 0)
+				: 0;
+			if (n == 0 && cache && !saved && !S_ISLNK(st.st_mode)) {
+				out->plain = !S_ISFIFO(st.st_mode) &&
+					     !S_ISCHR(st.st_mode);
+				n = TAWC_EINVAL;
+			}
 			/* Full buffer: a return of its size means truncated. */
-			n = TAWC_RAW(TAWC_SYS_readlinkat, root_fd, (long)suf,
-				     (long)target, TAWCROOT_PATH_SCRATCH_SIZE,
-				     0, 0);
+			if (n == 0)
+				n = TAWC_RAW(TAWC_SYS_readlinkat, root_fd,
+					     (long)suf, (long)target,
+					     TAWCROOT_PATH_SCRATCH_SIZE, 0, 0);
 			suf[end] = saved;
 		}
 
 		if (n == TAWC_EINVAL) {              /* not a symlink */
 			is_dir = 0;
 			if (cache && suf[end])
-				tawcroot_pathcache_put(suf, end, 0, gen, suf, end);
+				tawcroot_pathcache_put(suf, end, 0, gen, suf,
+						       end, 0);
 			continue;
 		}
 		if (n == TAWC_ENOENT) {              /* the syscall reports it */
 			if (tawcroot_path_find_dotdot(suf + end) >= 0) return n;
-			if (key) remember(key, suf, follow, gen, gen_dd);
+			/* Nothing there is no symlink either, and what is
+			 * made there later is one only with a bump. */
+			out->plain = 1;
+			if (cache && suf[end])
+				tawcroot_pathcache_put(suf, end, 0, gen, suf,
+						       end, 0);
+			if (key) remember(key, suf, follow, gen, gen_dd, 1);
 			return 0;
 		}
 		if (n == TAWC_EACCES) suf[end] = 0;  /* the denied prefix */
@@ -588,6 +616,7 @@ tawcroot_path_result tawcroot_path_walk(const char *guest_path,
 		return r;
 	}
 	r.ro = ro;
+	r.plain = end.plain && !end.on_store && !end.bind;
 	if (end.dir_marker) r.err = append_dir_slash(out_suffix, out_cap);
 	return r;
 }

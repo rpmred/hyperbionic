@@ -17,6 +17,7 @@ struct fs_path {
 	int         is_root;
 	int         ro;    /* in an RO part of the view; fidelity only
 	                    * (statfs, linkat src), never enforcement */
+	int         plain; /* as in tawcroot_path_result */
 	const char *path;
 };
 

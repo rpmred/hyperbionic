@@ -74,6 +74,8 @@ typedef struct {
 	int   ro;        /* final route is read-only. Fidelity only (statfs
 	                  * ST_RDONLY, linkat EXDEV): enforcement already
 	                  * happened in the translator. */
+	int   plain;     /* FOLLOW: known not to be a FIFO or a character
+	                  * device (an open can't wait) */
 } tawcroot_path_result;
 
 /* How the FINAL component is treated; parents are always followed.

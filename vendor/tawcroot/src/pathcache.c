@@ -21,7 +21,8 @@ struct pc_entry {
 	uint64_t sum;
 	uint32_t gen;
 	uint8_t  klen, rlen;
-	uint8_t  pad[2];
+	uint8_t  flags;
+	uint8_t  pad;
 	uint8_t  spare[8];
 	char     data[TAWCROOT_PC_DATA];
 };
@@ -138,14 +139,16 @@ static uint32_t slot(uint64_t h, int way)
 	return i ^ (uint32_t)way;
 }
 
-static uint64_t entry_sum(uint64_t kh, const char *res, size_t rn, uint32_t gen)
+static uint64_t entry_sum(uint64_t kh, const char *res, size_t rn,
+			  uint32_t gen, int flags)
 {
-	return hash(res, rn, kh ^ gen);
+	return hash(res, rn, kh ^ gen ^ (uint64_t)flags << 32);
 }
 
 long tawcroot_pathcache_get(const char *key, size_t n, int dotdot,
-			    char *out, size_t cap)
+			    char *out, size_t cap, int *flags)
 {
+	*flags = 0;
 	if (n == 0) {
 		if (cap == 0) return -1;
 		out[0] = 0;
@@ -165,10 +168,12 @@ long tawcroot_pathcache_get(const char *key, size_t n, int dotdot,
 		    at + rn > TAWCROOT_PC_DATA || rn >= cap ||
 		    memcmp(e->data, key, n) != 0)
 			continue;
+		int fl = e->flags;
 		memcpy(out, e->data + at, rn);
 		if (__atomic_load_n(&e->sum, __ATOMIC_ACQUIRE) !=
-		    entry_sum(kh, out, rn, gen))
+		    entry_sum(kh, out, rn, gen, fl))
 			continue;
+		*flags = fl;
 		out[rn] = 0;
 		return (long)rn;
 	}
@@ -176,7 +181,8 @@ long tawcroot_pathcache_get(const char *key, size_t n, int dotdot,
 }
 
 void tawcroot_pathcache_put(const char *key, size_t n, int dotdot,
-			    uint32_t gen, const char *res, size_t rn)
+			    uint32_t gen, const char *res, size_t rn,
+			    int flags)
 {
 	int same = rn == n && memcmp(key, res, n) == 0;
 	if (!g_tab || n == 0 || (same ? n : n + rn) > TAWCROOT_PC_DATA) return;
@@ -192,10 +198,11 @@ void tawcroot_pathcache_put(const char *key, size_t n, int dotdot,
 	__atomic_store_n(&e->sum, 0, __ATOMIC_RELAXED);
 	e->klen = (uint8_t)n;
 	e->rlen = same ? (uint8_t)SAME : (uint8_t)rn;
+	e->flags = (uint8_t)flags;
 	e->gen  = gen;
 	memcpy(e->data, key, n);
 	if (!same) memcpy(e->data + n, res, rn);
-	__atomic_store_n(&e->sum, entry_sum(kh, res, rn, gen), __ATOMIC_RELEASE);
+	__atomic_store_n(&e->sum, entry_sum(kh, res, rn, gen, flags), __ATOMIC_RELEASE);
 }
 
 void tawcroot_pathcache_bump(void)

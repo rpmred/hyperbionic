@@ -304,12 +304,49 @@ static long finish_stat(long rv, const struct statx *sx, void *out)
 	return ce < 0 ? ce : 0;
 }
 
+/* The common stat of a path in the rootfs or a bind: the kernel fills
+ * the guest's buffer itself (so EFAULT is its answer too) and only the
+ * owner is rewritten there. Stores after a successful kernel copy to the
+ * same bytes. 1 with *rv set; 0 when the general pipeline is needed. */
+static int stat_direct(int dirfd, const char *gpath, int flags,
+		       struct stat *out, long *rv)
+{
+	if ((flags & ~(AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT)) ||
+	    tawcroot_rescue_active())
+		return 0;
+	TAWCROOT_PATH_SCRATCH_AUTO(scratch);
+	int nofollow = flags & AT_SYMLINK_NOFOLLOW;
+	struct fs_path t;
+	*rv = tawcroot_fs_translate_at(scratch, 0, dirfd, gpath,
+				       nofollow ? TAWCROOT_PATH_NOFOLLOW
+						: TAWCROOT_PATH_FOLLOW,
+				       TAWCROOT_PATH_INTENT_READ, &t);
+	if (*rv) return 1;
+	const char *shm_name;
+	if (t.is_root || t.fd == tawcroot_store_link_fd ||
+	    tawcroot_fs_classify_shm(&t, &shm_name) != SHM_PEEK_NONE ||
+	    tawcroot_fs_proc_shadow(&t) != TAWCROOT_PROC_SHADOW_NONE)
+		return 0;
+	*rv = TAWC_RAW(TAWC_SYS_fstatat, t.fd, (long)t.path, (long)out, flags,
+		       0, 0);
+	if (*rv) return 1;
+	/* A symlink may be an emulated hardlink name. */
+	if (nofollow && S_ISLNK(out->st_mode)) return 0;
+	out->st_uid = 0;
+	out->st_gid = 0;
+	return 1;
+}
+
 static long handle_newfstatat(const tawcroot_syscall_args *args,
 			      ucontext_t *uc)
 {
 	(void)uc;
 	void *out = (void *)(uintptr_t)args->c;
 	if (!out) return TAWC_EFAULT;
+	long drv;
+	if (stat_direct((int)args->a, (const char *)(uintptr_t)args->b,
+			(int)args->d, out, &drv))
+		return drv;
 	struct statx sx;
 	long rv = stat_core((int)args->a, (const char *)(uintptr_t)args->b,
 			    (int)args->d, STATX_BASIC_STATS, &sx, 0);
@@ -321,9 +358,21 @@ static long handle_newfstatat(const tawcroot_syscall_args *args,
 static long handle_fstat(const tawcroot_syscall_args *args, ucontext_t *uc)
 {
 	(void)uc;
-	void *out = (void *)(uintptr_t)args->b;
+	int fd = (int)args->a;
+	struct stat *out = (struct stat *)(uintptr_t)args->b;
+	if (tawcroot_fd_is_reserved(fd)) return TAWC_EBADF;
+	long drv = TAWC_RAW(TAWC_SYS_fstat, fd, (long)out, 0, 0, 0, 0);
+	if (drv) return drv;
+	/* Only a possible link object needs more than its owner changed. */
+	if (tawcroot_store_link_fd < 0 || out->st_nlink != 1 ||
+	    (unsigned long)out->st_dev != tawcroot_store_dev ||
+	    !(S_ISREG(out->st_mode) || S_ISLNK(out->st_mode))) {
+		out->st_uid = 0;
+		out->st_gid = 0;
+		return 0;
+	}
 	struct statx sx;
-	long rv = stat_fd((int)args->a, NULL, 0, STATX_BASIC_STATS, &sx, 0);
+	long rv = stat_fd(fd, NULL, 0, STATX_BASIC_STATS, &sx, 0);
 	return finish_stat(rv, &sx, out);
 }
 

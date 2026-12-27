@@ -38,15 +38,21 @@ void tawcroot_pathcache_open(const char *store_host_path, int fresh);
 
 int tawcroot_pathcache_on(void);
 
+/* Entry flag: nothing that an open could wait on (a FIFO, a character
+ * device) was at the resolved name. Holds as long as the entry does:
+ * mknod of one bumps the generation, as does renaming one. */
+#define TAWCROOT_PC_PLAIN 1
+
 /* The generation to read before resolving something to be added. */
 uint32_t tawcroot_pathcache_gen(int dotdot);
 
 /* Resolved form of key[0..n) into `out` (NUL-terminated), or -1. `dotdot`:
  * the key holds a `..`. An empty key is the root and always resolves. */
 long tawcroot_pathcache_get(const char *key, size_t n, int dotdot,
-			    char *out, size_t cap);
+			    char *out, size_t cap, int *flags);
 void tawcroot_pathcache_put(const char *key, size_t n, int dotdot,
-			    uint32_t gen, const char *res, size_t rn);
+			    uint32_t gen, const char *res, size_t rn,
+			    int flags);
 
 /* A symlink may have come or gone / a directory was removed. */
 void tawcroot_pathcache_bump(void);
