@@ -1,6 +1,7 @@
 """Build the offline fixture image from locked data archives, without package scripts."""
 
 import gzip
+import json
 from pathlib import Path
 import shutil
 import subprocess as sp
@@ -15,6 +16,53 @@ ASSETS = OUT / "assets"
 SQL = OUT / "sqlite"
 
 
+CLASHES = OUT / "clashes"
+# Of no use to a program. What else a package has in usr/share it needs to run.
+DOCUMENTATION = ("doc", "doc-base", "man", "info", "locale", "lintian", "bug")
+
+
+def members(path):
+    """The names of a package's files."""
+    with sp.Popen(["bsdtar", "-xOf", path, "data.tar.*"], stdout=sp.PIPE) as unpack:
+        out = sp.run(
+            ["bsdtar", "-tf", "-"], stdin=unpack.stdout, stdout=sp.PIPE, check=True
+        ).stdout.decode()
+        if unpack.wait():
+            raise ValueError(f"{path} listing failed")
+    return [n for n in out.splitlines() if n.startswith("./usr/") and n[-1] != "/"]
+
+
+def clashes(paths):
+    """Keep aside the files whose names differ from another's only in case. A Mac's
+    disk usually has room for one of them. Linux has both in some header directories."""
+    shutil.rmtree(CLASHES, ignore_errors=True)
+    CLASHES.mkdir()
+    names = {}
+    for path in paths:
+        for name in members(path):
+            if not name.startswith(tuple("./usr/share/" + d for d in DOCUMENTATION)):
+                names.setdefault(name.lower(), {})[name] = path
+    kept = {}
+    for group in names.values():
+        if len(group) < 2:
+            continue
+        for name, path in sorted(group.items()):
+            with sp.Popen(
+                ["bsdtar", "-xOf", path, "data.tar.*"], stdout=sp.PIPE
+            ) as unpack:
+                data = sp.run(
+                    ["bsdtar", "-xOf", "-", name],
+                    stdin=unpack.stdout,
+                    stdout=sp.PIPE,
+                    check=True,
+                ).stdout
+                unpack.wait()
+            file = f"{len(kept):03}"
+            (CLASHES / file).write_bytes(data)
+            kept[name[2:]] = file
+    (CLASHES / "names.json").write_text(json.dumps(kept, indent=2))
+
+
 def deb(path):
     with sp.Popen(["bsdtar", "-xOf", path, "data.tar.*"], stdout=sp.PIPE) as unpack:
         sp.run(
@@ -24,8 +72,7 @@ def deb(path):
                 "-",
                 "-C",
                 TREE,
-                "--exclude",
-                "./usr/share",
+                *["--exclude=./usr/share/" + name for name in DOCUMENTATION],
                 "--exclude",
                 "./usr/lib/debug",
                 "./usr",
@@ -79,24 +126,40 @@ def base():
     for name in ("usr/lib", "usr/bin", "tmp", "work", "etc", "root", "dev", "proc"):
         (TREE / name).mkdir(parents=True, exist_ok=True)
     SQL.mkdir(exist_ok=True)
-    for name in LOCK["artifacts"]:
-        if name.endswith(".deb"):
-            deb(CACHE / name)
+    debs = [CACHE / name for name in LOCK["artifacts"] if name.endswith(".deb")]
+    clashes(debs)
+    for path in debs:
+        deb(path)
     runtimes()
     for name in ("bin", "lib"):
         (TREE / name).symlink_to("usr/" + name)
+    # Mostly what the packages' installers would do.
     for name, target in {
         "sh": "dash",
-        "gcc": "aarch64-linux-gnu-gcc-14",
         "cc": "gcc",
-        "as": "aarch64-linux-gnu-as",
-        "ld": "aarch64-linux-gnu-ld",
-        "ar": "aarch64-linux-gnu-ar",
-        "nm": "aarch64-linux-gnu-nm",
+        "c89": "c89-gcc",
+        "c99": "c99-gcc",
+        "g++": "g++-14",
+        "c++": "g++",
+        "awk": "mawk",
+        "yacc": "bison.yacc",
+        "which": "which.debianutils",
+        "automake": "automake-1.17",
+        "aclocal": "aclocal-1.17",
+        "python3": "../../opt/python/bin/python3",
+        "node": "../../opt/node/bin/node",
+        "npm": "../../opt/node/bin/npm",
+        "npx": "../../opt/node/bin/npx",
+        "go": "../../opt/go/bin/go",
+        "gofmt": "../../opt/go/bin/gofmt",
     }.items():
         link = TREE / "usr/bin" / name
         if not link.is_symlink():
             link.symlink_to(target)
+        link.resolve(strict=True)
+    # Where Debian's packages of Python programs, such as meson, have their modules.
+    site = next(TREE.glob("opt/python/lib/python3.*/site-packages"))
+    (site / "debian.pth").write_text("/usr/lib/python3/dist-packages\n")
     (TREE / "etc/passwd").write_text("root:x:0:0:root:/root:/bin/sh\n")
     (TREE / "etc/group").write_text("root:x:0:\n")
     (TREE / "etc/hosts").write_text("127.0.0.1 localhost\n::1 localhost\n")
@@ -152,14 +215,14 @@ def pack():
         ) as gz,
         tarfile.open(fileobj=gz, mode="w|") as archive,
     ):
-        for path in sorted(TREE.rglob("*")):
+        aside = json.loads((CLASHES / "names.json").read_text())
+        lower = {name.lower() for name in aside}
+        entries = [(str(p.relative_to(TREE)), p) for p in sorted(TREE.rglob("*"))]
+        entries = [e for e in entries if e[0].lower() not in lower]
+        entries += [(name, CLASHES / file) for name, file in aside.items()]
+        for name, path in entries:
             archive.inodes.clear()
-            archive.add(
-                path,
-                arcname=str(path.relative_to(TREE)),
-                recursive=False,
-                filter=normalize,
-            )
+            archive.add(path, arcname=name, recursive=False, filter=normalize)
     stamp.write_text(key + digest(image))
 
 

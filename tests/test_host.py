@@ -22,7 +22,7 @@ class Routing(unittest.TestCase):
 
     def test_inventory(self):
         self.assertTrue(
-            {"host", "guest", "projects", "smoke", "reopen", "saved"}
+            {"host", "guest", "projects", "tools", "smoke", "reopen", "saved"}
             <= self.suites.keys()
         )
         for suite, items in self.suites.items():

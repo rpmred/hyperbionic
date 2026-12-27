@@ -30,7 +30,7 @@ def catalog():
             "LANG=C",
             "LC_ALL=C",
             "TMPDIR=/tmp",
-            "PATH=/usr/bin:/bin",
+            "PATH=/opt/node/bin:/opt/go/bin:/opt/python/bin:/usr/bin:/bin",
             "HOME=/root",
         ]
         jobs["project." + name] = project

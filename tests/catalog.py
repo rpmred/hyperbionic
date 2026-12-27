@@ -135,6 +135,9 @@ def catalog():
     script("go.cgo", "go.sh", "cgo sqlite=42", "cgo")
     script("sqlite.clean", "sqlite.sh", "3.55.0|42", "clean")
     script("sqlite.incremental", "sqlite.sh", "3.55.0|42", "incremental")
+    for kind in ("autotools", "cmake", "meson"):
+        script("tools." + kind, "tools.sh", kind + "=42", kind, suite="tools")
+    script("tools.git", "tools.sh", "git-2=42", "git", suite="tools")
     script("sqlite.reopen", "sqlite.sh", "3.55.0|42", "reopen", suite="saved")
     add(
         "saved",
@@ -193,6 +196,17 @@ ELF_ROOTS = [
     "/usr/bin/as",
     "/usr/libexec/gcc/aarch64-linux-gnu/14/cc1",
     "/usr/libexec/gcc/aarch64-linux-gnu/14/collect2",
+    "/usr/bin/g++",
+    "/usr/libexec/gcc/aarch64-linux-gnu/14/cc1plus",
+    "/usr/libexec/gcc/aarch64-linux-gnu/14/lto1",
+    "/usr/libexec/gcc/aarch64-linux-gnu/14/liblto_plugin.so",
+    *[
+        "/usr/bin/" + name
+        for name in """bash awk sed grep find xargs diff cmp tar gzip bzip2 xz zstd patch
+        file make ninja cmake ctest perl m4 bison flex pkg-config git msgfmt ps getopt flock
+        ls cp mv rm mkdir ln cat install sort env uname tr head tail readelf strip ranlib
+        objcopy getconf iconv""".split()
+    ],
     "/opt/node/bin/node",
     "/opt/python/bin/python3",
     "/opt/go/bin/go",
