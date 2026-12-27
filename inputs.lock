@@ -627,7 +627,7 @@
       "tawcroot/Makefile",
       "LICENSE.MIT"
     ],
-    "arm64": "4a14a1d778e20755a5f62353758f3567684df82183111fccc98b02770951a26a",
+    "arm64": "8188d75a2df3ca30b9ec20263565c835435ecda8c976f71f17af182480d9f636",
     "files": {
       "vendor/tawcroot/LICENSE.MIT": "9d3d5eaf56a806858bc38364d32aae696b6a94d5746f4b24d050ef4cfcbe02ad",
       "vendor/tawcroot/Makefile": "a7f9dea76f82c5a4a1c27d95e7870f858f0d224c48932b8336c15961a368db9c",
@@ -696,9 +696,9 @@
       "vendor/tawcroot/src/exec_direct.c": "63be9fed3dfa60f36550409f1cea0abdaba9da5f692f56663e34b21cf66172f3",
       "vendor/tawcroot/src/exec_handler.c": "8ce0e8915d4eab34135e9ddc0d349b83d6f23be29b15e6479b883bfc045cea18",
       "vendor/tawcroot/src/exec_state.c": "209fb037f1b3d77a2f4f630fda2f129946a2aed7c96dcf072471b994b21428d8",
-      "vendor/tawcroot/src/fastcall.c": "1fe3faee4a3e2ba5909f64303be0f8c41b1a465018e5c77b2bdcd0fcffd1e513",
+      "vendor/tawcroot/src/fastcall.c": "a72015080a8fee51df6c4da0ec7b6fac85fb7646f33105a49e4ad47731583312",
       "vendor/tawcroot/src/filter.c": "3969acb66e0aa37671bf34193dfbc729f2e26feec6bcb70d13c2825b44e4d1d9",
-      "vendor/tawcroot/src/filter_build.c": "c1461a16919446f3ecf2344ce44dfd35577647b0a7cdf3e18d97798c3ce4ba4b",
+      "vendor/tawcroot/src/filter_build.c": "476e1592c3282264a810b805197c1661d2f4ffb5a70c3e4454357ce978ff1a61",
       "vendor/tawcroot/src/handler.c": "e159626c7b617445b3233e94e6aa9c7d4b4e0b34c5ce860f1620b2b7c692fcb1",
       "vendor/tawcroot/src/hot.order": "f3d5470cbfe098057f6b2c58100a816ad7f14396a3d9938368ddcea9aabe3bac",
       "vendor/tawcroot/src/identity.c": "9c82717bf8b6a0eab4a4114c2e598109ea67301585a8b77dc318caf15f95fa8c",
