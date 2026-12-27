@@ -1,13 +1,13 @@
 # Building Node.js on the Pixel inside Hyperbionic
 
-**Last confirmed checkpoint on 27 December 2026** — 1,537 of 4,391 Ninja steps completed. ADB lost the Pixel during the next session at 11:57 UTC. That session has a header only. Its outcome is unknown. The compiler has yet to report a linked executable and the Webpack run is pending.
+**Last confirmed checkpoint on 27 December 2026** — 3,527 of 4,391 Ninja steps completed, with 864 remaining at that checkpoint. The [next session](phone-20261227-130634Z/project.node-source.txt) lost its ADB connection before reporting a result. The Webpack run is pending.
 
 ## What ran
 
 - A physical Pixel 11 Pro XL running Android 17 (API 37) ran the Linux route as app UID 10618. The Mac packaged inputs and drove instrumentation. The app ran GCC 14.2.0, Python 3.15.3 and Ninja 1.12.1 on the phone.
 - The [configuration log](phone-20261227-105609Z/project.node-source.txt) shows the initial separate configuration check. The combined build and workload APK then configured the same sources in its own generation. It uses Hyperbionic commit `41051ce` plus two imported projects.
 - The source was [node-v26.15.1.tar.xz](https://nodejs.org/dist/v26.15.1/node-v26.15.1.tar.xz). The SHA-256 from the release checksums and the archive matched on the Mac and inside the phone. The [build script](build.sh) selects GCC with `-O1`, disables Temporal and LIEF, and runs the Release target with three Ninja workers. This configuration differs from upstream release binaries.
-- The [progress records](progress.jsonl) cover eight complete sessions, about 54 minutes of app time. The build intentionally interrupts Ninja before the host's ten-minute deadline so that the next session can resume. Every confirmed session resumed with the expected remaining step count. The last confirmed output was V8's `parse-info.o`. The app reported thermal status 0 or 1 at each checkpoint.
+- The [progress records](progress.jsonl) cover 16 complete sessions. The build intentionally interrupts Ninja before the host’s ten-minute deadline so that the next session can resume. An earlier ADB disconnection also left a session without an end record. The following session started with 2,795 steps remaining instead of 2,854, showing that 59 more steps persisted during the interruption.
 - The combined APK SHA-256 is `b299258bd9896279ab64e4497ee84ace59e82a308d8eeab83f0397aa9dca1088`. The [interrupted capture](phone-20261227-115214Z/device.json) identifies the APK and image. Preserve the app data and that exact image to retain the build.
 
 ## Resume on the same Mac and Pixel
