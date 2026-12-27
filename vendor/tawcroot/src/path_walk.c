@@ -326,7 +326,8 @@ static long cached_prefix(char *suf, size_t cap, size_t from, int follow,
 /* Remember that `key` (as asked, normalized) resolved to `res`. When the
  * leaf was not followed only the directory part is known. */
 static void remember(const char *key, const char *res, int follow,
-		     uint32_t now, const struct tawcroot_pc_names *names,
+		     uint32_t now, uint32_t view,
+		     const struct tawcroot_pc_names *names,
 		     int plain)
 {
 	size_t kn = tawc_strlen(key), rn = tawc_strlen(res);
@@ -336,7 +337,7 @@ static void remember(const char *key, const char *res, int follow,
 		kn = k;
 		rn = parent_len(res, rn);
 	}
-	tawcroot_pathcache_put(key, kn, now, names, res, rn,
+	tawcroot_pathcache_put(key, kn, now, view, names, res, rn,
 			       follow && plain ? TAWCROOT_PC_PLAIN : 0);
 }
 
@@ -365,7 +366,7 @@ struct walk_end {
  * an opaque literal, never a path. A symlink object (hardlink of a
  * symlink) splices its own target, relative to the NAME's parent like a
  * real hardlinked symlink; anything else ends the walk on the store. */
-static long walk_rootfs(int root_fd, char *suf, size_t cap,
+static long walk_rootfs(int root_fd, uint32_t view, char *suf, size_t cap,
 			tawcroot_path_mode mode, struct walk_end *out)
 {
 	TAWCROOT_PATH_SCRATCH_AUTO(scratch);
@@ -407,7 +408,7 @@ static long walk_rootfs(int root_fd, char *suf, size_t cap,
 		}
 		if (suf[i] == '/') i++;
 		if (!suf[i]) {
-			if (key) remember(key, suf, follow, now, &names,
+			if (key) remember(key, suf, follow, now, view, &names,
 					  out->plain);
 			return 0;
 		}
@@ -436,7 +437,7 @@ static long walk_rootfs(int root_fd, char *suf, size_t cap,
 
 		/* NOFOLLOW / PARENT_*: the syscall takes the leaf as-is. */
 		if (!suf[end] && !follow) {
-			if (key) remember(key, suf, follow, now, &names, 0);
+			if (key) remember(key, suf, follow, now, view, &names, 0);
 			return 0;
 		}
 
@@ -466,7 +467,7 @@ static long walk_rootfs(int root_fd, char *suf, size_t cap,
 		if (n == TAWC_EINVAL) {              /* not a symlink */
 			is_dir = 0;
 			if (cache && suf[end])
-				tawcroot_pathcache_put(suf, end, now, 0, suf,
+				tawcroot_pathcache_put(suf, end, now, view, 0, suf,
 						       end, 0);
 			continue;
 		}
@@ -476,9 +477,9 @@ static long walk_rootfs(int root_fd, char *suf, size_t cap,
 			 * made there later is one only with a bump. */
 			out->plain = 1;
 			if (cache && suf[end])
-				tawcroot_pathcache_put(suf, end, now, 0, suf,
+				tawcroot_pathcache_put(suf, end, now, view, 0, suf,
 						       end, 0);
-			if (key) remember(key, suf, follow, now, &names, 1);
+			if (key) remember(key, suf, follow, now, view, &names, 1);
 			return 0;
 		}
 		if (n == TAWC_EACCES) suf[end] = 0;  /* the denied prefix */
@@ -537,6 +538,7 @@ tawcroot_path_result tawcroot_path_walk(const char *guest_path,
 				       tawcroot_path_mode mode,
 				       tawcroot_path_intent intent)
 {
+	const uint32_t view = tawcroot_view_seq();   /* before the fd */
 	tawcroot_path_result r = { .base_fd = tawcroot_rootfs_fd };
 	const int root_fd = r.base_fd;
 
@@ -572,7 +574,7 @@ tawcroot_path_result tawcroot_path_walk(const char *guest_path,
 	if (e < 0) { r.err = e; return r; }
 
 	struct walk_end end = { .dir_marker = dir_marker };
-	e = walk_rootfs(root_fd, out_suffix, out_cap, walk_mode, &end);
+	e = walk_rootfs(root_fd, view, out_suffix, out_cap, walk_mode, &end);
 	/* An unsearchable directory on the way: hand the walked part to the
 	 * DAC-override rescue so a fake-root retry can widen it. Its
 	 * components are verified symlink-free except the denied last one,

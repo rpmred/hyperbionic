@@ -270,6 +270,13 @@ uintptr_t tawcroot_pathcache_adopt(int fd)
 	return map(fd) ? (uintptr_t)g_tab : 0;
 }
 
+void tawcroot_pathcache_close(void)
+{
+	if (g_tab) (void)tawc_munmap(g_tab, PC_BYTES);
+	g_tab = 0;
+	g_fd = -1;
+}
+
 int tawcroot_pathcache_on(void)
 {
 	return g_tab != 0;
@@ -363,6 +370,7 @@ static int live(const struct pc_entry *e)
 }
 
 void tawcroot_pathcache_put(const char *key, size_t n, uint32_t now,
+			    uint32_t view,
 			    const struct tawcroot_pc_names *more,
 			    const char *res, size_t rn, int flags)
 {
@@ -380,6 +388,8 @@ void tawcroot_pathcache_put(const char *key, size_t n, uint32_t now,
 	uint32_t gen = names_gen(names.id, names.n);
 	if (tawcroot_pathcache_now() != now) return;
 	uint64_t kh = hash(key, n, salt());
+	__atomic_thread_fence(__ATOMIC_ACQUIRE);
+	if ((view & 1) || tawcroot_view_seq() != view) return;
 	/* The first stale one, else its own, else one of the last two. */
 	struct pc_entry *e = 0, *own = 0;
 	const int nw = ways(n);

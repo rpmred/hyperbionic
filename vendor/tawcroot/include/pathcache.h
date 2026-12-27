@@ -36,6 +36,9 @@
  * the rootfs may have changed while no session was running. */
 void tawcroot_pathcache_open(const char *store_host_path, int fresh);
 
+/* Tests: as if it had never been opened. */
+void tawcroot_pathcache_close(void);
+
 int tawcroot_pathcache_on(void);
 /* The table's fd (-1: none), handed on by exec; adopt maps it in the new
  * image and returns where. */
@@ -66,8 +69,11 @@ uint32_t tawcroot_pathcache_now(void);
 long tawcroot_pathcache_get(const char *key, size_t n, char *out, size_t cap,
 			    int *flags, struct tawcroot_pc_names *add);
 /* `names`: of the walk, in which those of `key` need not be. NULL: `key`
- * was found to hold no symlink. */
+ * was found to hold no symlink. `view`: tawcroot_view_seq() from before the
+ * walk; nothing is added when a chroot came since, for the answer is the
+ * old root's. */
 void tawcroot_pathcache_put(const char *key, size_t n, uint32_t now,
+			    uint32_t view,
 			    const struct tawcroot_pc_names *names,
 			    const char *res, size_t rn, int flags);
 

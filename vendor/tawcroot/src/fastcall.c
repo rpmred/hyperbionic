@@ -347,7 +347,7 @@ static NOINLINE long learn_dir(struct fpath *p, size_t n)
 		     AT_SYMLINK_NOFOLLOW, 0, 0) != 0 ||
 	    !S_ISDIR(st.st_mode))
 		return -1;
-	tawcroot_pathcache_put(p->key, n, p->now, &p->names, p->out, at,
+	tawcroot_pathcache_put(p->key, n, p->now, p->seq, &p->names, p->out, at,
 			       TAWCROOT_PC_PLAIN);
 	return (long)at;
 }
@@ -461,7 +461,7 @@ static NOINLINE int probe_leaf(struct fpath *p, long *err)
 	p->known = 1;
 	p->plain = *err || !(S_ISFIFO(st.st_mode) || S_ISCHR(st.st_mode));
 	/* (A missing parent is ENOENT too: also no symlink.) */
-	tawcroot_pathcache_put(p->key, p->n, p->now, &p->names, p->full,
+	tawcroot_pathcache_put(p->key, p->n, p->now, p->seq, &p->names, p->full,
 			       tawc_strlen(p->full),
 			       p->plain ? TAWCROOT_PC_PLAIN : 0);
 	return 1;
