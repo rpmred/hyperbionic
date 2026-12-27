@@ -13,6 +13,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from catalog import catalog as fixtures, ELF_ROOTS
 from projects import projects
 import elf
+from phone import PACKAGE, BESIDE
 
 cfg = LOCK["toolchain"]
 sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
@@ -115,7 +116,9 @@ def manifest():
     )
 
 
-def package(out=OUT, source=ROOT / "app", test_java=ROOT / "tests/android"):
+def package(
+    out=OUT, source=ROOT / "app", test_java=ROOT / "tests/android", app=None
+):
     lib = out / "lib/arm64-v8a"
     assets = out / "assets"
     apk = out / "hyperbionic.apk"
@@ -145,13 +148,18 @@ def package(out=OUT, source=ROOT / "app", test_java=ROOT / "tests/android"):
         *sorted(classes.rglob("*.class")),
     )
     base_apk = out / "base.apk"
+    description = source / "AndroidManifest.xml"
+    if app:
+        text = description.read_text()
+        description = out / "AndroidManifest.xml"
+        description.write_text(text.replace(f'="{PACKAGE}"', f'="{app}"'))
     run(
         tools / "aapt2",
         "link",
         "-I",
         jar,
         "--manifest",
-        source / "AndroidManifest.xml",
+        description,
         "-o",
         base_apk,
     )
@@ -205,8 +213,21 @@ def package(out=OUT, source=ROOT / "app", test_java=ROOT / "tests/android"):
     print(apk, digest(apk))
 
 
+def beside():
+    """The app as last built, under another name, so that installing it replaces nothing."""
+    out = OUT / "beside"
+    out.mkdir(exist_ok=True)
+    for name in ("lib", "assets"):
+        (out / name).unlink(missing_ok=True)
+        (out / name).symlink_to(OUT / name)
+    package(out, app=BESIDE)
+
+
 if __name__ == "__main__":
     os.chdir(ROOT)
+    if sys.argv[1:] == ["--beside"]:
+        beside()
+        sys.exit()
     os.environ["ANDROID_NDK_HOME"] = str(ndk)
     fetch(True)
     OUT.mkdir(exist_ok=True)

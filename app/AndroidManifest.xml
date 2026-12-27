@@ -3,8 +3,8 @@
     <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="37"/>
     <application android:allowBackup="false" android:debuggable="false"
         android:extractNativeLibs="true" android:label="Hyperbionic">
-        <service android:name=".RuntimeService" android:exported="false" android:process=":worker"/>
+        <service android:name="dev.hyperbionic.lab.RuntimeService" android:exported="false" android:process=":worker"/>
     </application>
-    <instrumentation android:name=".Runner" android:targetPackage="dev.hyperbionic.lab"
+    <instrumentation android:name="dev.hyperbionic.lab.Runner" android:targetPackage="dev.hyperbionic.lab"
         android:functionalTest="true"/>
 </manifest>

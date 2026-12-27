@@ -14,6 +14,7 @@ import zipfile
 ROOT = Path(__file__).resolve().parents[1]
 APK = ROOT / ".build/hyperbionic.apk"
 PACKAGE = "dev.hyperbionic.lab"
+BESIDE = "dev.hyperbionic.beside"  # The same app, see build.beside.
 PREFIX = "INSTRUMENTATION_STATUS: record="
 CASES = {"walk": "files=256", "tree": "children=8", "cpu": "cpu=132744266"}
 
@@ -122,7 +123,7 @@ def report(path, package=None):
     metadata = json.loads((path / "device.json").read_text())
     commands = metadata["commands"]
     require(
-        metadata["app"] == (package or PACKAGE)
+        metadata["app"] in ((package,) if package else (PACKAGE, BESIDE))
         and re.fullmatch(r"[a-f0-9]{64}", metadata["apk"]),
         "invalid capture identity",
     )
@@ -185,6 +186,12 @@ def show(path, head, rows):
 
 
 def device(args):
+    global APK, PACKAGE
+    runner = "/.Runner"
+    if args.beside:
+        APK = APK.parent / "beside" / APK.name
+        PACKAGE, runner = BESIDE, "/" + PACKAGE + ".Runner"
+
     def adb(*command):
         return sp.check_output(["adb", "-s", args.serial, *command], text=True).strip()
 
@@ -275,7 +282,7 @@ def device(args):
                     "-e",
                     "pairs",
                     str(count),
-                    PACKAGE + "/.Runner",
+                    PACKAGE + runner,
                 ],
                 stdout=out,
                 check=True,
@@ -311,6 +318,7 @@ def main():
         sub = commands.add_parser(name)
         sub.add_argument("--serial", required=True)
         sub.add_argument("--no-install", action="store_true")
+        sub.add_argument("--beside", action="store_true")
         sub.add_argument("--pairs", type=int, default=30 if name == "qualify" else 0)
         if name == "run":
             sub.add_argument("suite")
