@@ -37,7 +37,7 @@ void tawcroot_supervisor_init(const struct tawcroot_supervisor_args *args)
 		tawc_io_str("\n");
 		tawc_exit_group(90);
 	}
-	long resv = tawcroot_fd_reserve((int)rfd);
+	long resv = tawcroot_fd_reserve_inherit((int)rfd);
 	if (resv < 0) tawc_exit_group(91);
 	tawcroot_rootfs_fd = (int)resv;
 

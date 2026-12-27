@@ -110,7 +110,7 @@ static long handle_chroot(const tawcroot_syscall_args *args, ucontext_t *uc)
 	long gn = tawcroot_host_path_to_guest_abs_via(
 		route, host, (size_t)hn, guest, TAWCROOT_PATH_SCRATCH_SIZE);
 
-	long resv = tawcroot_fd_reserve((int)fd);
+	long resv = tawcroot_fd_reserve_inherit((int)fd);
 	if (resv < 0) {
 		tawc_close((int)fd);
 		return resv;
@@ -129,6 +129,10 @@ static long handle_chroot(const tawcroot_syscall_args *args, ucontext_t *uc)
 	tawcroot_root_ro = ro;
 	tawcroot_path_memoize_well_known();
 	tawcroot_view_write_end();
+	tawcroot_fd_disinherit(old_root);
+	for (size_t i = 0; i < tawcroot_n_binds; i++)
+		if (!tawcroot_binds[i].active)
+			tawcroot_fd_disinherit(tawcroot_binds[i].src_fd);
 
 	/* The old root's slot: another thread may still be using a
 	 * translation made on it, so it is only given back when there is

@@ -37,6 +37,10 @@
 void tawcroot_pathcache_open(const char *store_host_path, int fresh);
 
 int tawcroot_pathcache_on(void);
+/* The table's fd (-1: none), handed on by exec; adopt maps it in the new
+ * image and returns where. */
+int tawcroot_pathcache_fd(void);
+uintptr_t tawcroot_pathcache_adopt(int fd);
 
 /* Entry flag: nothing that an open could wait on (a FIFO, a character
  * device) was at the resolved name. Holds as long as the entry does:

@@ -8,10 +8,13 @@
 /* Before <ucontext.h> (arch.h): once glibc's headers define __GLIBC__,
  * <linux/stat.h> hides S_ISDIR and friends. */
 #include "tawc_uapi.h"
+#include <sys/stat.h>
 
 #include "arch.h"
 #include "dispatch.h"
 #include "errno_neg.h"
+#include "fdtab.h"
+#include "exec_direct.h"
 #include "exec_handler.h"
 #include "exec_state.h"
 #include "identity.h"
@@ -22,6 +25,7 @@
 #include "loader_exec.h"
 #include "loader_map.h"
 #include "path.h"
+#include "pathcache.h"
 #include "proc_shadow.h"
 #include "raw_sys.h"
 #include "rescue.h"
@@ -39,6 +43,9 @@
 #define EXEC_PATH_MAX    4096
 #define RESOLVED_MAX     (16 * 1024)
 #define SIGSYS_BIT       (1ULL << (31 - 1))
+/* What exec_direct() may keep on the handler's stack until the kernel has
+ * copied it (sigalt.h: 12 KiB at least, 4.7 of it the signal frame). */
+#define DIRECT_MAX       4096
 
 _Static_assert(TAWCROOT_EXEC_STATE_MAX_BINDS == TAWCROOT_MAX_BINDS,
                "exec_state must carry every bind");
@@ -72,6 +79,12 @@ struct exec_scratch {
 	int           out_fd;
 	size_t        out_off, out_n;
 	uint8_t       out[4096];
+	/* exec_direct() */
+	char      exe[EXEC_PATH_MAX];
+	char      strs[DIRECT_MAX];
+	uintptr_t envp[DIRECT_MAX / sizeof(uintptr_t)];
+	uintptr_t argv[DIRECT_MAX / sizeof(uintptr_t)];
+	struct tawcroot_exec_direct st;
 };
 
 /* Two slots: an exec on each of two threads (or vfork children) at
@@ -690,22 +703,273 @@ static long commit(struct exec_prep *prep, const char *const *envp)
 	long er = tawc_fcntl(prep->exec_fd, F_SETFD, 0);
 	if (er == 0) er = tawc_fcntl(prep->mfd, F_SETFD, 0);
 	if (er == 0) tawcroot_ipc_before_exec();
+	tawcroot_fds_cloexec(1);
 	if (er == 0)
 		er = tawc_execveat((int)exe_fd, "", new_argv,
 		                   (char *const *)envp, AT_EMPTY_PATH);
+	tawcroot_fds_cloexec(0);
 	tawcroot_ipc_exec_failed();
 	tawc_close((int)exe_fd);
 	prep_release(prep);
 	return er;
 }
 
-/* prepare on `s` (which this releases), then commit. */
+/* ---------- the quick way (exec_direct.h) ---------- */
+
+#define DECLINED 1L   /* not this way; not an -errno */
+
+/* Files on a device known not to be noexec need no fstatfs. */
+static long direct_mount_ok(int fd, const struct stat *st)
+{
+	if ((uint64_t)st->st_dev == tawcroot_exec_dev) return 0;
+	long r = check_exec_mount(fd);
+	if (r == 0) tawcroot_exec_dev = (uint64_t)st->st_dev;
+	return r;
+}
+
+/* The ELF or script open at *fdp: classify_loadable()'s checks, one read
+ * per file. On success *fdp is the ELF (s->exe its canonical path) and
+ * *ld_fd its ld.so or -1. */
+static long direct_classify(struct exec_scratch *s, int *fdp, int *ld_fd,
+                            struct stat *st)
+{
+	const size_t page = tawcroot_host_page_size();
+	s->n_sb = 0;
+	for (int depth = 0;; depth++) {
+		if (!(st->st_mode & (S_IXUSR | S_IXGRP | S_IXOTH)))
+			return TAWC_EACCES;
+		if (depth > TAWC_SHEBANG_MAX_DEPTH) return TAWC_ELOOP;
+		long n = tawc_pread64(*fdp, s->pbuf, TAWC_LOADER_HEAD, 0);
+		if (n < 0) return n;
+		if (n < 2 || s->pbuf[0] != '#' || s->pbuf[1] != '!') {
+			if (tawc_loader_parse_head(*fdp, n, page, s->pbuf,
+			                           &s->img) < 0 ||
+			    s->img.e_machine != TAWC_EM_HOST)
+				return TAWC_ENOEXEC;
+			long r = direct_mount_ok(*fdp, st);
+			if (r < 0 || !s->img.interp_present) return r;
+			if (s->img.interp_offset < (uint64_t)n &&
+			    s->img.interp_size > 0 &&
+			    s->img.interp_size <= (uint64_t)n - s->img.interp_offset &&
+			    s->pbuf[s->img.interp_offset +
+			            s->img.interp_size - 1] == 0)
+				memcpy(s->interp, s->pbuf + s->img.interp_offset,
+				       s->img.interp_size);
+			else
+				r = tawc_loader_read_interp(*fdp, &s->img, s->interp,
+				                            sizeof s->interp);
+			if (r < 0) return r;
+			break;
+		}
+		if ((size_t)n > TAWC_SHEBANG_BUF) n = TAWC_SHEBANG_BUF;
+		char *line = s->shebang[depth];
+		memcpy(line, s->pbuf, (size_t)n);
+		long r = tawc_shebang_parse(line, (size_t)n,
+		                            &s->sb[depth].interp,
+		                            &s->sb[depth].arg);
+		if (r < 0) return r;
+		s->n_sb = depth + 1;
+		if (!*s->sb[depth].interp) return TAWC_EACCES;
+		long fd = tawcroot_open_exec(s->sb[depth].interp, st, s->exe,
+		                             sizeof s->exe);
+		if (fd < 0) return fd;
+		tawc_close(*fdp);
+		*fdp = (int)fd;
+	}
+	long fd = tawcroot_open_exec(s->interp, st, 0, 0);
+	if (fd < 0) return fd;
+	*ld_fd = (int)fd;
+	long n = tawc_pread64((int)fd, s->pbuf, TAWC_LOADER_HEAD, 0);
+	/* The loader maps ld.so as a plain ET_DYN. */
+	if (n < 0 || tawc_loader_parse_head((int)fd, n, page, s->pbuf,
+	                                    &s->img) < 0 ||
+	    s->img.e_machine != TAWC_EM_HOST || s->img.e_type != TAWC_ET_DYN ||
+	    s->img.interp_present)
+		return TAWC_ENOEXEC;
+	return direct_mount_ok((int)fd, st);
+}
+
+/* Append a string to s->strs; its offset is what argv/envp get for now. */
+static int direct_str(struct exec_scratch *s, size_t *at, const char *str)
+{
+	size_t n = tawc_strlen(str) + 1;
+	if (n > sizeof s->strs - *at) return 0;
+	memcpy(s->strs + *at, str, n);
+	*at += n;
+	return 1;
+}
+
+/* Exec with everything on this frame, so that nothing of ours is in use
+ * when the kernel has read it: a vfork child that succeeds never comes back
+ * to release `s`. Pointers in argv/envp below `sizeof s->strs` are offsets
+ * into strs. Releases `s`, and gets it back with `path` in it when the
+ * kernel says E2BIG or can't find us (DECLINED). */
+static __attribute__((noinline))
+long direct_commit(struct exec_scratch **sp, const char *const *guest_argv,
+                   size_t argc, size_t envc, size_t slen, uint64_t sigmask,
+                   int exe_fd, int ld_fd)
+{
+	struct exec_scratch *s = *sp;
+	const size_t np = argc + envc;
+	uintptr_t block[np + (slen + 7) / 8];
+	char *strs = (char *)(block + np);
+	memcpy(strs, s->strs, slen);
+	for (size_t i = 0; i < np; i++) {
+		uintptr_t p = i < argc ? s->argv[i] : s->envp[i - argc];
+		if (p < sizeof s->strs && p) p += (uintptr_t)strs;
+		block[i] = p;
+	}
+	scratch_put(s);
+
+	tawcroot_rescue_restore();
+	int tid = 0;
+	if (sigmask & SIGSYS_BIT) {
+		tid = (int)TAWC_RAW(TAWC_SYS_gettid, 0, 0, 0, 0, 0, 0);
+		tawc_sigshadow_blocked_set(tid, 0);
+	}
+	(void)tawc_fcntl(exe_fd, F_SETFD, 0);
+	if (ld_fd >= 0) (void)tawc_fcntl(ld_fd, F_SETFD, 0);
+	tawcroot_ipc_before_exec();
+	long r = TAWC_RAW(TAWC_SYS_execve, (long)tawcroot_self_host_path,
+	                  (long)(argc ? (const void *)block
+	                              : (const void *)guest_argv),
+	                  (long)(block + argc), 0, 0, 0);
+	tawcroot_ipc_exec_failed();
+	if (sigmask & SIGSYS_BIT) tawc_sigshadow_blocked_set(tid, 1);
+	if (r == TAWC_EFAULT) return r;
+	s = scratch_get();
+	if (!s) return r;
+	/* strs starts with a filler byte, then the path. */
+	(void)tawc_str_copy(s->path, sizeof s->path, strs + 1);
+	*sp = s;
+	return DECLINED;
+}
+
+/* Returns only on failure: -errno, with `s` released, or DECLINED, with
+ * it claimed and *path still (or again) the path. */
+static __attribute__((noinline))
+long direct_exec(struct exec_scratch **sp, const char **path,
+                        const char *const *argv, const char *const *envp,
+                        uint64_t sigmask)
+{
+	struct exec_scratch *s = *sp;
+	int exe_fd = -1, ld_fd = -1;
+	if (!tawcroot_self_host_path_len || !argv || tawcroot_rootfs_fd < 0 ||
+	    !tawc_usercopy_works)
+		return DECLINED;
+	/* As in prepare(): our own /proc/self/exe is the guest's. */
+	if (tawc_starts_with(*path, "/proc/")) return DECLINED;
+
+	long argc = 0, envc = tawc_guest_ptrs(envp, s->envp,
+	                                      sizeof s->envp / sizeof s->envp[0]);
+	if (envc < 0) return DECLINED;
+	uintptr_t arg0;
+	if (tawc_copy_from_guest(&arg0, sizeof arg0, argv) < 0 || !arg0)
+		return DECLINED;
+
+	struct stat st;
+	long r = tawcroot_open_exec(*path, &st, s->exe, sizeof s->exe);
+	if (r < 0) goto out;
+	exe_fd = (int)r;
+	r = direct_classify(s, &exe_fd, &ld_fd, &st);
+	if (r < 0) goto out;
+
+	/* Offsets into strs stand for its strings; 0 is none of them. */
+	size_t at = 1, start;
+	s->strs[0] = 0;
+	r = DECLINED;
+	start = at;
+	if (!direct_str(s, &at, *path)) goto out;
+	if (s->n_sb > 0) {
+		/* binfmt_script: [interp, arg?] per level, innermost first,
+		 * then the path in argv[0]'s place. */
+		const size_t cap = sizeof s->argv / sizeof s->argv[0];
+		const size_t room = 2 * (TAWC_SHEBANG_MAX_DEPTH + 1);
+		argc = tawc_guest_ptrs(argv, s->argv + room, cap - room - 1);
+		if (argc < 1) goto out;
+		size_t k = 0;
+		uintptr_t pre[2 * (TAWC_SHEBANG_MAX_DEPTH + 1)];
+		for (int d = s->n_sb - 1; d >= 0; d--) {
+			pre[k++] = at;
+			if (!direct_str(s, &at, s->sb[d].interp)) goto out;
+			if (!s->sb[d].arg) continue;
+			pre[k++] = at;
+			if (!direct_str(s, &at, s->sb[d].arg)) goto out;
+		}
+		s->argv[room] = 1;                    /* the path */
+		size_t from = room - k;
+		memcpy(s->argv + from, pre, k * sizeof pre[0]);
+		argc += (long)k;
+		memmove(s->argv, s->argv + from, (size_t)argc * sizeof pre[0]);
+		s->argv[argc++] = 0;
+	}
+
+	struct tawcroot_exec_direct *d = &s->st;
+	size_t n = 0;
+	uint16_t off[TAWCROOT_EXEC_DIRECT_MAX_STRINGS];
+	off[n++] = (uint16_t)start;
+	off[n++] = (uint16_t)at;
+	if (!direct_str(s, &at, s->exe)) goto out;
+	off[n++] = (uint16_t)at;
+	if (!direct_str(s, &at, tawcroot_store_host_path)) goto out;
+	long vl = tawcroot_view_export(&d->view, s->strs + at,
+	                               sizeof s->strs - at);
+	if (vl < 0) goto out;
+	for (size_t i = 0; i < 1 + 2 * (size_t)d->view.n_binds; i++) {
+		off[n++] = (uint16_t)at;
+		at += tawc_strlen(s->strs + at) + 1;
+	}
+	if (!(n & 1)) {
+		off[n++] = (uint16_t)at;
+		if (!direct_str(s, &at, "")) goto out;
+	}
+	d->exe_fd = exe_fd;
+	d->interp_fd = ld_fd;
+	d->cache_fd = tawcroot_pathcache_fd();
+	d->ipc_fd = tawcroot_ipc_conn_fd();
+	d->n_strings = (uint32_t)n + 1;
+	d->pad = 0;
+	d->sigmask = sigmask;
+	tawcroot_ipc_get_key(&d->ipc_key_dev, &d->ipc_key_ino);
+	d->exec_dev = tawcroot_exec_dev;
+	tawcroot_linkstore_export(&d->store);
+	tawcroot_identity_get(&d->identity);
+	const size_t text = tawcroot_text_len(sizeof *d);
+	if (sizeof s->strs - at <= TAWCROOT_EXEC_DIRECT_MARK_LEN + text) goto out;
+	off[n++] = (uint16_t)at;
+	memcpy(s->strs + at, TAWCROOT_EXEC_DIRECT_MARK,
+	       TAWCROOT_EXEC_DIRECT_MARK_LEN);
+	at += TAWCROOT_EXEC_DIRECT_MARK_LEN;
+	tawcroot_text_put(s->strs + at, d, sizeof *d);
+	at += text;
+	s->strs[at++] = 0;
+
+	if ((size_t)envc + n + 1 > sizeof s->envp / sizeof s->envp[0] ||
+	    ((size_t)(argc + envc) + n + 1) * sizeof(uintptr_t) + at > DIRECT_MAX)
+		goto out;
+	for (size_t i = 0; i < n; i++) s->envp[envc++] = off[i];
+	s->envp[envc++] = 0;
+	r = direct_commit(sp, argv, (size_t)argc, (size_t)envc, at, sigmask,
+	                  exe_fd, ld_fd);
+	if (r == DECLINED) *path = (*sp)->path;
+	s = 0;
+out:
+	if (exe_fd >= 0) tawc_close(exe_fd);
+	if (ld_fd >= 0) tawc_close(ld_fd);
+	if (r < 0 && s) scratch_put(s);
+	return r;
+}
+
+/* The quick way, else prepare on `s` (which this releases), then commit. */
 static long exec_run(struct exec_scratch *s, const char *path,
                      int empty_path_fd, const char *const *argv,
                      const char *const *envp, uint64_t sigmask)
 {
 	struct exec_prep prep;
-	long r = prepare(s, path, empty_path_fd, argv, envp, sigmask, &prep);
+	long r = empty_path_fd >= 0 ? DECLINED
+	         : direct_exec(&s, &path, argv, envp, sigmask);
+	if (r != DECLINED) return r;
+	r = prepare(s, path, empty_path_fd, argv, envp, sigmask, &prep);
 	scratch_put(s);
 	if (r < 0) return r;
 	/* commit() execveats past the dispatch wrapper, which would then

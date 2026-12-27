@@ -84,29 +84,73 @@ static uintptr_t compute_phdr_addr(const struct tawc_loader_image *img,
 long tawc_loader_read_image(int fd, size_t page_size, void *pbuf,
                             struct tawc_loader_image *img)
 {
-	uint8_t ebuf[sizeof(tawc_elf64_ehdr)];
-	long n = tawc_pread64(fd, ebuf, sizeof ebuf, 0);
-	if (n != (long)sizeof ebuf) return TAWC_EINVAL;
-	long rc = tawc_loader_parse_ehdr(ebuf, sizeof ebuf, img);
+	/* The start of the file nearly always holds the program headers and
+	 * the PT_INTERP string too. */
+	long n = tawc_pread64(fd, pbuf, TAWC_LOADER_HEAD, 0);
+	return tawc_loader_parse_head(fd, n, page_size, pbuf, img);
+}
+
+long tawc_loader_parse_head(int fd, long n, size_t page_size, void *pbuf,
+                            struct tawc_loader_image *img)
+{
+	if (n < (long)sizeof(tawc_elf64_ehdr)) return TAWC_EINVAL;
+	long rc = tawc_loader_parse_ehdr(pbuf, (size_t)n, img);
 	if (rc) return rc;
 	size_t pbytes = (size_t)img->e_phnum * img->e_phentsize;
 	if (pbytes > TAWC_LOADER_PHDR_MAX) return TAWC_EINVAL;
+	if (img->e_phoff % 8 == 0 && img->e_phoff <= (uint64_t)n &&
+	    pbytes <= (uint64_t)n - img->e_phoff)
+		return tawc_loader_parse_phdrs((uint8_t *)pbuf + img->e_phoff,
+		                               pbytes, page_size, img);
 	n = tawc_pread64(fd, pbuf, pbytes, (long)img->e_phoff);
 	if (n != (long)pbytes) return TAWC_EINVAL;
 	return tawc_loader_parse_phdrs(pbuf, pbytes, page_size, img);
 }
 
+/* An ET_DYN's first segment, mapped over the whole span just below
+ * `below`: the reservation and the segment in one call, at an aligned
+ * address without trimming. Later segments go over it; a hole between two
+ * keeps pages of the file. 0 when the kernel wouldn't have it there. */
+static uintptr_t map_below(const struct tawc_loader_image *img, int fd,
+                           uintptr_t below)
+{
+	const struct tawc_loader_seg *s = &img->loads[0];
+	uintptr_t align = tawcroot_host_page_size();
+	if (img->max_align > align) align = (uintptr_t)img->max_align;
+	if (align > MAX_HONOURED_ALIGN || below <= img->addr_max + align ||
+	    img->n_loads == 0 || s->vaddr_lo != 0 || s->file_size == 0 ||
+	    s->p_memsz > s->p_filesz || (s->prot & TAWC_LOADER_PROT_W))
+		return 0;
+	uintptr_t want = (below - img->addr_max) & ~(align - 1);
+	uintptr_t got = (uintptr_t)tawc_mmap(
+		(void *)want, img->addr_max, loader_prot_to_mmap(s->prot),
+		TAWC_MM_MAP_PRIVATE, fd, (long)s->file_offset);
+	if (tawc_loader_mmap_is_err(got)) return 0;
+	if (got & (align - 1)) {
+		(void)tawc_munmap((void *)got, img->addr_max);
+		return 0;
+	}
+	return got;
+}
+
 long tawc_loader_map(const struct tawc_loader_image *img, int fd,
                      struct tawc_loader_placement *out)
 {
+	return tawc_loader_map_below(img, fd, 0, out);
+}
+
+long tawc_loader_map_below(const struct tawc_loader_image *img, int fd,
+                           uintptr_t below, struct tawc_loader_placement *out)
+{
 	const int is_dyn = (img->e_type == TAWC_ET_DYN);
-	uintptr_t base = 0;
+	uintptr_t base = is_dyn && below ? map_below(img, fd, below) : 0;
+	const unsigned first = base != 0;
 
 	/* Step 1: reservation (ET_DYN only), at a base aligned to the
 	 * largest p_align like the kernel's (over-reserve, trim the ends;
 	 * absurd alignments are ignored). For ET_EXEC the per-segment
 	 * MAP_FIXED_NOREPLACE handles overlap detection. */
-	if (is_dyn) {
+	if (is_dyn && !first) {
 		size_t span = (size_t)img->addr_max;
 		size_t align = img->max_align <= MAX_HONOURED_ALIGN
 			? (size_t)img->max_align : 0;
@@ -129,7 +173,7 @@ long tawc_loader_map(const struct tawc_loader_image *img, int fd,
 	}
 
 	/* Step 2: per-segment mapping. */
-	for (unsigned i = 0; i < img->n_loads; i++) {
+	for (unsigned i = first; i < img->n_loads; i++) {
 		const struct tawc_loader_seg *s = &img->loads[i];
 
 		/* Need write while we memset the BSS partial-page slice.
@@ -140,7 +184,8 @@ long tawc_loader_map(const struct tawc_loader_image *img, int fd,
 		 * would instead trigger the `execmod` check (exec on a
 		 * modified private mapping) — denied for app domains,
 		 * EACCES on every guest text segment, production only. */
-		int has_partial = s->bss_partial_hi > s->bss_partial_lo;
+		int has_partial = s->bss_partial_hi > s->bss_partial_lo &&
+		                  s->p_memsz > s->p_filesz;
 		int needs_temp_w = has_partial && !(s->prot & TAWC_LOADER_PROT_W);
 		int seg_prot = loader_prot_to_mmap(s->prot);
 		int load_prot = needs_temp_w ? (seg_prot | TAWC_MM_PROT_WRITE) : seg_prot;
@@ -225,7 +270,8 @@ long tawc_loader_read_interp(int fd, const struct tawc_loader_image *img,
                              char *out_path, size_t out_cap)
 {
 	if (!img->interp_present) return TAWC_ENOENT;
-	if (img->interp_size > out_cap) return TAWC_ENOEXEC;
+	if (img->interp_size > out_cap || img->interp_size == 0)
+		return TAWC_ENOEXEC;
 	long n = tawc_pread64(fd, out_path, img->interp_size,
 	                      (long)img->interp_offset);
 	if (n < 0) return n;

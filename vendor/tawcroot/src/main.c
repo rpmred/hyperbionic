@@ -34,6 +34,7 @@
 #include "tawcroot.h"
 #include "dispatch.h"
 #include "errno_neg.h"
+#include "exec_direct.h"
 #include "exec_handler.h"
 #include "io.h"
 #include "ipc.h"
@@ -228,8 +229,17 @@ __attribute__((noreturn)) static void prod_main(int argc, char **argv)
 
 void tawcroot_main(int argc, char **argv)
 {
-	/* Record the kernel arg region before anything else touches argv;
+	/* A guest's exec, the quick way (exec_direct.h). Otherwise: record
+	 * the kernel arg region before anything else touches argv;
 	 * the loader rewrites it into the guest's cmdline at jump time. */
+	char **envp = derive_envp(argc, argv);
+	size_t envc = 0;
+	while (envp[envc]) envc++;
+	if (tawcroot_exec_direct_is_child(envp, envc)) {
+		tawcroot_loader_set_host_auxv(envp + envc + 1);
+		tawcroot_exec_direct_child(argc, argv, envp, envc,
+					   envp + envc + 1);
+	}
 	tawcroot_proctitle_stash(argc, argv);
 
 	enum tawcroot_entry entry = classify_entry(argc, argv);

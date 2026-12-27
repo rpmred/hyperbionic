@@ -59,6 +59,12 @@ long tawc_guest_read_string(struct tawc_guest_reader *r, char *dst,
 const unsigned char *tawc_guest_peek(struct tawc_guest_reader *r,
 				     const void *guest_src, size_t *avail);
 
+/* A guest's NULL-terminated pointer array (NULL: empty): the entries before
+ * the NULL into `out`, and their number; -EFAULT (also for a pointer into
+ * the first page, which is never mapped), or -E2BIG when there are
+ * more than `cap`. */
+long tawc_guest_ptrs(const void *guest_arr, uintptr_t *out, size_t cap);
+
 /* Init: probe process_vm_readv against our own task id; sets a static flag
  * tawc_usercopy_works. Call once at startup before installing the
  * filter. Returns 0 on success / -errno. */

@@ -37,6 +37,9 @@ extern "C" {
  * first thing in tawcroot_main, before anything writes through argv. */
 void tawcroot_proctitle_stash(int argc, char **argv);
 
+/* comm alone. */
+void tawcroot_proctitle_comm(const char *exec_path);
+
 /* Set comm + rewrite the stashed arg region. `argv` is the final
  * guest-visible argv (post shebang resolution); `exec_path` the path
  * the guest asked to exec. */

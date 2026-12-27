@@ -5,6 +5,7 @@
 
 #include <sys/stat.h>
 
+#include "fdtab.h"
 #include "io.h"
 #include "loader_map.h"
 #include "path.h"
@@ -84,6 +85,17 @@ static uint64_t salt(void)
 	return h;
 }
 
+static int g_fd = -1;
+
+static int map(int fd)
+{
+	long m = tawc_mmap(0, PC_BYTES, TAWC_MM_PROT_READ | TAWC_MM_PROT_WRITE,
+			   0x01 /* MAP_SHARED */, fd, 0);
+	if (tawc_loader_mmap_is_err((uintptr_t)m)) return 0;
+	g_tab = (struct pc_entry *)(uintptr_t)m;
+	return 1;
+}
+
 void tawcroot_pathcache_open(const char *store, int fresh)
 {
 	static char path[4096];   /* init only */
@@ -105,17 +117,29 @@ void tawcroot_pathcache_open(const char *store, int fresh)
 			return;
 		}
 	}
-	long m = tawc_mmap(0, PC_BYTES, TAWC_MM_PROT_READ | TAWC_MM_PROT_WRITE,
-			   0x01 /* MAP_SHARED */, (int)fd, 0);
-	tawc_close((int)fd);
-	if (tawc_loader_mmap_is_err((uintptr_t)m)) return;
-	g_tab = (struct pc_entry *)(uintptr_t)m;
-	if (fresh) {
+	if (map((int)fd) && fresh) {
 		__atomic_store_n(&header()->magic, MAGIC, __ATOMIC_RELEASE);
 		tawcroot_pathcache_bump();
-	} else if (__atomic_load_n(&header()->magic, __ATOMIC_ACQUIRE) != MAGIC) {
+	} else if (g_tab && __atomic_load_n(&header()->magic,
+					    __ATOMIC_ACQUIRE) != MAGIC) {
 		g_tab = 0;
 	}
+	long resv = g_tab ? tawcroot_fd_reserve_inherit((int)fd) : -1;
+	if (resv < 0) tawc_close((int)fd);
+	g_fd = resv < 0 ? -1 : (int)resv;
+}
+
+int tawcroot_pathcache_fd(void)
+{
+	return g_fd;
+}
+
+uintptr_t tawcroot_pathcache_adopt(int fd)
+{
+	if (fd < 0) return 0;
+	(void)tawcroot_fd_adopt(fd);
+	g_fd = fd;
+	return map(fd) ? (uintptr_t)g_tab : 0;
 }
 
 int tawcroot_pathcache_on(void)

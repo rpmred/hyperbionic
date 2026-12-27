@@ -57,6 +57,17 @@ extern unsigned long tawcroot_store_dev;
  * link. Errors degrade to OFF. */
 void tawcroot_linkstore_configure(const char *store_host_path);
 
+/* The configured store, for exec_direct.c to hand to the next image. (An
+ * interrupted mutation is repaired by the next one, under the lock.) */
+struct tawcroot_store_fds {
+	int           state;
+	int           fd[4];
+	unsigned long dev;
+};
+void tawcroot_linkstore_export(struct tawcroot_store_fds *out);
+void tawcroot_linkstore_adopt(const char *path,
+			      const struct tawcroot_store_fds *in);
+
 int tawcroot_linkstore_state(void);
 
 /* tmp/ dirfd (store created on demand) for O_TMPFILE scratch that

@@ -269,6 +269,7 @@ static long spawn_broker(const struct c_sun *sa, long sl)
 			const char *argv[] = { "tawcroot-ipc", "--ipc-broker",
 					       fdbuf, 0 };
 			const char *envp[] = { 0 };
+			tawcroot_fds_cloexec(1);
 			TAWC_RAW(TAWC_SYS_execve, (long)tawcroot_self_host_path,
 				 (long)argv, (long)envp, 0, 0, 0);
 			(void)tawc_write(p[1], "x", 1);

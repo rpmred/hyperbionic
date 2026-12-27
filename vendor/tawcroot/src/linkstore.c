@@ -657,7 +657,7 @@ static long store_open(void)
 		fd[n] = rv;
 	}
 	for (; rv >= 0 && nres < 4; nres++) {
-		rv = tawcroot_fd_reserve((int)fd[nres]);
+		rv = tawcroot_fd_reserve_inherit((int)fd[nres]);
 		if (rv < 0) break;
 		fd[nres] = rv;
 	}
@@ -804,6 +804,37 @@ void tawcroot_linkstore_configure(const char *store_host_path)
 	if (g_state == TAWCROOT_STORE_READY &&
 	    xexists(g_store_fd, "intent"))
 		(void)tawcroot_linkstore_recover_now();
+}
+
+void tawcroot_linkstore_export(struct tawcroot_store_fds *out)
+{
+	/* A store another thread is just opening: still LATENT to the new
+	 * image, which opens it itself (and never sees these fds: they are
+	 * only published complete). */
+	out->state = __atomic_load_n(&g_state, __ATOMIC_ACQUIRE);
+	int open = out->state == TAWCROOT_STORE_READY ||
+		   out->state == TAWCROOT_STORE_DEGRADED;
+	out->fd[0] = open ? g_store_fd : -1;
+	out->fd[1] = open ? tawcroot_store_link_fd : -1;
+	out->fd[2] = open ? g_work_fd : -1;
+	out->fd[3] = open ? g_tmp_fd : -1;
+	out->dev = open ? tawcroot_store_dev : 0;
+}
+
+void tawcroot_linkstore_adopt(const char *path,
+			      const struct tawcroot_store_fds *in)
+{
+	long n = tawc_str_copy(tawcroot_store_host_path,
+			       sizeof tawcroot_store_host_path, path);
+	tawcroot_store_host_path_len = n > 0 ? (size_t)n : 0;
+	g_state = n > 0 ? in->state : TAWCROOT_STORE_OFF;
+	for (int i = 0; i < 4; i++)
+		if (in->fd[i] >= 0) (void)tawcroot_fd_adopt(in->fd[i]);
+	g_store_fd = in->fd[0];
+	tawcroot_store_link_fd = in->fd[1];
+	g_work_fd = in->fd[2];
+	g_tmp_fd = in->fd[3];
+	tawcroot_store_dev = in->dev;
 }
 
 long tawcroot_linkstore_recover_now(void)

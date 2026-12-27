@@ -91,6 +91,18 @@ static inline int tawcroot_fd_is_reserved(int fd)
  * fds) go through the raw stub, which the filter allowlists. */
 long tawcroot_fd_reserve(int fd);
 
+/* The same for the fds every exec hands on (the view's, the link store's,
+ * the path cache): not O_CLOEXEC, so a guest exec needs no fcntl or
+ * reopen. Whoever execs anything that doesn't know them, exec_handler.c's
+ * general path and the IPC broker's start, sets O_CLOEXEC on them first
+ * (fds_cloexec(1)) and takes it off again if that fails. */
+long tawcroot_fd_reserve_inherit(int fd);
+/* Adopt an inherited one in a new image. */
+long tawcroot_fd_adopt(int fd);
+/* This one is no longer handed on. */
+void tawcroot_fd_disinherit(int fd);
+void tawcroot_fds_cloexec(int on);
+
 /* Record `fd` — already at or above the base — in the table: 0, or
  * -ENOSPC when every slot is live. The one publication path (an exec'd
  * image adopts its carried IPC connection here). */

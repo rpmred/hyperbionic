@@ -53,6 +53,12 @@ struct tawc_loader_placement {
 long tawc_loader_read_image(int fd, size_t page_size, void *pbuf,
                             struct tawc_loader_image *img);
 
+/* The same when `pbuf` already holds the first `n` bytes of the file, of
+ * at most TAWC_LOADER_HEAD asked for. (8-aligned, PHDR_MAX big.) */
+#define TAWC_LOADER_HEAD 1024
+long tawc_loader_parse_head(int fd, long n, size_t page_size, void *pbuf,
+                            struct tawc_loader_image *img);
+
 /* Map every PT_LOAD of `img` from `fd`. ET_EXEC segments go at their
  * absolute p_vaddr with MAP_FIXED_NOREPLACE, failing on overlap;
  * ET_DYN gets one PROT_NONE reservation of `addr_max` bytes wherever
@@ -61,6 +67,11 @@ long tawc_loader_read_image(int fd, size_t page_size, void *pbuf,
  * remain (the loader treats that as fatal). */
 long tawc_loader_map(const struct tawc_loader_image *img, int fd,
                      struct tawc_loader_placement *out);
+
+/* The same, but an ET_DYN goes just below the address `below` if it can,
+ * in fewer calls (0: anywhere). */
+long tawc_loader_map_below(const struct tawc_loader_image *img, int fd,
+                           uintptr_t below, struct tawc_loader_placement *out);
 
 /* Read PT_INTERP (the ld.so path) from `fd` into `out_path`. 0, or
  * -ENOENT for a static binary, -ENOEXEC for a malformed or over-long

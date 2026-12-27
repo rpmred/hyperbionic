@@ -78,6 +78,58 @@ void tawcroot_fd_forget_reserved(int fd)
 	}
 }
 
+/* The reserved fds that are inheritable, a small set of their own. */
+#define MAX_INHERIT 48
+static int g_inherit[MAX_INHERIT];
+
+static long inherit_add(int fd)
+{
+	for (size_t i = 0; i < MAX_INHERIT; i++) {
+		int z = 0;
+		if (__atomic_compare_exchange_n(&g_inherit[i], &z, fd, 0,
+						__ATOMIC_ACQ_REL,
+						__ATOMIC_RELAXED))
+			return 0;
+	}
+	return TAWC_ENOSPC;
+}
+
+long tawcroot_fd_adopt(int fd)
+{
+	long r = tawcroot_fd_record_reserved(fd);
+	return r < 0 ? r : inherit_add(fd);
+}
+
+void tawcroot_fd_disinherit(int fd)
+{
+	for (size_t i = 0; i < MAX_INHERIT; i++) {
+		int want = fd;
+		if (fd > 0 &&
+		    __atomic_compare_exchange_n(&g_inherit[i], &want, 0, 0,
+						__ATOMIC_ACQ_REL,
+						__ATOMIC_RELAXED)) {
+			(void)tawc_fcntl(fd, F_SETFD, FD_CLOEXEC);
+			return;
+		}
+	}
+}
+
+void tawcroot_fds_cloexec(int on)
+{
+	for (size_t i = 0; i < MAX_INHERIT; i++) {
+		int fd = __atomic_load_n(&g_inherit[i], __ATOMIC_ACQUIRE);
+		if (fd > 0) (void)tawc_fcntl(fd, F_SETFD, on ? FD_CLOEXEC : 0);
+	}
+}
+
+long tawcroot_fd_reserve_inherit(int fd)
+{
+	long r = tawcroot_fd_reserve(fd);
+	if (r >= 0 && inherit_add((int)r) == 0)
+		(void)tawc_fcntl((int)r, F_SETFD, 0);
+	return r;
+}
+
 long tawcroot_fd_reserve(int fd)
 {
 	if (fd < 0) return TAWC_EBADF;

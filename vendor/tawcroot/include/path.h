@@ -155,6 +155,22 @@ struct tawcroot_view_snap {
 };
 void tawcroot_view_snapshot(struct tawcroot_view_snap *out);
 
+/* The same for exec_direct.c: the inheritable fds, and into `strs` the
+ * strings, each NUL-terminated: the rootfs's host path, then every active
+ * bind's src and dst. Their total size, or -1: no rootfs or no room. The
+ * new image adopts both (0: something didn't fit). */
+struct tawcroot_view_fds {
+	int32_t  rootfs_fd;
+	int32_t  root_ro;
+	uint32_t n_binds;
+	int32_t  bind_fd[TAWCROOT_MAX_BINDS];
+	uint8_t  bind_ro[TAWCROOT_MAX_BINDS];
+};
+long tawcroot_view_export(struct tawcroot_view_fds *out, char *strs,
+			  size_t cap);
+int tawcroot_view_adopt(const struct tawcroot_view_fds *in,
+			const char *const *strs);
+
 /* Add a bind before the filter is installed. `dst` is folded (leading
  * '/' optional). -errno when the table is full, src can't be opened,
  * or dst is too long or folds to the root. */
@@ -250,6 +266,12 @@ int tawcroot_view_has_ro(void);
  * directory, like execve, without opening it. For the loader and the exec probe. */
 long tawcroot_open_in_view(const char *guest_path);
 
+/* The same for exec_direct.c: any failure is execve's, `st` is the file's,
+ * and `exe` its canonical guest path, "" when that takes a readlink. */
+struct stat;
+long tawcroot_open_exec(const char *guest_path, struct stat *st, char *exe,
+			size_t cap);
+
 /* /proc/self/exe synthesis. After our manual load the kernel's exe link
  * names libtawcroot, so the readlink handlers substitute the guest's
  * exe: $ORIGIN lookups, argv[0] checks and prefix discovery (Firefox,
@@ -279,6 +301,9 @@ void tawcroot_guest_exe_reanchor(const char *new_root);
  * Empty when the readlink failed: no substitution. */
 extern char   tawcroot_self_host_path[4096];
 extern size_t tawcroot_self_host_path_len;
+
+/* Both from an exec that carried them. */
+void tawcroot_adopt_self_and_exe(const char *self, const char *exe);
 
 /* Read /proc/self/exe into tawcroot_self_host_path; at startup and in
  * every --exec-child incarnation. Idempotent. */

@@ -83,6 +83,16 @@ void tawcroot_set_guest_exe(int fd, const char *path)
 		tawcroot_set_guest_exe_path(path);
 }
 
+void tawcroot_adopt_self_and_exe(const char *self, const char *exe)
+{
+	long n = tawc_str_copy(tawcroot_self_host_path,
+			       sizeof tawcroot_self_host_path, self);
+	tawcroot_self_host_path_len = n > 0 ? (size_t)n : 0;
+	n = tawc_str_copy(tawcroot_guest_exe_path,
+			  sizeof tawcroot_guest_exe_path, exe);
+	tawcroot_guest_exe_path_len = n > 0 ? (size_t)n : 0;
+}
+
 void tawcroot_init_self_host_path(void)
 {
 	long n = tawc_readlinkat(AT_FDCWD, "/proc/self/exe",
@@ -466,6 +476,70 @@ static void view_snapshot_once(struct tawcroot_view_snap *out)
 	out->n_binds = nb;
 }
 
+static long view_export_once(struct tawcroot_view_fds *out, char *strs,
+			     size_t cap)
+{
+	if (tawcroot_rootfs_fd < 0) return -1;
+	size_t at = tawcroot_rootfs_host_path_len + 1;
+	if (at > cap) return -1;
+	memcpy(strs, tawcroot_rootfs_host_path, at);
+	out->rootfs_fd = tawcroot_rootfs_fd;
+	out->root_ro = tawcroot_root_ro;
+	uint32_t n = 0;
+	for (size_t i = 0; i < tawcroot_n_binds; i++) {
+		const struct tawcroot_bind *b = &tawcroot_binds[i];
+		if (!b->active) continue;
+		if (b->src_len + b->dst_len + 2 > cap - at) return -1;
+		memcpy(strs + at, b->src, b->src_len + 1);
+		at += b->src_len + 1;
+		memcpy(strs + at, b->dst, b->dst_len + 1);
+		at += b->dst_len + 1;
+		out->bind_fd[n] = b->src_fd;
+		out->bind_ro[n] = (uint8_t)b->read_only;
+		n++;
+	}
+	out->n_binds = n;
+	return (long)at;
+}
+
+long tawcroot_view_export(struct tawcroot_view_fds *out, char *strs, size_t cap)
+{
+	long rv;
+	uint32_t s;
+	do {
+		s = view_read_begin();
+		rv = view_export_once(out, strs, cap);
+	} while (view_read_retry(s));
+	return rv;
+}
+
+int tawcroot_view_adopt(const struct tawcroot_view_fds *in,
+			const char *const *strs)
+{
+	long n = tawc_str_copy(tawcroot_rootfs_host_path,
+			       sizeof tawcroot_rootfs_host_path, strs[0]);
+	if (n <= 0 || in->n_binds > TAWCROOT_MAX_BINDS ||
+	    tawcroot_fd_adopt(in->rootfs_fd) < 0)
+		return 0;
+	tawcroot_rootfs_host_path_len = (size_t)n;
+	tawcroot_rootfs_fd = in->rootfs_fd;
+	tawcroot_root_ro = in->root_ro;
+	for (uint32_t i = 0; i < in->n_binds; i++) {
+		struct tawcroot_bind *b = &tawcroot_binds[i];
+		long sl = tawc_str_copy(b->src, sizeof b->src, strs[1 + 2 * i]);
+		long dl = tawc_str_copy(b->dst, sizeof b->dst, strs[2 + 2 * i]);
+		if (sl < 0 || dl <= 0 || tawcroot_fd_adopt(in->bind_fd[i]) < 0)
+			return 0;
+		b->src_len = (size_t)sl;
+		b->dst_len = (size_t)dl;
+		b->src_fd = in->bind_fd[i];
+		b->read_only = in->bind_ro[i];
+		b->active = 1;
+	}
+	tawcroot_n_binds = in->n_binds;
+	return 1;
+}
+
 void tawcroot_view_snapshot(struct tawcroot_view_snap *out)
 {
 	uint32_t s;
@@ -575,7 +649,7 @@ long tawcroot_path_add_bind(const char *src_host, const char *dst_guest,
 			      O_PATH | O_DIRECTORY | O_CLOEXEC, 0);
 	if (fd < 0) return fd;
 
-	long resv = tawcroot_fd_reserve((int)fd);
+	long resv = tawcroot_fd_reserve_inherit((int)fd);
 	if (resv < 0) {
 		tawc_close((int)fd);
 		return resv;
@@ -647,6 +721,40 @@ long tawcroot_open_in_view(const char *guest_path)
 	    !S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode))
 		return TAWC_EACCES;
 	return tawc_openat(base, p, O_RDONLY | O_CLOEXEC, 0);
+}
+
+long tawcroot_open_exec(const char *guest_path, struct stat *st, char *exe,
+			size_t cap)
+{
+	TAWCROOT_PATH_SCRATCH_AUTO(scratch);
+	char *suffix = scratch->buf[0];
+	tawcroot_path_result r = tawcroot_path_translate(
+		guest_path, suffix, TAWCROOT_PATH_SCRATCH_SIZE,
+		TAWCROOT_PATH_FOLLOW, TAWCROOT_PATH_INTENT_READ);
+	if (r.err) return r.err;
+	if (suffix[0] == 0) return TAWC_EACCES;
+	/* As above: never open what an open could wait on. */
+	if (!r.plain &&
+	    TAWC_RAW(TAWC_SYS_fstatat, r.base_fd, (long)suffix, (long)st, 0, 0,
+		     0) == 0 &&
+	    !S_ISREG(st->st_mode))
+		return TAWC_EACCES;
+	long fd = tawc_openat(r.base_fd, suffix, O_RDONLY | O_CLOEXEC, 0);
+	if (fd < 0) return fd;
+	long e = TAWC_RAW(TAWC_SYS_fstat, fd, (long)st, 0, 0, 0, 0);
+	if (e == 0 && !S_ISREG(st->st_mode)) e = TAWC_EACCES;
+	if (e < 0) {
+		tawc_close((int)fd);
+		return e;
+	}
+	if (!exe) return fd;
+	exe[0] = 0;
+	size_t pos = 0;
+	if (r.base_fd == tawcroot_view_rootfs_fd() && st->st_nlink > 0 &&
+	    (tawc_str_append(exe, cap, &pos, "/") ||
+	     tawc_str_append(exe, cap, &pos, suffix)))
+		exe[0] = 0;
+	return fd;
 }
 
 long tawcroot_deleted_cwd_to_guest_abs(char *out, size_t out_cap)

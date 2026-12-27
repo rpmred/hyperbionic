@@ -185,6 +185,32 @@ long tawc_copy_from_guest(void *dst, size_t n, const void *guest_src)
 	return 0;
 }
 
+long tawc_guest_ptrs(const void *guest_arr, uintptr_t *out, size_t cap)
+{
+	const uintptr_t *a = (const uintptr_t *)guest_arr;
+	if (!a) return 0;
+	for (size_t n = 0;;) {
+		size_t in_page = to_page_end(a + n) / sizeof *a;
+		/* Misaligned, straddling: rare enough to go one by one. */
+		uintptr_t v;
+		if (((uintptr_t)a & 7) || in_page == 0) {
+			if (tawc_copy_from_guest(&v, sizeof v, a + n) < 0)
+				return TAWC_EFAULT;
+			in_page = 1;
+		} else if (!page_readable((uintptr_t)(a + n))) {
+			return TAWC_EFAULT;
+		}
+		for (size_t i = 0; i < in_page; i++) {
+			if (!((uintptr_t)a & 7))
+				v = *(const volatile uintptr_t *)(a + n);
+			if (!v) return (long)n;
+			if (n == cap) return TAWC_E2BIG;
+			if (v < TAWC_GUEST_PAGE) return TAWC_EFAULT;
+			out[n++] = v;
+		}
+	}
+}
+
 long tawc_copy_to_guest(void *guest_dst, const void *src, size_t n)
 {
 	if (!guest_dst || !src) return TAWC_EFAULT;

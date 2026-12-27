@@ -27,22 +27,25 @@ void tawcroot_proctitle_stash(int argc, char **argv)
 	g_arg_end   = argv[argc - 1] + tawc_strlen(argv[argc - 1]) + 1;
 }
 
+void tawcroot_proctitle_comm(const char *exec_path)
+{
+	const char *base = exec_path;
+	for (const char *p = exec_path; *p; p++)
+		if (*p == '/') base = p + 1;
+	char comm[16];  /* TASK_COMM_LEN */
+	size_t n = 0;
+	while (base[n] && n < sizeof comm - 1) {
+		comm[n] = base[n];
+		n++;
+	}
+	comm[n] = 0;
+	(void)tawc_prctl(PR_SET_NAME, (long)comm, 0, 0, 0);
+}
+
 void tawcroot_proctitle_apply(const char *exec_path,
                               int argc, const char *const *argv)
 {
-	if (exec_path) {
-		const char *base = exec_path;
-		for (const char *p = exec_path; *p; p++)
-			if (*p == '/') base = p + 1;
-		char comm[16];  /* TASK_COMM_LEN */
-		size_t n = 0;
-		while (base[n] && n < sizeof comm - 1) {
-			comm[n] = base[n];
-			n++;
-		}
-		comm[n] = 0;
-		(void)tawc_prctl(PR_SET_NAME, (long)comm, 0, 0, 0);
-	}
+	if (exec_path) tawcroot_proctitle_comm(exec_path);
 
 	if (!g_arg_start || g_arg_end <= g_arg_start || !argv) return;
 
