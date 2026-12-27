@@ -26,10 +26,12 @@
 #include "raw_sys.h"
 #include "resume.h"
 #include "shm.h"
+#include "syscalls_control.h"
 #include "sysnr.h"
 #include "usercopy.h"
 
-#define CLONE_VM_ 0x100
+#define CLONE_VM_      0x100
+#define CLONE_SIGHAND_ 0x800
 
 void tawcroot_socket_after_fork(void);
 
@@ -567,6 +569,79 @@ static long handle_clone(const tawcroot_syscall_args *args, ucontext_t *uc)
 	return clone_handoff(uc, a);
 }
 
+/* ---- clone3 ---- */
+
+struct clone3_args {
+	uint64_t flags, pidfd, child_tid, parent_tid, exit_signal, stack,
+		 stack_size, tls;
+};
+#define CLONE_PIDFD_          0x1000ULL
+#define CLONE_PARENT_SETTID_  0x100000ULL
+#define CLONE_CLEAR_SIGHAND_  0x100000000ULL
+
+/* clone3 as clone(2). glibc makes every thread and posix_spawn child
+ * with it; answering ENOSYS costs each spawn 64 trapped rt_sigactions in
+ * glibc's fallback. Only what clone(2) can express, else ENOSYS, which
+ * callers handle.
+ *
+ * With CLONE_VM the clone is done in guest context: the filter lets it
+ * through, the child starts on its own stack, and a vfork parent waits
+ * there and not in the handler. CLONE_CLEAR_SIGHAND, which clone(2)
+ * lacks, is done by the child before any guest code; safe while the
+ * signals it resets are blocked, as glibc has them. */
+static long handle_clone3(const tawcroot_syscall_args *args, ucontext_t *uc)
+{
+#if defined(__aarch64__)
+	size_t size = (size_t)args->b;
+	struct clone3_args a;
+	if (size < sizeof a || size > 4096) return TAWC_ENOSYS;
+	if (tawc_copy_from_guest(&a, sizeof a,
+				 (const void *)(uintptr_t)args->a) < 0)
+		return TAWC_EFAULT;
+	/* set_tid, set_tid_size, cgroup */
+	for (size_t off = sizeof a; off + 8 <= size; off += 8) {
+		uint64_t v;
+		if (tawc_copy_from_guest(&v, sizeof v,
+					 (const char *)(uintptr_t)args->a +
+						 off) < 0)
+			return TAWC_EFAULT;
+		if (v) return TAWC_ENOSYS;
+	}
+	uint64_t fl = a.flags & ~CLONE_CLEAR_SIGHAND_;
+	int clear = fl != a.flags;
+	if ((fl >> 32) || (fl & 0xff) || a.exit_signal > 64 ||
+	    (!a.stack) != (!a.stack_size) || (clear && (fl & CLONE_SIGHAND_)) ||
+	    ((fl & CLONE_PIDFD_) && (fl & CLONE_PARENT_SETTID_)))
+		return TAWC_ENOSYS;
+	const long c[6] = {
+		(long)(fl | a.exit_signal),
+		a.stack ? (long)(a.stack + a.stack_size) : 0,
+		(long)(fl & CLONE_PIDFD_ ? a.pidfd : a.parent_tid),
+		(long)a.tls, (long)a.child_tid, 0,
+	};
+	uint64_t caught = clear ? tawcroot_caught_signals() : 0;
+	if (!(fl & CLONE_VM_)) {
+		if (clear && (c[1] || (fl & CLONE_VFORK_))) return TAWC_ENOSYS;
+		long rv = clone_handoff(uc, c);
+		if (rv == 0) tawcroot_reset_signals(caught);
+		return rv;
+	}
+	if (caught & ~*(const uint64_t *)(const void *)&uc->uc_sigmask)
+		return TAWC_ENOSYS;
+	uintptr_t resume = tawcroot_arch_resume_pc(uc);
+	tawcroot_arch_set_nr(uc, TAWC_SYS_clone);
+	for (int i = 0; i < 5; i++) tawcroot_arch_set_arg(uc, i, c[i]);
+	uc->uc_mcontext.regs[16] = caught;
+	uc->uc_mcontext.regs[17] = resume;
+	tawcroot_arch_set_pc(uc, (uintptr_t)tawcroot_clone3_insn);
+	return TAWCROOT_RV_RESUMED;
+#else
+	(void)args;
+	(void)uc;
+	return TAWC_ENOSYS;
+#endif
+}
+
 #if defined(__x86_64__)
 static long handle_fork(const tawcroot_syscall_args *args, ucontext_t *uc)
 {
@@ -597,6 +672,7 @@ void tawcroot_ipc_register(void)
 	tawcroot_dispatch_install(TAWC_SYS_shmctl, handle_shmctl);
 
 	tawcroot_dispatch_install(TAWC_SYS_clone, handle_clone);
+	tawcroot_dispatch_install(TAWC_SYS_clone3, handle_clone3);
 	tawcroot_dispatch_trap_if(TAWC_SYS_clone, TAWC_TRAP_ARG_BITS_CLEAR, 0,
 				  CLONE_VM_);
 #if defined(__x86_64__)

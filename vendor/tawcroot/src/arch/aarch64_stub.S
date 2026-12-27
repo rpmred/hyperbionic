@@ -58,6 +58,42 @@ tawcroot_handoff_marker_ret:
 	brk     #0
 	.size tawcroot_handoff_insn, .-tawcroot_handoff_insn
 
+	/* clone3 as clone(2), in guest context (syscalls_ipc.c). The guest's
+	 * registers but x0..x4 and x8 (the call), x16 (signals the child
+	 * must reset, bit sig - 1) and x17 (the guest's PC after its svc:
+	 * `ret`, not `br`, so BTI pages take it). The child is on its own
+	 * stack, or a vfork child on the shared one, below SP either way. */
+	.global tawcroot_clone3_insn
+	.hidden tawcroot_clone3_insn
+	.type   tawcroot_clone3_insn, %function
+tawcroot_clone3_insn:
+	svc     #0
+	cbnz    x0, 1f
+	cbz     x16, 1f
+	stp     x17, x30, [sp, #-144]!
+	stp     x1, x2, [sp, #16]
+	stp     x3, x4, [sp, #32]
+	stp     x5, x6, [sp, #48]
+	stp     x7, x8, [sp, #64]
+	stp     x9, x10, [sp, #80]
+	stp     x11, x12, [sp, #96]
+	stp     x13, x14, [sp, #112]
+	str     x15, [sp, #128]
+	mov     x0, x16
+	bl      tawcroot_reset_signals
+	ldr     x15, [sp, #128]
+	ldp     x13, x14, [sp, #112]
+	ldp     x11, x12, [sp, #96]
+	ldp     x9, x10, [sp, #80]
+	ldp     x7, x8, [sp, #64]
+	ldp     x5, x6, [sp, #48]
+	ldp     x3, x4, [sp, #32]
+	ldp     x1, x2, [sp, #16]
+	ldp     x17, x30, [sp], #144
+	mov     x0, xzr
+1:	ret     x17
+	.size tawcroot_clone3_insn, .-tawcroot_clone3_insn
+
 	/* tawcroot_raw_syscall_off_stack(nr, a, b, release) — see
 	 * raw_sys.h and the x86_64 twin. The stub's `ret` goes through
 	 * x30, so SP just has to point somewhere off the altstack; this

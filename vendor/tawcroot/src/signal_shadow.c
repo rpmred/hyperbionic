@@ -14,6 +14,13 @@ _Static_assert(__atomic_always_lock_free(sizeof(int), 0),
  * writes its own entry, so claiming a free slot is the only race. */
 static int g_blocked[TAWC_SIGSHADOW_TIDS];
 
+static int g_any;   /* sticky */
+
+int tawc_sigshadow_blocked_any(void)
+{
+	return __atomic_load_n(&g_any, __ATOMIC_RELAXED);
+}
+
 static int blocked_find(int tid)
 {
 	for (int k = 0; k < TAWC_SIGSHADOW_TIDS; k++)
@@ -35,6 +42,7 @@ void tawc_sigshadow_blocked_set(int tid, int blocked)
 		if (k >= 0) __atomic_store_n(&g_blocked[k], 0, __ATOMIC_RELAXED);
 		return;
 	}
+	__atomic_store_n(&g_any, 1, __ATOMIC_RELAXED);
 	/* One pass: already there, else the first free slot onward. */
 	int k, first_free = TAWC_SIGSHADOW_TIDS;
 	for (k = 0; k < TAWC_SIGSHADOW_TIDS; k++) {

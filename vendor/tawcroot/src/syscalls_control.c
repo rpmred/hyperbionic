@@ -163,6 +163,31 @@ static long handle_prctl(const tawcroot_syscall_args *args, ucontext_t *uc)
  * block SIGSYS in sa_mask. Process-global, like dispositions. */
 static uint64_t sa_mask_sigsys_shadow;
 
+/* Signals the guest has ever caught, bit (sig - 1). Never cleared: a
+ * vfork child shares this word with its parent, whose handlers stay. */
+static uint64_t g_caught;
+
+uint64_t tawcroot_caught_signals(void)
+{
+	return __atomic_load_n(&g_caught, __ATOMIC_RELAXED);
+}
+
+/* Default action for every signal of `sigs` that has a handler, as
+ * CLONE_CLEAR_SIGHAND and execve do; ignored ones stay ignored. Runs on
+ * a clone child's stack (aarch64_stub.S). */
+void tawcroot_reset_signals(uint64_t sigs)
+{
+	for (; sigs; sigs &= sigs - 1) {
+		int sig = __builtin_ctzll(sigs) + 1;
+		uint64_t act[TAWC_KERN_SIGACTION_SIZE / 8];
+		if (tawc_rt_sigaction(sig, 0, act, 8) != 0 || act[0] <= 1)
+			continue;
+		for (size_t i = 0; i < sizeof act / sizeof act[0]; i++)
+			act[i] = 0;
+		(void)tawc_rt_sigaction(sig, act, 0, 8);
+	}
+}
+
 /* Non-SIGSYS rt_sigaction: forward with SIGSYS cleared from sa_mask.
  * A handler running with SIGSYS really blocked can't take our trap —
  * any trapped syscall it makes (siglongjmp's rt_sigprocmask, say) gets
@@ -176,7 +201,7 @@ static long sigaction_strip_sigsys(int sig, const void *act, void *oldact,
 				(long)oldact, sigsetsize, 0, 0);
 
 	uint64_t sigbit = 1ULL << (sig - 1);
-	unsigned char buf[TAWC_KERN_SIGACTION_SIZE];
+	_Alignas(8) unsigned char buf[TAWC_KERN_SIGACTION_SIZE];
 	uint64_t *mask = (uint64_t *)(buf + TAWC_KERN_SIGACTION_SIZE - 8);
 	int had = 0;
 	if (act) {
@@ -184,6 +209,9 @@ static long sigaction_strip_sigsys(int sig, const void *act, void *oldact,
 			return TAWC_EFAULT;
 		had = (*mask & SIGSYS_BIT) != 0;
 		*mask &= ~SIGSYS_BIT;
+		if (*(const uint64_t *)(const void *)buf > 1 &&
+		    !(tawcroot_caught_signals() & sigbit))
+			__atomic_fetch_or(&g_caught, sigbit, __ATOMIC_RELAXED);
 	}
 
 	long r = TAWC_RAW(TAWC_SYS_rt_sigaction, sig,
@@ -287,8 +315,9 @@ static long handle_rt_sigprocmask(const tawcroot_syscall_args *args,
 
 	uint64_t *kmask = uc_sigmask_word(uc);
 	uint64_t  cur_kmask = *kmask;
-	long tid_l = TAWC_RAW(TAWC_SYS_gettid, 0, 0, 0, 0, 0, 0);
-	int  tid   = (int)tid_l;
+	/* The shadow is empty for nearly every guest. */
+	int  tid   = tawc_sigshadow_blocked_any() || (set_val & SIGSYS_BIT)
+		? (int)TAWC_RAW(TAWC_SYS_gettid, 0, 0, 0, 0, 0, 0) : 0;
 	int  prev_blocked = tawc_sigshadow_blocked_get(tid);
 	int  new_blocked  = prev_blocked;
 
@@ -447,11 +476,6 @@ void tawcroot_control_register(void)
 	tawcroot_dispatch_install(TAWC_SYS_io_uring_setup,    tawcroot_deny_enosys);
 	tawcroot_dispatch_install(TAWC_SYS_io_uring_enter,    tawcroot_deny_enosys);
 	tawcroot_dispatch_install(TAWC_SYS_io_uring_register, tawcroot_deny_enosys);
-
-	/* clone3: -ENOSYS makes glibc fall back to clone(2) for good.
-	 * (Android's filter allows-or-traps clone3; a KILL there would
-	 * win over anything we do.) */
-	tawcroot_dispatch_install(TAWC_SYS_clone3,          tawcroot_deny_enosys);
 
 	tawcroot_dispatch_install(TAWC_SYS_exit,            handle_exit);
 

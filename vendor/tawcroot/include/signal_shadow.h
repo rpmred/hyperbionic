@@ -27,6 +27,8 @@
  * (their readback then omits SIGSYS). */
 #define TAWC_SIGSHADOW_TIDS 256
 int  tawc_sigshadow_blocked_get(int tid);
+/* 0: no thread's shadow has been set, so every get is 0. */
+int  tawc_sigshadow_blocked_any(void);
 void tawc_sigshadow_blocked_set(int tid, int blocked);
 
 /* Process-global sigaction shadow. _get fills `out` with exactly
