@@ -1113,6 +1113,76 @@
  	th_teardown(&v);
  }
  
+--- orig/tawcroot/tests/integration/programs/static_kept.c
++++ mine/tawcroot/tests/integration/programs/static_kept.c
+@@ -0,0 +1,67 @@
++/* static_kept WHAT [ARG]: what a program started by `tawcroot -k` finds.
++ *   report ARG   on fd 1: pid, ppid, process group, argc, ARG, the first
++ *                environment string, the first letter on fd 0; one per line
++ *   link A B     links A to B
++ *   links A      exits with 100 + A's link count
++ *   open A       exits with 42, or 100 + errno
++ *   fds          exits with 100 + the lowest free fd
++ *   wait         says so on fd 1 and stays
++ * 42 all went well, 200 no WHAT, 201 a call failed. */
++#include "fixture.h"
++
++static void put(const char *s)
++{
++	size_t n = 0;
++	while (s[n]) n++;
++	sys(__NR_write, 1, s, n);
++	sys(__NR_write, 1, "\n", 1);
++}
++
++static void put_number(long v)
++{
++	char b[24];
++	size_t i = sizeof b;
++	b[--i] = 0;
++	do b[--i] = (char)('0' + v % 10); while (v /= 10);
++	put(b + i);
++}
++
++int fixture(int argc, char **argv, char **envp)
++{
++	if (argc < 2) return 200;
++	const char *what = argv[1], *arg = argc > 2 ? argv[2] : "";
++	if (fx_streq(what, "report")) {
++		char in[2] = { 0, 0 };
++		put_number(sys(__NR_getpid));
++		put_number(sys(__NR_getppid));
++		put_number(sys(__NR_getpgid, 0));
++		put_number(argc);
++		put(arg);
++		put(envp[0] ? envp[0] : "");
++		sys(__NR_read, 0, in, 1);
++		put(in);
++		return 42;
++	}
++	if (fx_streq(what, "link"))
++		return sys(__NR_linkat, AT_FDCWD, arg, AT_FDCWD, argv[3], 0)
++			? 201 : 42;
++	if (fx_streq(what, "links")) {
++		struct {
++			uint32_t mask, blksize;
++			uint64_t attributes;
++			uint32_t nlink, rest[59];
++		} st;
++		if (sys(__NR_statx, AT_FDCWD, arg, 0, 0x7ff, &st)) return 201;
++		return 100 + (int)st.nlink;
++	}
++	if (fx_streq(what, "open")) {
++		long fd = fx_open(arg, O_RDONLY, 0);
++		return fd < 0 ? 100 - (int)fd : 42;
++	}
++	if (fx_streq(what, "fds")) return 100 + (int)sys(__NR_dup, 0);
++	if (fx_streq(what, "wait")) {
++		put("waits");
++		for (;;) sys(__NR_ppoll, 0, 0, 0, 0, 0);
++	}
++	return 200;
++}
 --- orig/tawcroot/tests/integration/programs/static_open_creat_argv1.c
 +++ mine/tawcroot/tests/integration/programs/static_open_creat_argv1.c
 @@ -1,10 +1,14 @@
@@ -1303,6 +1373,286 @@
  
  /* memo_one (path.c) must store relative well-known-symlink targets
   * root-anchored: a relative symlink target is relative to the
+--- orig/tawcroot/tests/integration/test_prod_keep.c
++++ mine/tawcroot/tests/integration/test_prod_keep.c
+@@ -0,0 +1,264 @@
++/* `tawcroot -k FD` (include/keep.h): one that is set up once and starts a
++ * program for each request. */
++
++#include <cleat/test.h>
++
++#include <errno.h>
++#include <fcntl.h>
++#include <limits.h>
++#include <poll.h>
++#include <signal.h>
++#include <spawn.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++#include <sys/socket.h>
++#include <sys/stat.h>
++#include <sys/wait.h>
++#include <unistd.h>
++
++#include "rootfs_helpers.h"
++
++#define PLACE  TAWCROOT_TEST_TMPDIR "/tawcroot-test-keep"
++#define ROOTFS PLACE "/rootfs"
++
++extern char **environ;
++
++typedef struct { pid_t pid; int fd; } Keeper;
++
++static Keeper keep(TestCtx *test_ctx)
++{
++	int s[2];
++	test_int_eq(socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, s), 0);
++	posix_spawn_file_actions_t a;
++	posix_spawn_file_actions_init(&a);
++	posix_spawn_file_actions_adddup2(&a, s[1], 9);
++	char *argv[] = {
++		(char *)TAWCROOT_PROD_BIN, "-k", "9", "-r", (char *)ROOTFS, NULL
++	};
++	Keeper k = { .fd = s[0] };
++	test_int_eq(posix_spawn(&k.pid, argv[0], &a, NULL, argv, environ), 0);
++	posix_spawn_file_actions_destroy(&a);
++	close(s[1]);
++	return k;
++}
++
++static int ended(pid_t pid)
++{
++	int st;
++	return waitpid(pid, &st, 0) == pid ? st : -1;
++}
++
++/* What it answers to these bytes with these fds. */
++static int ask(Keeper k, const void *bytes, size_t n, const int *fds, size_t n_fds)
++{
++	struct iovec v = { (void *)(uintptr_t)bytes, n };
++	union {
++		struct cmsghdr h;
++		char room[CMSG_SPACE(8 * sizeof(int))];
++	} c;
++	memset(&c, 0, sizeof c);
++	struct msghdr m = { .msg_iov = &v, .msg_iovlen = 1 };
++	if (n_fds) {
++		m.msg_control = &c;
++		m.msg_controllen = CMSG_SPACE(n_fds * sizeof(int));
++		c.h.cmsg_level = SOL_SOCKET;
++		c.h.cmsg_type = SCM_RIGHTS;
++		c.h.cmsg_len = CMSG_LEN(n_fds * sizeof(int));
++		memcpy(CMSG_DATA(&c.h), fds, n_fds * sizeof(int));
++	}
++	if (sendmsg(k.fd, &m, MSG_NOSIGNAL) != (ssize_t)n) return -errno;
++	int32_t a;
++	return recv(k.fd, &a, sizeof a, 0) == sizeof a ? a : -EPIPE;
++}
++
++/* Starts it with `in` to read; its fds 1 and 2 go to *out. */
++static int start(Keeper k, const char *const *argv, const char *env,
++		 const char *in, int *out)
++{
++	static char m[8192];
++	uint32_t q[2] = { 0, env ? 1 : 0 };
++	size_t n = sizeof q;
++	for (; argv[q[0]]; q[0]++)
++		n += (size_t)sprintf(m + n, "%s", argv[q[0]]) + 1;
++	if (env) n += (size_t)sprintf(m + n, "%s", env) + 1;
++	memcpy(m, q, sizeof q);
++	int to[2], from[2];
++	if (pipe2(to, O_CLOEXEC) || pipe2(from, O_CLOEXEC)) return -errno;
++	(void)!write(to[1], in, strlen(in));
++	const int fds[] = { to[0], from[1], from[1] };
++	int pid = ask(k, m, n, fds, 3);
++	close(to[0]);
++	close(to[1]);
++	close(from[1]);
++	if (out) *out = from[0];
++	else close(from[0]);
++	return pid;
++}
++
++static int run(Keeper k, const char *what, const char *a, const char *b)
++{
++	const char *argv[] = { "/bin/kept", what, a, b, NULL };
++	int pid = start(k, argv, NULL, "", NULL);
++	if (pid < 0) return pid;
++	int st = ended(pid);
++	return WIFEXITED(st) ? WEXITSTATUS(st) : -1000 - st;
++}
++
++static void build(TestCtx *test_ctx)
++{
++	rh_rmrf(PLACE);
++	static const char *const none[] = { NULL };
++	test_true(rh_build_rootfs(ROOTFS, none));
++	test_true(rh_copy_file(TAWCROOT_STATIC_KEPT_BIN, ROOTFS "/bin/kept",
++			       0755));
++}
++
++static void finish(TestCtx *test_ctx, Keeper k)
++{
++	close(k.fd);
++	test_int_eq(ended(k.pid), 0);
++	rh_rmrf(PLACE);
++}
++
++test(prod_kept_program_is_the_callers)
++{
++	build(test_ctx);
++	Keeper k = keep(test_ctx);
++	/* From the second start on, the program is a patched copy. */
++	for (int i = 0; i < 4; i++) {
++		const char *argv[] = { "/bin/kept", "report", "an argument", NULL };
++		int out;
++		pid_t pid = start(k, argv, "NAME=a value", "x", &out);
++		test_true(pid > 0);
++		test_int_eq(ended(pid), 42 << 8);
++		char got[512] = "", want[512];
++		for (ssize_t n, at = 0;
++		     (n = read(out, got + at, sizeof got - 1 - (size_t)at)) > 0;)
++			at += n;
++		close(out);
++		snprintf(want, sizeof want, "%d\n%d\n%d\n3\nan argument\n"
++			 "NAME=a value\nx\n", pid, getpid(), pid);
++		test_true(strcmp(got, want) == 0);
++	}
++	test_int_eq(run(k, "fds", NULL, NULL), 103);
++	finish(test_ctx, k);
++}
++
++test(prod_kept_starts_see_what_changed)
++{
++	build(test_ctx);
++	test_true(rh_mkdir_p(ROOTFS "/one", 0755));
++	test_true(rh_mkdir_p(ROOTFS "/two", 0755));
++	test_true(rh_write_text(ROOTFS "/one/file", "1"));
++	test_true(rh_write_text(ROOTFS "/two/other", "2"));
++	Keeper k = keep(test_ctx);
++	for (int i = 0; i < 3; i++) {
++		test_int_eq(run(k, "open", "/one/file", NULL), 42);
++		test_int_eq(run(k, "open", "/one/other", NULL), 100 + ENOENT);
++		/* By us, whom the engine doesn't see. */
++		test_int_eq(rename(ROOTFS "/one", ROOTFS "/away"), 0);
++		test_int_eq(symlink("/two", ROOTFS "/one"), 0);
++		test_int_eq(run(k, "open", "/one/file", NULL), 100 + ENOENT);
++		test_int_eq(run(k, "open", "/one/other", NULL), 42);
++		test_int_eq(unlink(ROOTFS "/one"), 0);
++		test_int_eq(rename(ROOTFS "/away", ROOTFS "/one"), 0);
++	}
++	/* What an earlier program made, the engine's store of linked files
++	 * included, which wasn't there when it was set up. */
++	test_int_eq(run(k, "links", "/one/file", NULL), 101);
++	int linked = run(k, "link", "/one/file", "/one/again");
++	test_int_eq(linked, 42);
++	test_int_eq(run(k, "links", "/one/file", NULL), 102);
++	test_int_eq(run(k, "links", "/one/again", NULL), 102);
++	test_int_eq(run(k, "open", "/one/again", NULL), 42);
++	finish(test_ctx, k);
++}
++
++test(prod_kept_refuses_and_goes_on)
++{
++	build(test_ctx);
++	Keeper k = keep(test_ctx);
++	const int fds[] = { 0, 1, 2, 0 };
++	struct { uint32_t argc, envc; char s[64]; } q = { 1, 0, "/bin/kept" };
++	const size_t whole = 8 + sizeof "/bin/kept";
++	test_int_eq(ask(k, "x", 1, fds, 3), -EINVAL);
++	test_int_eq(ask(k, &q, 8, fds, 3), -EINVAL);
++	test_int_eq(ask(k, &q, whole - 1, fds, 3), -EINVAL);   /* no NUL */
++	test_int_eq(ask(k, &q, whole + 1, fds, 3), -EINVAL);   /* one more */
++	test_int_eq(ask(k, &q, whole, NULL, 0), -EINVAL);
++	test_int_eq(ask(k, &q, whole, fds, 2), -EINVAL);
++	q.argc = 2;
++	test_int_eq(ask(k, &q, whole, fds, 3), -EINVAL);
++	q.argc = 0;
++	test_int_eq(ask(k, &q, whole, fds, 3), -EINVAL);
++	q.argc = 1;
++	q.envc = 0xffffffffu;
++	test_int_eq(ask(k, &q, whole, fds, 3), -EINVAL);
++	static char big[100 * 1024];
++	memset(big, 'a', sizeof big - 1);
++	memcpy(big, (uint32_t[]){ 1, 0 }, 8);
++	test_int_eq(ask(k, big, sizeof big, fds, 3), -EINVAL);
++
++	/* As when it is started the usual way. */
++	const char *missing[] = { "/bin/missing", NULL };
++	int out;
++	pid_t pid = start(k, missing, NULL, "", &out);
++	test_true(pid > 0);
++	test_int_eq(ended(pid), 127 << 8);
++	char said[128] = "";
++	test_true(read(out, said, sizeof said - 1) > 0);
++	test_true(strstr(said, "/bin/missing") != NULL);
++	close(out);
++	test_true(rh_write_text(ROOTFS "/bin/text", "text"));
++	const char *text[] = { "/bin/text", NULL };
++	pid = start(k, text, NULL, "", NULL);
++	test_true(pid > 0);
++	test_int_eq(ended(pid), 126 << 8);
++
++	test_int_eq(run(k, "fds", NULL, NULL), 103);
++
++	/* Another image in the same place. */
++	test_int_eq(rename(ROOTFS, PLACE "/old"), 0);
++	test_int_eq(run(k, "fds", NULL, NULL), -ESTALE);
++	test_true(rh_mkdir_p(ROOTFS, 0755));
++	test_int_eq(run(k, "fds", NULL, NULL), -ESTALE);
++	finish(test_ctx, k);
++}
++
++test(prod_kept_programs_end_with_the_caller)
++{
++	build(test_ctx);
++	Keeper k = keep(test_ctx);
++	const char *argv[] = { "/bin/kept", "wait", NULL };
++	pid_t pids[3];
++	for (int i = 0; i < 3; i++) {
++		int out;
++		pids[i] = start(k, argv, NULL, "", &out);
++		test_true(pids[i] > 0);
++		char c;
++		test_int_eq(read(out, &c, 1), 1);
++		close(out);
++	}
++	/* One of them ended before, and more started than can run at once. */
++	kill(pids[0], SIGTERM);
++	test_int_eq(ended(pids[0]), SIGTERM);
++	for (int i = 0; i < 300; i++)
++		test_int_eq(run(k, "fds", NULL, NULL), 103);
++	int st;
++	test_int_eq(waitpid(pids[1], &st, WNOHANG), 0);
++	finish(test_ctx, k);
++	test_int_eq(ended(pids[1]), SIGKILL);
++	test_int_eq(ended(pids[2]), SIGKILL);
++}
++
++test(prod_kept_usage)
++{
++	const char *with_command[] = { "-k", "0", "-r", "/", "--", "/x", NULL };
++	test_int_eq(rh_run(TAWCROOT_PROD_BIN, with_command), 2);
++	const char *no_fd[] = { "-k", "x", "-r", "/", NULL };
++	test_int_eq(rh_run(TAWCROOT_PROD_BIN, no_fd), 2);
++	const char *no_rootfs[] = { "-k", "0", NULL };
++	test_int_eq(rh_run(TAWCROOT_PROD_BIN, no_rootfs), 2);
++}
+--- orig/tawcroot/tests/unit/test_blocking_audit.c
++++ mine/tawcroot/tests/unit/test_blocking_audit.c
+@@ -40,6 +40,10 @@
+ 	{ "ipc_client.c", "recvmsg", 1, "broker reply: answered at once" },
+ 	{ "ipc_client.c", "sendmsg", 1, "broker request" },
+ 	{ "ipc_client.c", "wait4", 1, "spawn's middle child, exits at once" },
++	/* `tawcroot -k` is its own process, never a handler. */
++	{ "keep.c", "ppoll", 1, "zero timeout" },
++	{ "keep.c", "recvmsg", 1, "waits for requests" },
++	{ "keep.c", "sendto", 1, "the answer, which the caller reads" },
+ 	{ "linkstore.c", "fcntl", 1, "store lock, held by peers' handlers" },
+ 	{ "linkstore.c", "futex", 3, "store mutex, held for one operation" },
+ 	{ "rtnl_emu.c", "connect", 1, "internal abstract socket" },
 --- orig/tawcroot/tests/unit/test_filter.c
 +++ mine/tawcroot/tests/unit/test_filter.c
 @@ -332,7 +332,9 @@
