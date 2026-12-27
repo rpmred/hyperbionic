@@ -1,0 +1,2 @@
+set -e; cd /root; mkdir -p repo; P=$(ls -d /usr/lib/python3.*); cp -r $P/json $P/email $P/asyncio $P/xml $P/http $P/unittest $P/concurrent $P/importlib repo/
+cd repo; find . -name __pycache__ -prune -exec rm -rf {} +; git init -q .; git config user.email a@b; git config user.name a; git add -A; git commit -qm x; git status --short; tar -cf /root/src.tar .; ls -la /root/src.tar; find . -type f | wc -l

@@ -1,0 +1,1 @@
+zig cc --target=aarch64-linux-gnu.2.17 -shared -fPIC -O2 -D_GNU_SOURCE -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -fno-stack-protector -fvisibility=default -Wall -Wextra -Wno-pointer-bool-conversion -Wl,--build-id=none -Wl,--strip-debug -I src/common -o $2 $1 src/common/alr_elf.c

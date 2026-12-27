@@ -1,0 +1,8 @@
+#!/usr/bin/env python3
+# Runs a command while holding the phone: phone <command...>
+import fcntl, os, subprocess, sys
+if not os.environ.get("ANDROID_SERIAL"):
+    sys.exit("Set ANDROID_SERIAL to the test device before running this command.")
+lock = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "phone.lock"), "w")
+fcntl.flock(lock, fcntl.LOCK_EX)
+sys.exit(subprocess.call(sys.argv[1:]))
