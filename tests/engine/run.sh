@@ -46,5 +46,11 @@ run)
   done
   wait
   cat "$bin"/out.?
+  if [ -z "${ORIGINAL:-}" ]; then
+    names=$(printf -- '-D%s ' memcpy=t_memcpy memmove=t_memmove memset=t_memset memcmp=t_memcmp strlen=t_strlen)
+    clang -O2 -ffreestanding -I"$engine/include" $names -c "$engine/src/strings.c" -o "$bin/strings.o"
+    clang -O2 "$repo/tests/engine/strings.c" "$bin/strings.o" -o "$bin/strings"
+    "$bin/strings"
+  fi
   ;;
 esac

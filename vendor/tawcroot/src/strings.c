@@ -17,6 +17,7 @@
 #include <stdint.h>
 #include "errno_neg.h"
 #include "io.h"
+#include "tawc_string.h"
 
 #if !__STDC_HOSTED__
 
