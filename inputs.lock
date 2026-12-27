@@ -621,6 +621,7 @@
   "tawcroot": {
     "source": "https://github.com/wmww/tawc",
     "revision": "dbbb0028b95c229b61c32f65f5d3138e68b210e1",
+    "changes": "docs/engine.md",
     "paths": [
       "tawcroot/src",
       "tawcroot/include",
