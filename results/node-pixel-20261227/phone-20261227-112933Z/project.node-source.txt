@@ -1,0 +1,6 @@
+INSTRUMENTATION_STATUS: record={"suite":"project.node-source","pairs":0,"model":"Pixel 11 Pro XL","sdk":37,"target":37,"uid":10618,"pid":23116,"fingerprint":"google\/kodiak\/kodiak:17\/CP4A.261205.008.B2\/16937301:user\/release-keys","image":"02bfe289af72fb656e016aa48e821d336f7e51939ec4739199076da1f61f1dfb"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"project.node-source","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"stage=ok","err":"{\"phase\": \"progress\", \"elapsed\": 450.18, \"steps\": 44, \"last\": \"[44\/2993] CXX obj\/deps\/v8\/src\/json\/v8_base_without_compiler.json-parser.o\", \"disk_gb\": 72.96}","stdoutTruncated":0,"stderrTruncated":0,"uid":10618,"pid":23183,"pair":-2,"ns":450920053924,"thermal":1}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: failures=0
+INSTRUMENTATION_CODE: -1

@@ -1,0 +1,12 @@
+INSTRUMENTATION_STATUS: record={"suite":"saved","pairs":0,"model":"Pixel 11 Pro XL","sdk":37,"target":37,"uid":10618,"pid":11780,"fingerprint":"google\/kodiak\/kodiak:17\/CP4A.261205.008.B2\/16937301:user\/release-keys","image":"52d54d70507eb60df09b9cacc8bd09ed801ab9b4cea08343485a5f7984aa2b03"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"sqlite.reopen","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"3.55.0|42","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10618,"pid":11796,"pair":-2,"ns":164903123,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"go.reopen","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"go=1.27.5 reads=1024 child=42","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10618,"pid":11796,"pair":-2,"ns":82884687,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"cgo.reopen","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"cgo sqlite=42","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10618,"pid":11796,"pair":-2,"ns":40609462,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"links.check","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"links=ok","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10618,"pid":11796,"pair":-2,"ns":269283757,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: failures=0
+INSTRUMENTATION_CODE: -1

@@ -1,0 +1,1 @@
+{"name":"pixel-monaco","version":"1.0.0","private":true,"dependencies":{"css-loader":"7.1.2","monaco-editor":"0.52.2","style-loader":"4.0.0","terser-webpack-plugin":"5.3.14","webpack":"5.101.3"}}

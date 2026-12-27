@@ -1,0 +1,125 @@
+{
+  "apk": "c205c01ce35d5624c5315a01679b0ef7fed63f9ed1a03dad1ace9680c0c49559",
+  "image": "52d54d70507eb60df09b9cacc8bd09ed801ab9b4cea08343485a5f7984aa2b03",
+  "fingerprint": "google/kodiak/kodiak:17/CP4A.261205.008.B2/16937301:user/release-keys",
+  "pageSize": 4096,
+  "kernel": "6.12.81-android16-6-gda51e9e59a3c-ab16583845-4k",
+  "app": "dev.hyperbionic.lab",
+  "commands": [
+    [
+      "smoke",
+      0
+    ],
+    [
+      "reopen",
+      0
+    ],
+    [
+      "faults",
+      0
+    ],
+    [
+      "crash",
+      0
+    ],
+    [
+      "recovery",
+      0
+    ],
+    [
+      "projects",
+      0
+    ],
+    [
+      "tools",
+      0
+    ],
+    [
+      "saved",
+      0
+    ],
+    [
+      "profile",
+      0
+    ],
+    [
+      "project.example",
+      0
+    ],
+    [
+      "direct",
+      60
+    ],
+    [
+      "linux",
+      60
+    ]
+  ],
+  "expectedJobs": {
+    "smoke": [
+      "features",
+      "direct.plugin",
+      "direct.sqlite",
+      "direct.read",
+      "direct.cancel",
+      "direct.timeout",
+      "direct.streams",
+      "direct.cli",
+      "direct.setup",
+      "direct.walk",
+      "direct.tree",
+      "direct.cpu",
+      "hello",
+      "child",
+      "build",
+      "links",
+      "node.version",
+      "python.version",
+      "go.version"
+    ],
+    "reopen": [
+      "direct.reopen",
+      "linux.reopen"
+    ],
+    "faults": [
+      "faults.storage"
+    ],
+    "crash": [
+      "faults.crash"
+    ],
+    "recovery": [
+      "faults.recover"
+    ],
+    "projects": [
+      "node",
+      "python.wheel",
+      "python.pool",
+      "go.pure",
+      "go.cgo",
+      "sqlite.clean",
+      "sqlite.incremental",
+      "links.make"
+    ],
+    "tools": [
+      "tools.autotools",
+      "tools.cmake",
+      "tools.meson",
+      "tools.git"
+    ],
+    "saved": [
+      "sqlite.reopen",
+      "go.reopen",
+      "cgo.reopen",
+      "links.check"
+    ],
+    "profile": [
+      "direct.setup",
+      "direct.phases",
+      "linux.setup",
+      "linux.phases"
+    ],
+    "project.example": [
+      "project.example"
+    ]
+  }
+}

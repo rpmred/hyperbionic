@@ -1,0 +1,6 @@
+INSTRUMENTATION_STATUS: record={"suite":"project.example","pairs":0,"model":"Pixel 11 Pro XL","sdk":37,"target":37,"uid":10618,"pid":12019,"fingerprint":"google\/kodiak\/kodiak:17\/CP4A.261205.008.B2\/16937301:user\/release-keys","image":"52d54d70507eb60df09b9cacc8bd09ed801ab9b4cea08343485a5f7984aa2b03"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"project.example","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"result=42","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10618,"pid":12034,"pair":-2,"ns":332191167,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: failures=0
+INSTRUMENTATION_CODE: -1
