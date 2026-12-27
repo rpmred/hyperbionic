@@ -38,7 +38,7 @@ Your app allows about 1.1 ms for the walk and 1.6 ms for the children (10% of th
 - **VM:** all 1,104 tests pass. Each fault, and each deliberate mistake I put into the new code, makes a test fail.
 - **Phone:** 1,093 of 1,102 pass. The other nine are the shared-memory checks (`shm: …`) that fail there with TAWC's untouched engine too.
 - **Both:** 810,927 random calls agree with the kernel, 98% of them made without a stop.
-- **`tests/native/jobs.c`** runs your real `host/job.c` from a shell on the phone: cancel, timeout, a missing program, the staying engine killed, the image replaced, two images at once, the app killed. **It has not run inside the app.**
+- **`tests/native/jobs.c`** runs your real `host/job.c` from a shell on the phone: cancel, timeout, a missing program, the staying engine killed, the image replaced, two images at once, the app killed. **It has not run inside the app**, but `./hb build --offline` and `./hb verify` pass with this branch.
 
 `inputs.lock` is refreshed for NDK 28.2. The line in `docs/engine.md` that no check has run on a phone is out of date with this branch.
 
