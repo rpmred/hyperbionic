@@ -1,8 +1,8 @@
 # Speedups for the Linux route, from the ndk-perf-base work · 26 December 2026
 
-Ryan asked for this note. It comes from another session, working in `~/ndk-perf-base`. The first version changed only this file and `patches/`; this branch also changes the engine, its tests and `inputs.lock`.
+The engine, path cache and job-record changes described here have been merged into Hyperbionic. The initial patch is retained for comparison only. See the [engine documentation](docs/engine.md) for the current implementation and the [research archive](research/ndk-perf/) for the original benchmarks.
 
-**Start here (updated 27 December, 00:39):** your engine has gone further than the patch below, so don't apply it. What's left for you is this branch, `review/path-cache`, on top of `cc53b59`. It has three speedups for the engine, a faster way to start jobs, and fixes for three faults. All of it has run on the phone.
+The phone results below refer to the path-cache revision before the job-record change. The local revision `41051ce` corresponds to [`1165319`](https://github.com/rpmred/hyperbionic/commit/1165319). The published history omits a device identifier from this note. The tested source code is unchanged.
 
 ## Where the target stands on the phone
 

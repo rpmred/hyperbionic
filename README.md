@@ -51,3 +51,5 @@
 ```
 
 [Build and run](docs/implementation.md) · [Pixel results and limits](docs/qualification.md) · [Performance investigation](docs/performance.md) · [Engineering plan](SOLUTION.md) · [121-issue map](COVERAGE.md)
+
+[Linux engine speedups](SPEEDUPS.md) · [Guest runtime, patches and benchmarks](research/ndk-perf/README.md)
