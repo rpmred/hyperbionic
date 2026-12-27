@@ -270,6 +270,10 @@ uintptr_t tawcroot_pathcache_adopt(int fd)
 	return map(fd) ? (uintptr_t)g_tab : 0;
 }
 
+void tawcroot_pathcache_forget(void)
+{
+	if (g_tab) __atomic_fetch_add(&header()->gen, 1, __ATOMIC_SEQ_CST);
+}
 void tawcroot_pathcache_close(void)
 {
 	if (g_tab) (void)tawc_munmap(g_tab, PC_BYTES);

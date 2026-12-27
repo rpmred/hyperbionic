@@ -36,6 +36,8 @@
  * the rootfs may have changed while no session was running. */
 void tawcroot_pathcache_open(const char *store_host_path, int fresh);
 
+/* As opening it `fresh` does: what it knows is no longer believed. */
+void tawcroot_pathcache_forget(void);
 /* Tests: as if it had never been opened. */
 void tawcroot_pathcache_close(void);
 

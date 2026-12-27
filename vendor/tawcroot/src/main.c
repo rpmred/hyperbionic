@@ -38,6 +38,7 @@
 #include "exec_handler.h"
 #include "io.h"
 #include "ipc.h"
+#include "keep.h"
 #include "loader_exec.h"
 #include "path.h"
 #include "proctitle.h"
@@ -121,6 +122,7 @@ static __attribute__((noreturn)) void usage(int code)
 #else
 	tawc_io_str("tawcroot: usage:\n"
 	            "  tawcroot [-s] -r ROOTFS [-b SRC:DST[:ro]]... -- CMD [ARGS...]\n"
+	            "  tawcroot -k FD -r ROOTFS [-b SRC:DST[:ro]]...\n"
 	            "  tawcroot --exec-child <fd>\n");
 #endif
 	tawc_exit_group(code);
@@ -171,6 +173,20 @@ static enum tawcroot_entry classify_entry(int argc, char **argv)
 #endif
 }
 
+/* CMD runs like any guest execve: same checks, same loader. */
+void tawcroot_exec_first(char *const *argv, char *const *envp)
+{
+	long rc = tawcroot_exec_handler_perform(
+		argv[0], (const char *const *)argv, (const char *const *)envp);
+	tawc_io_str("tawcroot: cannot exec ");
+	tawc_io_str(argv[0]);
+	tawc_io_str(": errno ");
+	tawc_io_dec(-rc);
+	tawc_io_str("\n");
+	/* Shell convention: 127 not found, 126 found but not runnable. */
+	tawc_exit_group(rc == TAWC_ENOENT ? 127 : 126);
+}
+
 #ifndef TAWCROOT_TESTHOST
 __attribute__((noreturn)) static void prod_main(int argc, char **argv)
 {
@@ -179,12 +195,17 @@ __attribute__((noreturn)) static void prod_main(int argc, char **argv)
 	size_t      n_binds   = 0;
 	int         cmd_start = -1;
 	int         new_session = 0;
+	long        keep = -1;
 
 	int i = 1;
 	while (i < argc) {
 		if (tawc_streq(argv[i], "--")) { cmd_start = i + 1; break; }
 		if (tawc_streq(argv[i], "-s")) {
 			new_session = 1;
+			i++;
+		} else if (tawc_streq(argv[i], "-k")) {
+			if (i + 1 >= argc || (keep = parse_fd(argv[++i])) < 0)
+				usage(2);
 			i++;
 		} else if (tawc_streq(argv[i], "-r")) {
 			if (i + 1 >= argc) usage(2);
@@ -205,7 +226,9 @@ __attribute__((noreturn)) static void prod_main(int argc, char **argv)
 			usage(2);
 		}
 	}
-	if (!rootfs || cmd_start < 0 || cmd_start >= argc) usage(2);
+	if (!rootfs || (keep < 0 ? cmd_start < 0 || cmd_start >= argc
+				 : cmd_start >= 0 || new_session))
+		usage(2);
 
 	/* `-s` replaces a `/system/bin/setsid` prefix: toybox 0.8.3-0.8.5
 	 * (Android 11/12) always forks there and the parent exits 0, so the
@@ -215,17 +238,8 @@ __attribute__((noreturn)) static void prod_main(int argc, char **argv)
 
 	tawcroot_rootfs_init(rootfs, bind_specs, n_binds);
 
-	/* CMD runs like any guest execve: same checks, same loader. */
-	long rc = tawcroot_exec_handler_perform(
-		argv[cmd_start], (const char *const *)(argv + cmd_start),
-		(const char *const *)derive_envp(argc, argv));
-	tawc_io_str("tawcroot: cannot exec ");
-	tawc_io_str(argv[cmd_start]);
-	tawc_io_str(": errno ");
-	tawc_io_dec(-rc);
-	tawc_io_str("\n");
-	/* Shell convention: 127 not found, 126 found but not runnable. */
-	tawc_exit_group(rc == TAWC_ENOENT ? 127 : 126);
+	if (keep >= 0) tawcroot_keep((int)keep, rootfs);
+	tawcroot_exec_first(argv + cmd_start, derive_envp(argc, argv));
 }
 #endif
 

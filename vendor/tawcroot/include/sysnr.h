@@ -138,6 +138,7 @@
 #define TAWC_SYS_select              __NR_select
 #define TAWC_SYS_sendmsg             __NR_sendmsg
 #define TAWC_SYS_sendto              __NR_sendto
+#define TAWC_SYS_setpgid             __NR_setpgid
 #define TAWC_SYS_setfsgid            __NR_setfsgid
 #define TAWC_SYS_setfsuid            __NR_setfsuid
 #define TAWC_SYS_setgid              __NR_setgid
