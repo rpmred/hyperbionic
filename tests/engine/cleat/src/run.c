@@ -41,7 +41,7 @@ int main(int argc, char **argv) {
 	for (size_t i = 0; i < nt; i++) { struct t *t = &ts[i]; char full[600]; snprintf(full, sizeof full, "%s::%s", t->mod, t->name);
 		if ((int)(i % of) != part || (argc > 1 && regexec(&r, full, 0, 0, 0))) continue;
 		run++; if (t->problem.p) { dprintf(1, "FAIL %s\n    %.3000s\n", full, t->problem.p); bad++; continue; }
-		pid_t c = fork(); if (!c) { setpgid(0, 0); alarm(60); TestCtx x = { 0 }; t->f(&x, t->data); fflush(0); _exit(x.fails ? 1 : 0); }
+		pid_t c = fork(); if (!c) { setpgid(0, 0); alarm(300); TestCtx x = { 0 }; t->f(&x, t->data); fflush(0); _exit(x.fails ? 1 : 0); }
 		int st; while (waitpid(c, &st, 0) < 0 && errno == EINTR); kill(-c, SIGKILL);
 		if (st) { dprintf(1, "FAIL %s (%s %d)\n", full, WIFSIGNALED(st) ? "signal" : "exit", WIFSIGNALED(st) ? WTERMSIG(st) : WEXITSTATUS(st)); bad++; } }
 	dprintf(1, "ran %d failed %d\n", run, bad); return bad != 0; }

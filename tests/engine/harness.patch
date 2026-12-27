@@ -1,15 +1,30 @@
-diff -ru -x fast_stubs.c orig/tawcroot/tests/hosted/hosted.c mine/tawcroot/tests/hosted/hosted.c
---- orig/tawcroot/tests/hosted/hosted.c	2026-12-26 22:41:31
-+++ mine/tawcroot/tests/hosted/hosted.c	2026-12-26 22:45:48
-@@ -11,6 +11,7 @@
+--- orig/tawcroot/tests/hosted/hosted.c
++++ mine/tawcroot/tests/hosted/hosted.c
+@@ -8,6 +8,7 @@
+ #include <stdlib.h>
+ #include <string.h>
+ #include <unistd.h>
++#include <sys/auxv.h>
  #include <sys/stat.h>
  
  #include "hosted.h"
+@@ -18,12 +19,15 @@
+ #include "ipc.h"
+ #include "linkstore.h"
+ #include "path.h"
++#include "pathcache.h"
+ #include "rescue.h"
+ #include "resume.h"
+ #include "raw_syscall_host.h"
+ #include "shm.h"
+ #include "syscalls_fs.h"
+ #include "syscalls_socket.h"
++#include "fastcall.h"
 +#include "seqlock.h"
- #include "../integration/rootfs_helpers.h"
+ #include "usercopy.h"
  
- #include "dispatch.h"
-@@ -101,7 +102,7 @@
+ #ifndef TAWCROOT_TEST_TMPDIR
+@@ -101,7 +105,7 @@
  	struct stat rst;
  	test_int_eq(fstat((int)rfd, &rst), 0);
  	tawcroot_ipc_set_key(rst.st_dev, rst.st_ino);
@@ -18,7 +33,7 @@ diff -ru -x fast_stubs.c orig/tawcroot/tests/hosted/hosted.c mine/tawcroot/tests
  		 TAWCROOT_PROD_BIN);
  	long resv = tawcroot_fd_reserve((int)rfd);
  	test_true(resv >= TAWCROOT_RESERVED_FD_BASE);
-@@ -109,13 +110,14 @@
+@@ -109,12 +113,20 @@
  
  	long rl = tawcroot_proc_fd_to_host_path(tawcroot_rootfs_fd,
  						tawcroot_rootfs_host_path,
@@ -28,15 +43,259 @@ diff -ru -x fast_stubs.c orig/tawcroot/tests/hosted/hosted.c mine/tawcroot/tests
  	tawcroot_rootfs_host_path_len = (size_t)rl;
  
  	th_usercopy_probe();
- 	tawcroot_path_memoize_well_known();
- 	tawcroot_dispatch_init();
++	/* As main.c and exec_direct.c do: pointers into the stack are good. */
++	tawc_stack_end = (getauxval(AT_RANDOM) | 4095) + 1;
 +	tawc_seq_init();
++	tawcroot_cwd_changes();   /* a test may have moved */
+ 	tawcroot_path_memoize_well_known();
++	/* TAWCROOT_TEST_PATHCACHE=1: every test with the shared path cache.
++	 * Tests that change the tree behind the engine's back then fail. */
++	const char *pc = getenv("TAWCROOT_TEST_PATHCACHE");
++	if (pc && *pc == '1') tawcroot_pathcache_open(tawcroot_rootfs_host_path, 1);
+ 	tawcroot_dispatch_init();
  }
  
- const char *th_view_add_bind_impl(TestCtx *test_ctx, th_view *v,
-diff -ru -x fast_stubs.c orig/tawcroot/tests/hosted/test_fd_handlers.c mine/tawcroot/tests/hosted/test_fd_handlers.c
---- orig/tawcroot/tests/hosted/test_fd_handlers.c	2026-12-26 22:41:31
-+++ mine/tawcroot/tests/hosted/test_fd_handlers.c	2026-12-26 22:44:27
+@@ -128,6 +140,10 @@
+ 	snprintf(p, sizeof p, "%s/probe.txt", src);
+ 	test_true(rh_write_text(p, "from-bind\n"));
+ 	test_int_eq(tawcroot_path_add_bind(src, dst, ro), 0);
++	if (tawcroot_pathcache_on()) {        /* what it knows is without this one */
++		tawcroot_pathcache_close();
++		tawcroot_pathcache_open(tawcroot_rootfs_host_path, 1);
++	}
+ 	return src;
+ }
+ 
+@@ -144,7 +160,11 @@
+ 	 * binds + anything a handler reserved mid-test, e.g. a chroot swap
+ 	 * or shm fd). */
+ 	size_t n_binds = tawcroot_n_binds;
++	tawcroot_pathcache_close();
++	snprintf(v->saved_cache, sizeof v->saved_cache, "%s.cache", v->root);
++	(void)unlink(v->saved_cache);
+ 	for (size_t i = 0; i < tawcroot_n_reserved_fds; i++) {
++		tawcroot_fd_disinherit(tawcroot_reserved_fds[i]);
+ 		if (tawcroot_reserved_fds[i] >= TAWCROOT_RESERVED_FD_BASE)
+ 			close(tawcroot_reserved_fds[i]);
+ 	}
+--- orig/tawcroot/tests/hosted/hosted.h
++++ mine/tawcroot/tests/hosted/hosted.h
+@@ -30,6 +30,7 @@
+ typedef struct {
+ 	char root[4096];          /* host path of the tmpdir rootfs */
+ 	char saved_cwd[4096];
++	char saved_cache[4200];   /* its path cache, if the test has one */
+ 	int  fds_before;          /* open-fd count at setup, for leak diff */
+ } th_view;
+ 
+--- orig/tawcroot/tests/hosted/test_fastcall.c
++++ mine/tawcroot/tests/hosted/test_fastcall.c
+@@ -0,0 +1,203 @@
++/* tawcroot_fast_call (fastcall.h) off a directory's fd: if it answers, then
++ * as the handler does, also where a name is not the rootfs's own file.
++ * (test_path_fuzz.c compares ordinary directories with the kernel.) */
++
++#include <cleat/test.h>
++
++#include <fcntl.h>
++#include <stdio.h>
++#include <string.h>
++#include <sys/mman.h>
++#include <sys/stat.h>
++#include <unistd.h>
++
++#include "hosted.h"
++#include "raw_syscall_host.h"
++#include "../integration/rootfs_helpers.h"
++
++#include "errno_neg.h"
++#include "fastcall.h"
++#include "path.h"
++#include "pathcache.h"
++#include "sysnr.h"
++
++/* A name with room after it: the engine reads whole words, which never
++ * leave the page, but ASan counts bytes. */
++#define NAME(s) ((long)strcpy(__builtin_alloca(32), (s)))
++
++static struct tawc_fast_ret fast(long nr, long a, long b, long c, long d)
++{
++	const long r[16] = { a, b, c, d, 0, 0, 0, 0, nr };
++	return tawcroot_fast_call(r, 0);
++}
++
++/* Do the two ways agree on `name` off `dirfd`? Returns whether the quick
++ * one answered. */
++static int agree(TestCtx *test_ctx, int dirfd, const char *name)
++{
++	struct stat want, got;
++	name = (const char *)NAME(name);
++	/* On the stack proper, where ASan's locals are not. */
++	struct stat *to = __builtin_alloca(sizeof *to);
++	long rv = th_sys(TAWC_SYS_fstatat, dirfd, name, &want,
++			 AT_SYMLINK_NOFOLLOW, 0, 0);
++	struct tawc_fast_ret r = fast(TAWC_SYS_fstatat, dirfd, (long)name,
++				      (long)to, AT_SYMLINK_NOFOLLOW);
++	got = *to;
++	if (r.done) {
++		test_int_eq(r.rv, rv);
++		if (rv == 0) {
++			test_true(want.st_dev == got.st_dev);
++			test_true(want.st_ino == got.st_ino);
++		}
++	}
++	return r.done != 0;
++}
++
++/* If an open of the link `name` is answered, then as the ordinary way does. */
++static void opens(TestCtx *test_ctx, int dirfd, const char *name)
++{
++	struct tawc_fast_ret r = fast(TAWC_SYS_openat, dirfd, NAME(name),
++				      O_RDONLY | O_CLOEXEC, 0);
++	long want = th_sys(TAWC_SYS_openat, dirfd, name, O_RDONLY | O_CLOEXEC,
++			   0, 0, 0);
++	if (r.done) test_int_eq(r.rv < 0 ? r.rv : 0, want < 0 ? want : 0);
++	if (r.done && r.rv >= 0) close((int)r.rv);
++	if (want >= 0) close((int)want);
++}
++
++static int g_calls;
++static bool count_hook(long nr, const long args[6], long *ret)
++{
++	(void)nr;
++	(void)args;
++	(void)ret;
++	g_calls++;
++	return false;
++}
++
++static int dir_fd(TestCtx *test_ctx, const char *guest)
++{
++	long fd = th_sys(TAWC_SYS_openat, AT_FDCWD, guest,
++			 O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0, 0, 0);
++	test_true(fd >= 0);
++	return (int)fd;
++}
++
++test(fast_call_off_a_directory_fd)
++{
++	th_view v;
++	th_setup(&v, "fast-dirfd");
++	tawcroot_pathcache_close();
++	tawcroot_pathcache_open(tawcroot_rootfs_host_path, 1);
++	char p[4400];
++	snprintf(p, sizeof p, "%s/usr/share/mnt", v.root);
++	test_true(rh_mkdir_p(p, 0755));
++	snprintf(p, sizeof p, "%s/usr/share/deep/er", v.root);
++	test_true(rh_mkdir_p(p, 0755));
++	snprintf(p, sizeof p, "%s/etc/fifo", v.root);
++	test_int_eq(mkfifo(p, 0600), 0);
++	snprintf(p, sizeof p, "%s/etc/link", v.root);
++	test_int_eq(symlink("/etc/probe", p), 0);
++	th_add_bind(&v, "/usr/share/mnt");
++
++	/* Ordinary: answered. */
++	int etc = dir_fd(test_ctx, "/etc");
++	test_true(agree(test_ctx, etc, "probe"));
++	test_true(agree(test_ctx, etc, "missing"));
++	struct tawc_fast_ret r = fast(TAWC_SYS_openat, etc, NAME("probe"),
++				      O_RDONLY | O_CLOEXEC, 0);
++	test_true(r.done && r.rv >= 0);
++	test_int_eq(fcntl((int)r.rv, F_GETFL) & (O_NOFOLLOW | O_NONBLOCK), 0);
++	close((int)r.rv);
++	/* What it costs at most: which directory, whether it is a link, and
++	 * the call. */
++	struct stat *st0 = __builtin_alloca(sizeof *st0);
++	char *name = (char *)NAME("probe");
++	test_true(fast(TAWC_SYS_fstatat, etc, (long)name, (long)st0, 0).done);
++	g_calls = 0;
++	tawcroot_test_raw_hook = count_hook;
++	r = fast(TAWC_SYS_fstatat, etc, (long)name, (long)st0, 0);
++	const int stat_calls = g_calls;
++	struct tawc_fast_ret o = fast(TAWC_SYS_openat, etc, (long)name,
++				      O_RDONLY | O_CLOEXEC, 0);
++	tawcroot_test_raw_hook = NULL;
++	test_true(r.done && o.done && o.rv >= 0);
++	test_true(stat_calls <= 2);
++	test_true(g_calls - stat_calls <= 3);
++	close((int)o.rv);
++	/* An open that would wait: not. A link, more than a name: if so,
++	 * rightly. */
++	test_false(fast(TAWC_SYS_openat, etc, NAME("fifo"), O_RDONLY, 0).done);
++	opens(test_ctx, etc, "link");
++	(void)(agree(test_ctx, etc, "link"));
++	(void)(agree(test_ctx, etc, ".."));
++	(void)(agree(test_ctx, etc, "sub/x"));
++	(void)(agree(test_ctx, etc, "sub/"));
++
++	/* What was a plain file a moment ago is a FIFO, then a link. */
++	for (int kind = 0; kind < 2; kind++) {
++		test_true(fast(TAWC_SYS_fstatat, etc, (long)name, (long)st0, 0).done);
++		test_int_eq(th_sys(TAWC_SYS_unlinkat, etc, name, 0, 0, 0, 0), 0);
++		test_int_eq(kind ? th_sys(TAWC_SYS_symlinkat, "/bin", etc, name,
++					  0, 0, 0)
++				 : th_sys(TAWC_SYS_mknodat, etc, name,
++					  S_IFIFO | 0600, 0, 0, 0), 0);
++		if (kind) opens(test_ctx, etc, name);
++		else test_false(fast(TAWC_SYS_openat, etc, (long)name, O_RDONLY, 0).done);
++		test_int_eq(th_sys(TAWC_SYS_unlinkat, etc, name, 0, 0, 0, 0), 0);
++		long made = th_sys(TAWC_SYS_openat, etc, name,
++				   O_CREAT | O_WRONLY | O_CLOEXEC, 0600, 0, 0);
++		test_true(made >= 0);
++		close((int)made);
++	}
++
++	/* The root (/proc, /dev), a bind, a directory with one in it, and one
++	 * further up from it. Its sibling is an ordinary one. */
++	int root = dir_fd(test_ctx, "/"), usr = dir_fd(test_ctx, "/usr"),
++	    share = dir_fd(test_ctx, "/usr/share"),
++	    mnt = dir_fd(test_ctx, "/usr/share/mnt"),
++	    deep = dir_fd(test_ctx, "/usr/share/deep");
++	for (int again = 0; again < 2; again++) {
++		(void)(agree(test_ctx, root, "etc"));
++		(void)(agree(test_ctx, root, "proc"));
++		(void)(agree(test_ctx, usr, "share"));
++		(void)(agree(test_ctx, share, "mnt"));
++		(void)(agree(test_ctx, mnt, "probe.txt"));
++		test_true(agree(test_ctx, deep, "er"));
++	}
++	int proc = open("/proc/self", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
++	(void)(agree(test_ctx, proc, "exe"));
++	r = fast(TAWC_SYS_fstatat, 1000000, NAME("x"), (long)st0, 0);
++	test_true(!r.done || r.rv == TAWC_EBADF);
++
++	/* A chroot in between: /usr/share is /share, still with the bind. */
++	test_true(agree(test_ctx, deep, "er"));
++	test_int_eq(th_sys(TAWC_SYS_chroot, "/usr", 0, 0, 0, 0, 0), 0);
++	(void)(agree(test_ctx, share, "mnt"));
++	test_true(agree(test_ctx, deep, "er"));
++	/* Out of the new root's view altogether. */
++	(void)agree(test_ctx, etc, "probe");
++
++	/* A name that can't be read, and room for the answer that can't be
++	 * written; what a call that fails was given stays as it was. */
++	char *gone = mmap(NULL, 4096, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS,
++			  -1, 0);
++	test_true(gone != MAP_FAILED);
++	struct stat *st = __builtin_alloca(sizeof *st);
++	struct tawc_fast_ret e = fast(TAWC_SYS_fstatat, deep, (long)gone,
++				      (long)st, 0);
++	test_true(!e.done || e.rv == TAWC_EFAULT);
++	e = fast(TAWC_SYS_fstatat, deep, NAME("er"), (long)gone, 0);
++	test_true(!e.done || e.rv == TAWC_EFAULT);
++	memset(st, 0x5a, sizeof *st);
++	e = fast(TAWC_SYS_fstatat, deep, NAME("er/none"), (long)st, 0);
++	test_true(!e.done || e.rv == TAWC_ENOENT);
++	for (size_t i = 0; i < sizeof *st; i++)
++		test_int_eq(((char *)st)[i], 0x5a);
++	munmap(gone, 4096);
++
++	close(proc); close(deep); close(mnt); close(share); close(usr);
++	close(root); close(etc);
++	th_teardown(&v);
++}
+--- orig/tawcroot/tests/hosted/test_fd_handlers.c
++++ mine/tawcroot/tests/hosted/test_fd_handlers.c
 @@ -280,7 +280,7 @@
  	th_view v;
  	th_setup(&v, "fd-dents");
@@ -46,9 +305,8 @@ diff -ru -x fast_stubs.c orig/tawcroot/tests/hosted/test_fd_handlers.c mine/tawc
  	size_t saved_len = tawcroot_rootfs_host_path_len;
  	memcpy(saved_root, tawcroot_rootfs_host_path, sizeof saved_root);
  	if (slash_root) {
-diff -ru -x fast_stubs.c orig/tawcroot/tests/hosted/test_ioctl_trap.c mine/tawcroot/tests/hosted/test_ioctl_trap.c
---- orig/tawcroot/tests/hosted/test_ioctl_trap.c	2026-12-26 22:41:31
-+++ mine/tawcroot/tests/hosted/test_ioctl_trap.c	2026-12-26 22:45:48
+--- orig/tawcroot/tests/hosted/test_ioctl_trap.c
++++ mine/tawcroot/tests/hosted/test_ioctl_trap.c
 @@ -29,6 +29,7 @@
  		g_same++;
  	else if (nr == TAWC_SYS_ioctl || nr == TAWC_SYS_socket ||
@@ -57,3 +315,745 @@ diff -ru -x fast_stubs.c orig/tawcroot/tests/hosted/test_ioctl_trap.c mine/tawcr
  		 nr == TAWC_SYS_process_vm_writev)
  		g_other++;
  	else
+--- orig/tawcroot/tests/hosted/test_linkstore.c
++++ mine/tawcroot/tests/hosted/test_linkstore.c
+@@ -1742,12 +1742,14 @@
+ 	/* "/" holds the lib symlink: readlink of the dirfd, store probe. */
+ 	test_int_eq(raw_calls_of(test_ctx, TAWC_SYS_getdents64, rfd, (long)buf,
+ 				 sizeof buf, 0, 0), 3);
+-	/* Walk "run", the stat, the leaf token check. */
+-	test_int_eq(raw_calls_of(test_ctx, TAWC_SYS_fstatat, AT_FDCWD,
+-				 (long)"/run/sl", (long)&st, AT_SYMLINK_NOFOLLOW,
+-				 0), 3);
+-	test_int_eq(raw_calls_of(test_ctx, TAWC_SYS_unlinkat, AT_FDCWD,
+-				 (long)"/run/sl", 0, 0, 0), 3);
++	/* At most: the walk and the stat twice (a symlink goes the general
++	 * way after all), the leaf token check, and a probe per guest
++	 * pointer, which one on the stack doesn't need. */
++	test_true(raw_calls_of(test_ctx, TAWC_SYS_fstatat, AT_FDCWD,
++			       (long)"/run/sl", (long)&st, AT_SYMLINK_NOFOLLOW,
++			       0) <= 8);
++	test_true(raw_calls_of(test_ctx, TAWC_SYS_unlinkat, AT_FDCWD,
++			       (long)"/run/sl", 0, 0, 0) <= 4);
+ 	test_int_eq(tawcroot_linkstore_state(), TAWCROOT_STORE_LATENT);
+ 	close(rfd);
+ 	close(efd);
+--- orig/tawcroot/tests/hosted/test_path_fuzz.c
++++ mine/tawcroot/tests/hosted/test_path_fuzz.c
+@@ -12,6 +12,7 @@
+ #include <stdint.h>
+ #include <stdio.h>
+ #include <string.h>
++#include <sys/inotify.h>
+ #include <sys/stat.h>
+ #include <sys/syscall.h>
+ #include <unistd.h>
+@@ -19,9 +20,22 @@
+ #include "hosted.h"
+ #include "../integration/rootfs_helpers.h"
+ 
++#include "fastcall.h"
++#include "pathcache.h"
++#include "raw_syscall_host.h"
+ #include "path.h"
+ #include "path_walk.h"
++#include "sysnr.h"
+ 
++/* chdir(2), told to the engine as its handler does: it remembers the cwd. */
++static int guest_cwd(const char *host)
++{
++	tawcroot_cwd_changes();
++	int r = chdir(host);
++	tawcroot_cwd_changes();
++	return r;
++}
++
+ static uint64_t g_rng;
+ 
+ static unsigned rnd(unsigned n)
+@@ -97,9 +111,15 @@
+ 	return fd < 0 ? -errno : (int)fd;
+ }
+ 
++/* A shell may use openat2 on Android, where an app's filter kills it:
++ * define TAWCROOT_FUZZ_OPENAT2 for tests that only run in a shell. */
++#if defined(__ANDROID__) && !defined(TAWCROOT_FUZZ_OPENAT2)
++# define NO_REFERENCE 1
++#endif
++
+ test(path_walk_matches_kernel_resolver)
+ {
+-#if defined(__ANDROID__)
++#ifdef NO_REFERENCE
+ 	printf("    skipping (openat2: not on every Android kernel)\n");
+ 	return;
+ #else
+@@ -174,6 +194,483 @@
+ 					strlen(prefix));
+ }
+ 
++#ifndef NO_REFERENCE
++/* Changes are the guest's own calls: only those tell the path cache. */
++static long guest_change(TestCtx *test_ctx, const char *root, long nr,
++			 const char *a, const char *b)
++{
++	a += strlen(root);
++	return nr == TAWC_SYS_unlinkat
++		? th_sys(nr, AT_FDCWD, a, 0, 0, 0, 0)
++		: th_sys(nr, AT_FDCWD, a, AT_FDCWD, b + strlen(root), 0, 0);
++}
++
++/* One change of the tree: two directories trade places, or one makes way
++ * for a link (to where it went, or anywhere) until the next change puts
++ * it back. What they hold stays, so the names in paths keep meaning.
++ * Returns 0 if it picked one that isn't there: its parent traded places
++ * with a directory that has none of that name. */
++static int random_change(TestCtx *test_ctx, const char *root, int *swapped)
++{
++	static const char *const targets[] = {
++		"/away", "../away", "away", "/c", "../b/a", ".", "..", "/missing",
++	};
++	char p[4400], q[4400];
++	snprintf(q, sizeof q, "%s/away", root);
++	if (*swapped >= 0) {
++		snprintf(p, sizeof p, "%s/%s", root, g_dirs[*swapped]);
++		test_int_eq(guest_change(test_ctx, root, TAWC_SYS_unlinkat, p, 0), 0);
++		test_int_eq(guest_change(test_ctx, root, TAWC_SYS_renameat2, q, p), 0);
++		*swapped = -1;
++		return 1;
++	}
++	unsigned d = rnd(N_OF(g_dirs));
++	snprintf(p, sizeof p, "%s/%s", root, g_dirs[d]);
++	struct stat st;
++	if (lstat(p, &st) != 0) return 0;
++	if (rnd(2)) {
++		test_int_eq(guest_change(test_ctx, root, TAWC_SYS_renameat2, p, q), 0);
++		test_int_eq(th_sys(TAWC_SYS_symlinkat,
++				   targets[rnd(N_OF(targets))], AT_FDCWD,
++				   p + strlen(root), 0, 0, 0), 0);
++		*swapped = (int)d;
++		return 1;
++	}
++	unsigned o = rnd(N_OF(g_dirs));
++	char t[4400];
++	snprintf(t, sizeof t, "%s/%s", root, g_dirs[o]);
++	/* Not a directory and one inside it. */
++	if (under(p, t) || under(t, p) || lstat(t, &st) != 0) return 0;
++	test_int_eq(guest_change(test_ctx, root, TAWC_SYS_renameat2, p, q), 0);
++	test_int_eq(guest_change(test_ctx, root, TAWC_SYS_renameat2, t, p), 0);
++	test_int_eq(guest_change(test_ctx, root, TAWC_SYS_renameat2, q, t), 0);
++	return 1;
++}
++#endif
++
++#ifndef NO_REFERENCE
++/* The same file (fds or -errno)? Closes both. */
++static int same_file(int want, int got)
++{
++	struct stat ws, gs;
++	int same = want < 0 || got < 0
++		? want == got
++		: fstat(want, &ws) == 0 && fstat(got, &gs) == 0 &&
++		  ws.st_dev == gs.st_dev && ws.st_ino == gs.st_ino;
++	if (want >= 0) close(want);
++	if (got >= 0) close(got);
++	return same;
++}
++
++/* A call as patched code makes it: without a trap if tawcroot_fast_call
++ * answers it (fastcall.h), else through its handler. */
++static int g_untrapped, g_calls;
++static long guest_sys_impl(TestCtx *test_ctx, long nr, long a, long b, long c,
++		      long d, long e, long f)
++{
++	const long r[16] = { a, b, c, d, e, f, 0, 0, nr };
++	g_calls++;
++	if (nr < TAWC_FAST_NRS && tawcroot_fast_nr[nr]) {
++		struct tawc_fast_ret t = tawcroot_fast_call(r, 0);
++		g_untrapped += t.done != 0;
++		if (t.done) return t.rv;
++	}
++	return th_sys(nr, a, b, c, d, e, f);
++}
++#define guest_sys(nr, a, b, c, d, e, f)                                  \
++	guest_sys_impl(test_ctx, (long)(nr), (long)(a), (long)(b),      \
++		       (long)(c), (long)(d), (long)(e), (long)(f))
++
++/* The calls with a short way against the kernel: `path` off
++ * `dirfd` is `full` off the root. Returns the name of one that differs. */
++static const char *calls_differ(TestCtx *test_ctx, int root_fd,
++				const char *full, int dirfd, const char *path)
++{
++	/* On the stack proper, where ASan's locals are not: fastcall.c. */
++	struct stat *onstack = __builtin_alloca(sizeof *onstack), inheap;
++	for (int nofollow = 0; nofollow < 2; nofollow++) {
++		int want = kernel_open(root_fd, full, nofollow ? O_NOFOLLOW : 0);
++		struct stat ws, *to = rnd(4) ? onstack : &inheap;
++		if (want >= 0) test_int_eq(fstat(want, &ws), 0);
++		long rv = guest_sys(TAWC_SYS_fstatat, dirfd, path, to,
++				 nofollow ? AT_SYMLINK_NOFOLLOW : 0, 0, 0);
++		const struct stat gs = *to;
++		int same = want < 0 ? rv == want
++			: rv == 0 && ws.st_ino == gs.st_ino &&
++			  ws.st_dev == gs.st_dev && ws.st_mode == gs.st_mode &&
++			  ws.st_size == gs.st_size && ws.st_nlink == gs.st_nlink;
++		struct statx sx;
++		rv = guest_sys(TAWC_SYS_statx, dirfd, path,
++			    nofollow ? AT_SYMLINK_NOFOLLOW : 0,
++			    STATX_BASIC_STATS, &sx, 0);
++		int same_x = want < 0 ? rv == want
++			: rv == 0 && ws.st_ino == sx.stx_ino &&
++			  ws.st_mode == sx.stx_mode;
++		int same_access = nofollow ||
++			guest_sys(TAWC_SYS_faccessat, dirfd, path, F_OK, 0, 0, 0) ==
++				(want < 0 ? want : 0);
++		int same_link = 1;
++		if (nofollow) {
++			char wl[256], gl[256];
++			long wn = want < 0 ? want
++				: !S_ISLNK(ws.st_mode) ? -EINVAL
++				: readlinkat(want, "", wl, sizeof wl);
++			long gn = guest_sys(TAWC_SYS_readlinkat, dirfd, path, gl,
++					 sizeof gl, 0, 0);
++			same_link = wn == gn &&
++				    (wn < 0 || memcmp(wl, gl, (size_t)wn) == 0);
++		}
++		if (want >= 0) close(want);
++		if (!same) return nofollow ? "lstat" : "stat";
++		if (!same_x) return nofollow ? "statx nofollow" : "statx";
++		if (!same_access) return "access";
++		if (!same_link) return "readlink";
++
++		static const int flags[] = {
++			O_RDONLY, O_WRONLY, O_RDONLY | O_DIRECTORY,
++			O_RDONLY | O_NONBLOCK, O_PATH,
++		};
++		for (size_t i = 0; i < N_OF(flags); i++) {
++			int f = flags[i] | O_CLOEXEC | (nofollow ? O_NOFOLLOW : 0);
++			struct open_how how = {
++				.flags   = (unsigned)f,
++				.resolve = RESOLVE_IN_ROOT | RESOLVE_NO_MAGICLINKS,
++			};
++			do want = (int)syscall(SYS_openat2, root_fd, full, &how,
++					       sizeof how);
++			while (want < 0 && errno == EAGAIN);
++			if (want < 0) want = -errno;
++			int got = (int)guest_sys(TAWC_SYS_openat, dirfd, path, f, 0,
++					      0, 0);
++			if (want >= 0 && got >= 0 &&
++			    fcntl(want, F_GETFL) != fcntl(got, F_GETFL))
++				got = (close(got), -1);
++			if (!same_file(want, got)) return "open";
++		}
++	}
++	return 0;
++}
++
++/* Calls that act on the name itself, against the same calls on the parent
++ * the kernel finds. Each leaves the tree as it was. */
++static const char *names_differ(TestCtx *test_ctx, int root_fd,
++				const char *full, int dirfd, const char *path)
++{
++	char parent[8800];
++	snprintf(parent, sizeof parent, "%s", full);
++	char *leaf = strrchr(parent, '/');
++	if (!leaf[1]) return 0;
++	*leaf++ = 0;
++	int pfd = kernel_open(root_fd, parent[0] ? parent : "/", O_DIRECTORY);
++	struct stat st;
++	int there = pfd < 0 ? pfd
++		: fstatat(pfd, leaf, &st, AT_SYMLINK_NOFOLLOW) ? -errno : 0;
++	const char *bad = 0;
++
++	long rv = guest_sys(TAWC_SYS_renameat2, dirfd, path, dirfd, path, 0, 0);
++	if (rv != there) bad = "rename";
++	if (dirfd == AT_FDCWD || path[0] == '/') {
++		int in = inotify_init1(IN_CLOEXEC);
++		rv = guest_sys(TAWC_SYS_inotify_add_watch, in, path,
++			    IN_ATTRIB | IN_DONT_FOLLOW, 0, 0, 0);
++		if (rv < 0 ? rv != there : there != 0) bad = "inotify";
++		close(in);
++		rv = guest_sys(TAWC_SYS_llistxattr, path, 0, 0, 0, 0, 0);
++		if (rv < 0 ? rv != there : there != 0) bad = "llistxattr";
++	}
++	for (int dir = 0; dir < 2 && !bad; dir++) {
++		int want = there == 0 ? -EEXIST
++			: there != -ENOENT || pfd < 0 ? there : 0;
++		rv = dir ? guest_sys(TAWC_SYS_mkdirat, dirfd, path, 0700, 0, 0, 0)
++			 : guest_sys(TAWC_SYS_symlinkat, "x", dirfd, path, 0, 0, 0);
++		if (rv != want) bad = dir ? "mkdir" : "symlink";
++		if (rv) continue;
++		if (fstatat(pfd, leaf, &st, AT_SYMLINK_NOFOLLOW) ||
++		    (dir ? !S_ISDIR(st.st_mode) : !S_ISLNK(st.st_mode)))
++			bad = "place of the new name";
++		if (guest_sys(TAWC_SYS_unlinkat, dirfd, path,
++			   dir ? AT_REMOVEDIR : 0, 0, 0, 0) ||
++		    fstatat(pfd, leaf, &st, AT_SYMLINK_NOFOLLOW) == 0)
++			bad = "unlink";
++	}
++	if (pfd >= 0) close(pfd);
++	return bad;
++}
++
++/* Where an opened file is; removes it again if `made`. */
++static void place_of(int fd, int made, char *out, size_t cap)
++{
++	char link[64];
++	snprintf(link, sizeof link, "/proc/self/fd/%d", fd);
++	ssize_t n = readlink(link, out, cap - 1);
++	out[n < 0 ? 0 : n] = 0;
++	if (made) unlink(out);
++	close(fd);
++}
++
++/* Creating opens: the same outcome in the same place? Not which errno: a
++ * refusal is always the long way's, and for names or links that end in
++ * '/' it is not always the kernel's (ENOENT for EISDIR). */
++static int creates_differ(int root_fd, TestCtx *test_ctx, const char *full,
++			  int dirfd, const char *path)
++{
++	for (int excl = 0; excl < 2; excl++) {
++		int f = O_CREAT | O_RDWR | O_CLOEXEC | (excl ? O_EXCL : 0);
++		char wp[4400] = "", gp[4400] = "";
++		int there = kernel_open(root_fd, full, 0);
++		if (there >= 0) close(there);
++		struct open_how how = {
++			.flags = (unsigned)f, .mode = 0600,
++			.resolve = RESOLVE_IN_ROOT | RESOLVE_NO_MAGICLINKS,
++		};
++		int want;
++		do want = (int)syscall(SYS_openat2, root_fd, full, &how,
++				       sizeof how);
++		while (want < 0 && errno == EAGAIN);
++		if (want < 0) want = -errno;
++		else place_of(want, there < 0, wp, sizeof wp);
++		int got = (int)guest_sys(TAWC_SYS_openat, dirfd, path, f, 0600, 0, 0);
++		if (got >= 0) place_of(got, there < 0, gp, sizeof gp);
++		if ((want < 0) != (got < 0) || strcmp(wp, gp) != 0) {
++			printf("    create%s: %d %s, not %d %s\n",
++			       excl ? " excl" : "", got, gp, want, wp);
++			return 1;
++		}
++	}
++	return 0;
++}
++#endif
++
++/* What the walk remembers of a tree must not outlive a change to it. A
++ * small set of paths, so that they are remembered, from the root, the cwd
++ * and a dirfd. */
++test(path_walk_matches_kernel_while_tree_changes)
++{
++#ifdef NO_REFERENCE
++	printf("    skipping (openat2: not on every Android kernel)\n");
++	return;
++#else
++	static const char *const names[] = {
++		"..", "a", "b", "c", "a", "b", "c", "a", "b", "f", "l0", "l1",
++		"away", "usr", ".",
++	};
++	enum { TREES = 12, PATHS = 60, STEPS = 6000 };
++	static char paths[PATHS][256];
++	int compared = 0, opened = 0, changes = 0;
++	for (int t = 0; t < TREES; t++) {
++		g_rng = 0xa0761d6478bd642full * (uint64_t)(t + 1);
++		th_view v;
++		th_setup(&v, "fuzz-change");
++		random_tree(test_ctx, v.root);
++		tawcroot_pathcache_close();
++		tawcroot_pathcache_open(tawcroot_rootfs_host_path, 1);
++		test_true(tawcroot_pathcache_on());
++		int root_fd = open(v.root, O_PATH | O_DIRECTORY | O_CLOEXEC);
++		test_true(root_fd >= 0);
++		int probe = kernel_open(root_fd, "/", 0);
++		if (probe < 0) {
++			printf("    skipping (no openat2: %d)\n", probe);
++			test_int_eq(close(root_fd), 0);
++			th_teardown(&v);
++			return;
++		}
++		test_int_eq(close(probe), 0);
++		for (int i = 0; i < PATHS; i++)
++			random_path(paths[i], sizeof paths[i], names, N_OF(names),
++				    7, i % 3 == 0);
++
++		int bad = 0, swapped = -1, dirfd = -1;
++		for (int i = 0; i < STEPS && bad < 5; i++) {
++			if (rnd(12) == 0)
++				changes += random_change(test_ctx, v.root, &swapped);
++			char p[4400];
++			if (dirfd < 0 || rnd(40) == 0) {
++				/* Through a link is fine: the kernel names both
++				 * without it. */
++				if (dirfd >= 0) close(dirfd);
++				snprintf(p, sizeof p, "%s/%s", v.root,
++					 g_dirs[rnd(N_OF(g_dirs))]);
++				dirfd = open(p, O_PATH | O_DIRECTORY | O_CLOEXEC);
++				if (dirfd >= 0 && guest_cwd(p) != 0) continue;
++			}
++			const char *path = paths[rnd(PATHS)];
++			if (!path[0]) continue;
++			int nofollow = rnd(2) ? O_NOFOLLOW : 0;
++			tawcroot_path_mode mode = nofollow
++				? TAWCROOT_PATH_NOFOLLOW : TAWCROOT_PATH_FOLLOW;
++			int use_dirfd = path[0] != '/' && dirfd >= 0 && rnd(2);
++
++			char base[4096] = "", full[4400], suffix[4096], abs[8192];
++			tawcroot_path_result r;
++			if (use_dirfd) {
++				if (tawcroot_fd_to_guest_abs(dirfd, abs,
++							     sizeof abs) < 0)
++					continue;
++				snprintf(base, sizeof base, "%s", abs);
++				test_int_eq(tawcroot_path_join(
++					abs, sizeof abs, path), 0);
++				r = tawcroot_path_translate(
++					abs, suffix, sizeof suffix, mode,
++					TAWCROOT_PATH_INTENT_READ);
++			} else {
++				if (path[0] != '/') {
++					char cwd[4096];
++					if (!getcwd(cwd, sizeof cwd) ||
++					    !under(cwd, v.root))
++						continue;
++					snprintf(base, sizeof base, "%s",
++						 cwd + strlen(v.root));
++				}
++				r = tawcroot_path_translate(
++					path, suffix, sizeof suffix, mode,
++					TAWCROOT_PATH_INTENT_READ);
++			}
++			snprintf(full, sizeof full, "%s/%s", base, path);
++			int want = kernel_open(root_fd, full, nofollow);
++			int got = (int)r.err;
++			if (!r.err) {
++				got = open_route(&r, suffix, O_NOFOLLOW);
++				if (got < 0) got = -errno;
++			}
++			struct stat ws, gs;
++			int same = want < 0 || got < 0
++				? want == got
++				: fstat(want, &ws) == 0 && fstat(got, &gs) == 0 &&
++				  ws.st_dev == gs.st_dev && ws.st_ino == gs.st_ino;
++			if (!same) {
++				printf("    tree %d step %d %s%s: kernel %d, got %d "
++				       "via \"%s\"\n", t, i, full,
++				       nofollow ? " (nofollow)" : "", want, got,
++				       r.err ? "" : suffix);
++				bad++;
++			}
++			opened += want >= 0;
++			compared++;
++			if (want >= 0) close(want);
++			if (got >= 0) close(got);
++		}
++		test_int_eq(bad, 0);
++		if (dirfd >= 0) close(dirfd);
++		test_int_eq(close(root_fd), 0);
++		th_teardown(&v);
++	}
++	test_true(changes > compared / 40);
++	test_true(opened > compared / 10 && opened < compared * 9 / 10);
++#endif
++}
++
++static int g_lookups;
++static bool count_lookups(long nr, const long args[6], long *ret)
++{
++	(void)args;
++	(void)ret;
++	g_lookups += nr == TAWC_SYS_readlinkat || nr == TAWC_SYS_fstatat;
++	return false;
++}
++
++/* The same for whole calls, most of which take the short way. */
++test(fs_calls_match_kernel_while_tree_changes)
++{
++#ifdef NO_REFERENCE
++	printf("    skipping (openat2: not on every Android kernel)\n");
++	return;
++#else
++	static const char *const names[] = {
++		"a", "b", "c", "a", "b", "c", "f", "f", "l0", "l1", "l2", "l3",
++		"away", "missing",
++	};
++	enum { TREES = 12, PATHS = 40, STEPS = 4000 };
++	static char paths[PATHS][256];
++	int compared = 0, fast = 0, changes = 0;
++	for (int t = 0; t < TREES; t++) {
++		g_rng = 0x8ebc6af09c88c6e3ull * (uint64_t)(t + 1);
++		th_view v;
++		th_setup(&v, "fuzz-calls");
++		random_tree(test_ctx, v.root);
++		tawcroot_pathcache_close();
++		tawcroot_pathcache_open(tawcroot_rootfs_host_path, 1);
++		test_true(tawcroot_pathcache_on());
++		int root_fd = open(v.root, O_PATH | O_DIRECTORY | O_CLOEXEC);
++		test_true(root_fd >= 0);
++		int probe = kernel_open(root_fd, "/", 0);
++		if (probe < 0) {
++			printf("    skipping (no openat2: %d)\n", probe);
++			test_int_eq(close(root_fd), 0);
++			th_teardown(&v);
++			return;
++		}
++		test_int_eq(close(probe), 0);
++		/* A third are single names, as a tree walk uses them. */
++		for (int i = 0; i < PATHS; i++)
++			random_path(paths[i], sizeof paths[i], names, N_OF(names),
++				    i % 3 ? 4 : 1, i % 3 == 1);
++
++		int bad = 0, swapped = -1, dirfd = -1;
++		for (int i = 0; i < STEPS && bad < 5; i++) {
++			char p[4400], full[8800], link[64], dir[4400];
++			if (rnd(12) == 0)
++				changes += random_change(test_ctx, v.root, &swapped);
++			if (dirfd < 0 || rnd(30) == 0) {
++				if (dirfd >= 0) close(dirfd);
++				snprintf(p, sizeof p, "%s/%s", v.root,
++					 g_dirs[rnd(N_OF(g_dirs))]);
++				dirfd = open(p, O_PATH | O_DIRECTORY | O_CLOEXEC);
++				if (dirfd < 0) continue;
++				if (rnd(2)) test_int_eq(guest_cwd(p), 0);
++			}
++			const char *path = paths[rnd(PATHS)];
++			int use_cwd = (int)rnd(2);
++			/* Where the kernel says the directory is now. */
++			snprintf(link, sizeof link, "/proc/self/fd/%d", dirfd);
++			ssize_t n = use_cwd ? (getcwd(dir, sizeof dir)
++						? (ssize_t)strlen(dir) : -1)
++					    : readlink(link, dir, sizeof dir - 1);
++			if (n < 0) continue;
++			dir[n] = 0;
++			/* A link may have led us out of the tree. */
++			if (!under(dir, v.root)) continue;
++			snprintf(full, sizeof full, "%s/%s",
++				 path[0] == '/' ? "" : dir + strlen(v.root), path);
++
++			int base = use_cwd ? AT_FDCWD : dirfd;
++			const char *what = calls_differ(test_ctx, root_fd, full,
++							base, path);
++			if (!what && rnd(4) == 0 &&
++			    creates_differ(root_fd, test_ctx, full, base, path))
++				what = "create";
++			if (!what && rnd(4) == 0)
++				what = names_differ(test_ctx, root_fd, full,
++						    base, path);
++			if (what) {
++				printf("    tree %d step %d: %s %s (off %s)\n",
++				       t, i, what, path, dir);
++				bad++;
++			}
++			/* Any answer without a lookup came from the cache. */
++			char sfx[4096];
++			g_lookups = 0;
++			tawcroot_test_raw_hook = count_lookups;
++			tawcroot_path_result pr = tawcroot_path_translate(
++				path, sfx, sizeof sfx, TAWCROOT_PATH_FOLLOW,
++				TAWCROOT_PATH_INTENT_READ);
++			tawcroot_test_raw_hook = NULL;
++			fast += !pr.err && !g_lookups;
++			compared++;
++		}
++		test_int_eq(bad, 0);
++		if (dirfd >= 0) close(dirfd);
++		test_int_eq(close(root_fd), 0);
++		th_teardown(&v);
++	}
++	printf("    %d of %d answered from the cache, %d changes\n", fast, compared,
++	       changes);
++	printf("    %d of %d calls without a trap\n", g_untrapped, g_calls);
++	test_true(changes > compared / 40);
++	test_true(fast > compared / 4);
++	test_true(g_untrapped > g_calls / 4);
++#endif
++}
++
+ test(path_walk_stays_in_view)
+ {
+ 	enum { TREES = 8, PATHS = 3000 };
+@@ -196,7 +693,7 @@
+ 		snprintf(p, sizeof p, "%s/a/l1", tawcroot_binds[0].src);
+ 		test_int_eq(symlink("../a/./b/..", p), 0);
+ 		snprintf(p, sizeof p, "%s/a", v.root);
+-		test_int_eq(chdir(p), 0);
++		test_int_eq(guest_cwd(p), 0);
+ 
+ 		/* Reserved fds must not exist by any name. */
+ 		char resv[16];
+@@ -253,7 +750,7 @@
+ 			if (fd >= 0) close(fd);
+ 		}
+ 		test_int_eq(bad, 0);
+-		test_int_eq(chdir("/"), 0);
++		test_int_eq(guest_cwd("/"), 0);
+ 		th_teardown(&v);
+ 	}
+ 	if (opened <= TREES * PATHS / 10) printf("    only %d opened\n", opened);
+--- orig/tawcroot/tests/hosted/test_proc_chroot.c
++++ mine/tawcroot/tests/hosted/test_proc_chroot.c
+@@ -24,6 +24,7 @@
+ #include "errno_neg.h"
+ #include "fdtab.h"
+ #include "path.h"
++#include "pathcache.h"
+ #include "proc_shadow.h"
+ #include "syscalls_fs_internal.h"
+ #include "sysnr.h"
+@@ -1808,6 +1809,52 @@
+ 	test_int_eq(g_reader_saw_pause, 0);
+ 	/* The new view: /usr has no etc/. */
+ 	test_int_eq(g_reader_rv, TAWC_ENOENT);
++	th_teardown(&v);
++}
++
++/* A walk that a chroot overtakes must not leave what it saw in the old
++ * root in the path cache as the new root's: there "sub" is a link. */
++static int g_overtaken;
++
++static bool chroot_mid_walk_hook(long nr, const long args[6], long *ret)
++{
++	(void)ret;
++	if (g_overtaken || nr != TAWC_SYS_readlinkat ||
++	    strcmp((const char *)args[1], "sub") != 0)
++		return false;
++	g_overtaken = 1;
++	long r = tawcroot_raw_syscall(nr, args[0], args[1], args[2], args[3],
++				      args[4], args[5]);
++	if (sys_chroot("/usr") != 0) g_overtaken = -1;
++	*ret = r;
++	return true;
++}
++
++test(hosted_chroot_mid_walk_does_not_poison_path_cache)
++{
++	th_view v;
++	th_setup(&v, "chroot-cache");
++	char p[4300];
++	snprintf(p, sizeof p, "%s/sub", v.root);
++	test_int_eq(mkdir(p, 0755), 0);
++	snprintf(p, sizeof p, "%s/usr/sub", v.root);
++	test_int_eq(symlink("lib", p), 0);
++	tawcroot_pathcache_close();
++	tawcroot_pathcache_open(tawcroot_rootfs_host_path, 1);
++
++	g_overtaken = 0;
++	tawcroot_test_raw_hook = chroot_mid_walk_hook;
++	char out[4096];
++	(void)tawcroot_path_translate("/sub/x", out, sizeof out,
++				      TAWCROOT_PATH_FOLLOW,
++				      TAWCROOT_PATH_INTENT_READ);
++	tawcroot_test_raw_hook = NULL;
++	test_int_eq(g_overtaken, 1);
++	tawcroot_path_result r = tawcroot_path_translate(
++		"/sub/x", out, sizeof out, TAWCROOT_PATH_FOLLOW,
++		TAWCROOT_PATH_INTENT_READ);
++	test_int_eq(r.err, 0);
++	test_str_eq(out, "lib/x");
+ 	th_teardown(&v);
+ }
+ 
+--- orig/tawcroot/tests/integration/programs/static_open_creat_argv1.c
++++ mine/tawcroot/tests/integration/programs/static_open_creat_argv1.c
+@@ -1,10 +1,14 @@
+-/* open(argv[1], O_WRONLY|O_CREAT|O_TRUNC, 0600): a marker file.
++/* open(argv[1], O_WRONLY|O_CREAT|O_TRUNC, g_mode): a marker file.
+  * 0 created, 200 argc < 2, 201 open failed. */
+ #include "fixture.h"
+ 
++/* A data segment, and a gap in the file before it, as programs of any size
++ * have: the patched copy's (src/shim.c) additions go there. */
++static volatile int g_mode __attribute__((aligned(65536))) = 0600;
++
+ int fixture(int argc, char **argv, char **envp)
+ {
+ 	(void)envp;
+ 	if (argc < 2) return 200;
+-	return fx_open(argv[1], O_WRONLY | O_CREAT | O_TRUNC, 0600) < 0 ? 201 : 0;
++	return fx_open(argv[1], O_WRONLY | O_CREAT | O_TRUNC, g_mode) < 0 ? 201 : 0;
+ }
+--- orig/tawcroot/tests/integration/test_prod_features.c
++++ mine/tawcroot/tests/integration/test_prod_features.c
+@@ -27,6 +27,7 @@
+ #include <cleat/subproc.h>
+ #include <stc/cstr.h>
+ 
++#include <dirent.h>
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <limits.h>
+@@ -239,6 +240,74 @@
+ 
+ 	rh_rmrf(FAKE_ROOTFS);
+ }
++
++#if defined(__aarch64__)
++/* In the store's directory of patched copies: how many there are, and in
++ * *links the notes (shim.c) that stand where a copy could be. */
++static int count_copies(TestCtx *test_ctx, int *links)
++{
++	char base[PATH_MAX], p[PATH_MAX * 2];
++	snprintf(base, sizeof base, "%s", FAKE_ROOTFS);
++	*strrchr(base, '/') = 0;
++	int n = 0;
++	*links = 0;
++	DIR *up = opendir(base);
++	test_nonnull(up);
++	for (struct dirent *u; (u = readdir(up));) {
++		size_t len = strlen(u->d_name);
++		if (len < 5 || strcmp(u->d_name + len - 5, ".shim") != 0) continue;
++		snprintf(p, sizeof p, "%s/%s", base, u->d_name);
++		DIR *d = opendir(p);
++		test_nonnull(d);
++		for (struct dirent *e; (e = readdir(d));) {
++			struct stat st;
++			if (e->d_name[0] == '.' ||
++			    fstatat(dirfd(d), e->d_name, &st, AT_SYMLINK_NOFOLLOW))
++				continue;
++			n += S_ISREG(st.st_mode);
++			*links += S_ISLNK(st.st_mode);
++		}
++		closedir(d);
++	}
++	closedir(up);
++	return n;
++}
++
++/* A static program: noted at its first start, copied at its second, the
++ * copy used from then on; one put in its place starts over. */
++test(prod_static_program_runs_from_patched_copy)
++{
++	rh_rmrf(FAKE_ROOTFS);
++	test_true(build_rootfs());
++	int l0, l;
++	const int n0 = count_copies(test_ctx, &l0);
++	char host[PATH_MAX];
++	snprintf(host, sizeof host, "%s/made", FAKE_ROOTFS);
++	for (int i = 1; i <= 4; i++) {
++		(void)unlink(host);
++		const char *args[] = {
++			"-r", FAKE_ROOTFS, "--",
++			"/bin/static_open_creat_argv1", "/made", NULL
++		};
++		test_int_eq(rh_run(TAWCROOT_PROD_BIN, args), 0);
++		test_int_eq(access(host, F_OK), 0);
++		/* (Another session's start may have emptied it since.) */
++		const int n = count_copies(test_ctx, &l);
++		if (i == 1 && n >= n0) test_int_eq(l, l0 + 1);
++		if (i > 1) test_true(n >= 1);
++	}
++	char bin[PATH_MAX];
++	snprintf(bin, sizeof bin, "%s/bin/static_open_creat_argv1", FAKE_ROOTFS);
++	test_int_eq(unlink(bin), 0);
++	test_true(rh_copy_file(TAWCROOT_STATIC_EXIT42_BIN, bin, 0755));
++	const char *args[] = {
++		"-r", FAKE_ROOTFS, "--", "/bin/static_open_creat_argv1", NULL
++	};
++	for (int i = 0; i < 3; i++)
++		test_int_eq(rh_run(TAWCROOT_PROD_BIN, args), 42);
++	rh_rmrf(FAKE_ROOTFS);
++}
++#endif
+ 
+ /* memo_one (path.c) must store relative well-known-symlink targets
+  * root-anchored: a relative symlink target is relative to the

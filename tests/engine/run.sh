@@ -37,12 +37,13 @@ run)
   mkdir "$bin/tmp"
   ulimit -n 4096
   # In three parts, each with a scratch folder of its own, as an ordinary user.
+  # Locals stay on the real stack: the engine has a shorter way for pointers into it.
   for part in 0 1 2; do
     mkdir "$bin/part.$part"
     chown 1000:1000 "$bin/part.$part"
     unshare -m sh -c "mount --bind $bin/part.$part $bin/tmp; cd /tmp
       PART=$part/3 exec setpriv --reuid 1000 --regid 1000 --clear-groups \
-        env HOME=/tmp ASAN_OPTIONS=detect_leaks=0 $bin/tests '${3:-}'" > "$bin/out.$part" 2>&1 &
+        env HOME=/tmp ASAN_OPTIONS=detect_leaks=0:detect_stack_use_after_return=0 $bin/tests '${3:-}'" > "$bin/out.$part" 2>&1 &
   done
   wait
   cat "$bin"/out.?
