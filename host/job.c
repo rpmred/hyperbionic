@@ -2,11 +2,13 @@
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <pthread.h>
 #include <signal.h>
 #include <spawn.h>
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/socket.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
 #include <time.h>
@@ -17,7 +19,7 @@
 
 struct hb_job {
     pid_t pid;
-    int out[2], pidfd, done, terminating;
+    int out[2], pidfd, done, terminating, kept;
     int64_t deadline;
     atomic_int cancel;
     hb_result result;
@@ -29,7 +31,8 @@ static int64_t now(void) {
     return (int64_t)t.tv_sec * 1000 + t.tv_nsec / 1000000;
 }
 
-static int spawn(hb_command* c, char* const env[], int w[2], pid_t* pid) {
+// `socket`: for a kept engine, as its fd 3; else -1.
+static int spawn(hb_command* c, char* const env[], const int w[2], int socket, pid_t* pid) {
     posix_spawnattr_t attr;
     posix_spawn_file_actions_t actions;
     int e = posix_spawnattr_init(&attr);
@@ -59,12 +62,129 @@ static int spawn(hb_command* c, char* const env[], int w[2], pid_t* pid) {
     TRY(posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0));
     TRY(posix_spawn_file_actions_adddup2(&actions, w[0], 1));
     TRY(posix_spawn_file_actions_adddup2(&actions, w[1], 2));
+    if (socket >= 0) TRY(posix_spawn_file_actions_adddup2(&actions, socket, 3));
     TRY(posix_spawn(pid, c->tool, &actions, &attr, c->args, env));
 end:
     posix_spawn_file_actions_destroy(&actions);
     posix_spawnattr_destroy(&attr);
     return -e;
 #undef TRY
+}
+
+// The Linux engine sets itself up before it can run a program, and part of that
+// interrupts every core of the phone. One that stays (vendor/tawcroot/include/keep.h)
+// does so once and then starts a job per request. The jobs are our children all the same.
+// It is for one image at a time, and any trouble with it means a start the usual way.
+static struct {
+    pthread_mutex_t lock;
+    pid_t pid;    // 0: there is none
+    int fd, null, jobs;
+    char tool[PATH_MAX], cwd[PATH_MAX];
+} keeper = {.lock = PTHREAD_MUTEX_INITIALIZER, .fd = -1, .null = -1};
+
+static void keeper_stop(void) {
+    if (!keeper.pid) return;
+    close(keeper.fd);  // It ends by itself.
+    while (waitpid(keeper.pid, NULL, 0) < 0 && errno == EINTR) {
+    }
+    keeper.pid = 0;
+    keeper.fd = -1;
+}
+
+static int keeper_start(const hb_command* c, char* const env[]) {
+    static hb_command k;
+    memcpy(k.tool, c->tool, PATH_MAX);
+    memcpy(k.cwd, c->cwd, PATH_MAX);
+    // The engine's own arguments end with "--", then come the job's.
+    size_t n = 0;
+    k.args[n++] = k.tool;
+    k.args[n++] = "-k";
+    k.args[n++] = "3";
+    for (size_t i = 1; strcmp(c->args[i], "--"); i++) k.args[n++] = c->args[i];
+    k.args[n] = NULL;
+    if (keeper.null < 0) keeper.null = open("/dev/null", O_RDWR | O_CLOEXEC);
+    int ends[2];
+    if (keeper.null < 0 || socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, ends))
+        return -errno;
+    const int quiet[2] = {keeper.null, keeper.null};
+    int e = spawn(&k, env, quiet, ends[1], &keeper.pid);
+    close(ends[1]);
+    if (e) {
+        close(ends[0]);
+        keeper.pid = 0;
+        return e;
+    }
+    keeper.fd = ends[0];
+    memcpy(keeper.tool, c->tool, PATH_MAX);
+    memcpy(keeper.cwd, c->cwd, PATH_MAX);
+    return 0;
+}
+
+// The pid, or -errno.
+static int keeper_ask(const hb_command* c, char* const env[], const int w[2]) {
+    static char message[96 * 1024];
+    uint32_t count[2] = {0, 0};
+    size_t n = sizeof(count), first = 0;
+    while (strcmp(c->args[first++], "--")) {
+    }
+    char* const* const lists[2] = {c->args + first, env};
+    for (int i = 0; i < 2; i++)
+        for (; lists[i][count[i]]; count[i]++) {
+            size_t size = strlen(lists[i][count[i]]) + 1;
+            if (size > sizeof(message) - n) return -E2BIG;
+            memcpy(message + n, lists[i][count[i]], size);
+            n += size;
+        }
+    memcpy(message, count, sizeof(count));
+    const int fds[3] = {keeper.null, w[0], w[1]};
+    union {
+        struct cmsghdr header;
+        char room[CMSG_SPACE(sizeof(fds))];
+    } control = {.header = {.cmsg_len = CMSG_LEN(sizeof(fds)),
+                            .cmsg_level = SOL_SOCKET,
+                            .cmsg_type = SCM_RIGHTS}};
+    memcpy(CMSG_DATA(&control.header), fds, sizeof(fds));
+    struct iovec data = {message, n};
+    struct msghdr m = {.msg_iov = &data,
+                       .msg_iovlen = 1,
+                       .msg_control = &control,
+                       .msg_controllen = sizeof(control.room)};
+    if (sendmsg(keeper.fd, &m, MSG_NOSIGNAL) != (ssize_t)n) return -EPIPE;
+    int32_t answer;
+    ssize_t got;
+    do got = recv(keeper.fd, &answer, sizeof(answer), 0);
+    while (got < 0 && errno == EINTR);
+    return got == sizeof(answer) ? answer : -EPIPE;
+}
+
+// Whether the job was started this way.
+static int start_kept(const hb_command* c, char* const env[], const int w[2], pid_t* pid) {
+    int answer = -EPIPE;
+    pthread_mutex_lock(&keeper.lock);
+    for (int attempt = 0; attempt < 2 && answer < 0; attempt++) {
+        int ours = keeper.pid && !strcmp(keeper.cwd, c->cwd) && !strcmp(keeper.tool, c->tool);
+        // One that is of no use to this job: for another image, for one that has been
+        // replaced, or dead. Its end is that of its jobs.
+        if (!ours || attempt) {
+            if (keeper.pid && keeper.jobs) break;
+            keeper_stop();
+            if (keeper_start(c, env)) break;
+        }
+        answer = keeper_ask(c, env, w);
+        if (answer == -E2BIG || answer == -EINVAL || answer == -EAGAIN) break;
+    }
+    if (answer > 0) {
+        keeper.jobs++;
+        *pid = answer;
+    }
+    pthread_mutex_unlock(&keeper.lock);
+    return answer > 0;
+}
+
+static void kept_done(void) {
+    pthread_mutex_lock(&keeper.lock);
+    keeper.jobs--;
+    pthread_mutex_unlock(&keeper.lock);
 }
 
 int hb_start(const hb_request* request, hb_job** out) {
@@ -93,7 +213,9 @@ int hb_start(const hb_request* request, hb_job** out) {
             goto end;
         }
     }
-    rc = spawn(&command, request->env, writes, &job->pid);
+    job->kept = request->route == HB_LINUX &&
+                start_kept(&command, request->env, writes, &job->pid);
+    if (!job->kept) rc = spawn(&command, request->env, writes, -1, &job->pid);
     if (!rc) {
         job->pidfd = syscall(SYS_pidfd_open, job->pid, 0);
         // Older devices can still be polled with waitpid.
@@ -198,6 +320,7 @@ int hb_poll(hb_job* j, int timeout_ms) {
         drain(j, i);
         if (j->out[i] >= 0) r->cleanup_error = -EBUSY;
     }
+    if (j->kept) kept_done();
     j->done = 1;
     return 1;
 }
