@@ -56,8 +56,9 @@ else
   else ifeq ($(ABI),aarch64)
     BASE := 0x2000000000
     # Inline LDAXR/STLXR CAS; outline atomics live in compiler-rt, which
-    # -nostdlib does not link.
-    ARCH_CFLAGS := -mno-outline-atomics
+    # -nostdlib does not link. No vector registers: calls that come in
+    # without a trap (fastcall.h) must leave the guest's alone.
+    ARCH_CFLAGS := -mno-outline-atomics -mgeneral-regs-only
   else
     $(error unknown ABI '$(ABI)' (host, x86_64 or aarch64))
   endif

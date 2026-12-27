@@ -18,6 +18,7 @@
 #include "pathcache.h"
 #include "proctitle.h"
 #include "raw_sys.h"
+#include "shim.h"
 #include "sigalt.h"
 #include "signal_shadow.h"
 #include "tawc_string.h"
@@ -125,6 +126,7 @@ void tawcroot_exec_direct_child(int argc, char **argv, char **envp,
 	tawcroot_linkstore_adopt(ours[TAWC_ED_STORE], &g_st.store);
 	uintptr_t below = tawcroot_pathcache_adopt(g_st.cache_fd);
 	if (!below) tawcroot_path_memoize_well_known();
+	tawcroot_shim_adopt(g_st.shim_fd);
 	tawcroot_dispatch_init();
 	if (tawcroot_install_handler() != 0) FAIL(94);
 	tawcroot_adopt_self_and_exe(self, ours[TAWC_ED_EXE]);

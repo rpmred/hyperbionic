@@ -1,0 +1,41 @@
+/* Calls that reach us without a trap.
+ *
+ * A trapped syscall costs a signal delivery and a sigreturn, several times
+ * what the call itself does. glibc makes nearly all of a build's calls, so
+ * its ld.so and libc.so.6 are run from patched copies (shim.c): the
+ * `svc #0` of the calls below is a branch to a stub that calls
+ * tawcroot_fast, at the fixed address we are linked at.
+ *
+ * tawcroot_fast answers only what is simple: a path the cache can resolve,
+ * no bind, no emulated link, no error that a handler would act on. For all
+ * else it restores the registers and makes the call at an `svc` that
+ * traps, so the handlers see it as ever.
+ *
+ * It runs on the guest's stack with the guest's signals open, and a guest
+ * handler may longjmp out of it: no locks, no scratch slots, no fds held. */
+
+#pragma once
+
+#include <stddef.h>
+#include <stdint.h>
+
+/* The stubs' targets (arch/aarch64_stub.S); the second one for ld.so's. */
+extern char tawcroot_fast[], tawcroot_fast_ld[];
+
+/* The same in place of glibc's __syscall_cancel_arch(&cancelhandling, nr,
+ * a..f), which every cancellable call of a threaded program goes through;
+ * x17: that function, for all we don't answer and once the thread is
+ * cancelled. One cancelled meanwhile notices at its next such call. */
+extern char tawcroot_fast_cancel[];
+
+/* Nonzero: tawcroot_fast_call may answer it. The others cost a lookup. */
+#define TAWC_FAST_NRS 512
+extern const uint8_t tawcroot_fast_nr[TAWC_FAST_NRS];
+
+struct tawc_fast_ret {
+	long rv;
+	long done;   /* 0: make the call the usual way */
+};
+
+/* `r`: the guest's x0..x15. */
+struct tawc_fast_ret tawcroot_fast_call(const long *r, long from_ld);

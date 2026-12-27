@@ -7,6 +7,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include <sys/stat.h>
+
 #include "errno_neg.h"
 #include "exec_state.h"
 #include "ipc.h"
@@ -19,6 +21,8 @@
 #include "path.h"
 #include "proctitle.h"
 #include "raw_sys.h"
+#include "shim.h"
+#include "sysnr.h"
 #include "rescue.h"
 #include "signal_shadow.h"
 #include "stack_budget.h"
@@ -117,6 +121,13 @@ void load_and_jump(int fd, const char *exec_path, int argc,
 			LOADER_FAIL(64);
 		long ld_fd = tawcroot_rescue_open_in_view(interp_path);
 		if (ld_fd < 0) LOADER_FAIL(65);
+		struct stat st;
+		int shim = TAWC_RAW(TAWC_SYS_fstat, ld_fd, (long)&st, 0, 0, 0, 0)
+				   ? -1 : tawcroot_shim_open((int)ld_fd, &st, 1);
+		if (shim >= 0) {
+			tawc_close((int)ld_fd);
+			ld_fd = shim;
+		}
 
 		struct tawc_loader_image ld_img;
 		if (tawc_loader_read_image((int)ld_fd, PAGE, pbuf, &ld_img) != 0)

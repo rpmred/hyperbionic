@@ -57,6 +57,11 @@ static int page_readable(uintptr_t p)
 			0, 8, 0, 0) == TAWC_EINVAL;
 }
 
+int tawc_guest_readable(const void *p)
+{
+	return page_readable((uintptr_t)p);
+}
+
 /* And writable? Stores this thread's signal mask there. */
 static int word_writable(uintptr_t p)
 {

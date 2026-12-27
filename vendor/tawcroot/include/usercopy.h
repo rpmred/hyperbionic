@@ -59,6 +59,9 @@ long tawc_guest_read_string(struct tawc_guest_reader *r, char *dst,
 const unsigned char *tawc_guest_peek(struct tawc_guest_reader *r,
 				     const void *guest_src, size_t *avail);
 
+/* Is the page (of TAWC_GUEST_PAGE) at `p` readable? */
+int tawc_guest_readable(const void *p);
+
 /* A guest's NULL-terminated pointer array (NULL: empty): the entries before
  * the NULL into `out`, and their number; -EFAULT (also for a pointer into
  * the first page, which is never mapped), or -E2BIG when there are

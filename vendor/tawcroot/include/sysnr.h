@@ -120,6 +120,7 @@
 #define TAWC_SYS_process_vm_writev   __NR_process_vm_writev
 #define TAWC_SYS_pselect6            __NR_pselect6
 #define TAWC_SYS_pwrite64            __NR_pwrite64
+#define TAWC_SYS_fdatasync           __NR_fdatasync
 #define TAWC_SYS_read                __NR_read
 #define TAWC_SYS_readlink            __NR_readlink
 #define TAWC_SYS_readlinkat          __NR_readlinkat

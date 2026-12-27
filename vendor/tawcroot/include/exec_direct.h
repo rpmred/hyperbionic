@@ -33,7 +33,7 @@ struct tawcroot_exec_direct {
 	int32_t  cache_fd;
 	int32_t  ipc_fd;
 	uint32_t n_strings;       /* ours in envp, this one included; even */
-	int32_t  pad;
+	int32_t  shim_fd;
 	uint64_t sigmask;
 	uint64_t ipc_key_dev, ipc_key_ino;
 	uint64_t exec_dev;        /* a device known not to be noexec */

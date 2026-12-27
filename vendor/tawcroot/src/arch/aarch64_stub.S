@@ -94,6 +94,98 @@ tawcroot_clone3_insn:
 1:	ret     x17
 	.size tawcroot_clone3_insn, .-tawcroot_clone3_insn
 
+	/* fastcall.h: from a shim's stubs. x30 is the way back, x16/x17 are
+	 * on the stack, and all but x0 must be as an svc leaves it. */
+	.global tawcroot_fast_ld
+	.hidden tawcroot_fast_ld
+	.type   tawcroot_fast_ld, %function
+tawcroot_fast_ld:
+	mov     x17, #1
+	b       2f
+	.size tawcroot_fast_ld, .-tawcroot_fast_ld
+	.global tawcroot_fast
+	.hidden tawcroot_fast
+	.type   tawcroot_fast, %function
+tawcroot_fast:
+	mov     x17, xzr
+2:	lsr     x16, x8, #9          /* TAWC_FAST_NRS */
+	cbnz    x16, 5f
+	adrp    x16, tawcroot_fast_nr
+	add     x16, x16, :lo12:tawcroot_fast_nr
+	ldrb    w16, [x16, x8]
+	cbz     w16, 5f
+	stp     x29, x30, [sp, #-160]!
+	mov     x29, sp
+	stp     x0, x1, [sp, #16]
+	stp     x2, x3, [sp, #32]
+	stp     x4, x5, [sp, #48]
+	stp     x6, x7, [sp, #64]
+	stp     x8, x9, [sp, #80]
+	stp     x10, x11, [sp, #96]
+	stp     x12, x13, [sp, #112]
+	stp     x14, x15, [sp, #128]
+	mrs     x16, nzcv
+	str     x16, [sp, #144]
+	add     x0, sp, #16
+	mov     x1, x17
+	bl      tawcroot_fast_call
+	ldr     x16, [sp, #144]
+	msr     nzcv, x16
+	mov     x17, x1
+	cbnz    x17, 3f
+	ldr     x0, [sp, #16]
+3:	ldr     x1, [sp, #24]
+	ldp     x2, x3, [sp, #32]
+	ldp     x4, x5, [sp, #48]
+	ldp     x6, x7, [sp, #64]
+	ldp     x8, x9, [sp, #80]
+	ldp     x10, x11, [sp, #96]
+	ldp     x12, x13, [sp, #112]
+	ldp     x14, x15, [sp, #128]
+	ldp     x29, x30, [sp], #160
+	cbnz    x17, 4f
+5:	ldp     x16, x17, [sp], #16
+	svc     #0                   /* not an allowlisted address */
+	ret
+4:	ldp     x16, x17, [sp], #16
+	ret
+	.size tawcroot_fast, .-tawcroot_fast
+
+	/* A function call, in and out: only x0..x7, x17 and x30 matter. */
+	.global tawcroot_fast_cancel
+	.hidden tawcroot_fast_cancel
+	.type   tawcroot_fast_cancel, %function
+tawcroot_fast_cancel:
+	lsr     x9, x1, #9
+	cbnz    x9, 1f
+	adrp    x9, tawcroot_fast_nr
+	add     x9, x9, :lo12:tawcroot_fast_nr
+	ldrb    w9, [x9, x1]
+	cbz     w9, 1f
+	ldr     w9, [x0]
+	tbnz    w9, #3, 1f           /* TCB_CANCELED_BIT */
+	stp     x29, x30, [sp, #-176]!
+	mov     x29, sp
+	stp     x2, x3, [sp, #16]
+	stp     x4, x5, [sp, #32]
+	stp     x6, x7, [sp, #48]
+	str     x1, [sp, #80]        /* r[8] */
+	stp     x0, x17, [sp, #160]
+	add     x0, sp, #16
+	mov     x1, xzr
+	bl      tawcroot_fast_call
+	cbnz    x1, 2f
+	ldp     x0, x17, [sp, #160]
+	ldr     x1, [sp, #80]
+	ldp     x2, x3, [sp, #16]
+	ldp     x4, x5, [sp, #32]
+	ldp     x6, x7, [sp, #48]
+	ldp     x29, x30, [sp], #176
+1:	br      x17
+2:	ldp     x29, x30, [sp], #176
+	ret
+	.size tawcroot_fast_cancel, .-tawcroot_fast_cancel
+
 	/* tawcroot_raw_syscall_off_stack(nr, a, b, release) — see
 	 * raw_sys.h and the x86_64 twin. The stub's `ret` goes through
 	 * x30, so SP just has to point somewhere off the altstack; this

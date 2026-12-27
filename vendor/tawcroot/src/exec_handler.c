@@ -28,6 +28,7 @@
 #include "pathcache.h"
 #include "proc_shadow.h"
 #include "raw_sys.h"
+#include "shim.h"
 #include "rescue.h"
 #include "signal_shadow.h"
 #include "syscalls_fs.h"
@@ -786,7 +787,13 @@ static long direct_classify(struct exec_scratch *s, int *fdp, int *ld_fd,
 	    s->img.e_machine != TAWC_EM_HOST || s->img.e_type != TAWC_ET_DYN ||
 	    s->img.interp_present)
 		return TAWC_ENOEXEC;
-	return direct_mount_ok((int)fd, st);
+	long r = direct_mount_ok((int)fd, st);
+	int shim = r < 0 ? -1 : tawcroot_shim_open((int)fd, st, 1);
+	if (shim >= 0) {
+		tawc_close((int)fd);
+		*ld_fd = shim;
+	}
+	return r;
 }
 
 /* Append a string to s->strs; its offset is what argv/envp get for now. */
@@ -928,7 +935,7 @@ long direct_exec(struct exec_scratch **sp, const char **path,
 	d->cache_fd = tawcroot_pathcache_fd();
 	d->ipc_fd = tawcroot_ipc_conn_fd();
 	d->n_strings = (uint32_t)n + 1;
-	d->pad = 0;
+	d->shim_fd = tawcroot_shim_dir_fd();
 	d->sigmask = sigmask;
 	tawcroot_ipc_get_key(&d->ipc_key_dev, &d->ipc_key_ino);
 	d->exec_dev = tawcroot_exec_dev;

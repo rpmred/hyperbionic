@@ -38,6 +38,7 @@
 #include "signal_shadow.h"
 #include "syscalls_control.h"
 #include "sysnr.h"
+#include "tawc_string.h"
 #include "usercopy.h"
 
 #ifndef PR_SET_SECCOMP
@@ -357,6 +358,41 @@ static long handle_rt_sigprocmask(const tawcroot_syscall_args *args,
 	}
 	if (have_set && new_blocked != prev_blocked)
 		tawc_sigshadow_blocked_set(tid, new_blocked);
+	return 0;
+}
+
+/* rt_sigaction for a signal other than SIGSYS, and rt_sigprocmask, outside
+ * the handler (fastcall.h): the mask is the thread's own. */
+long tawcroot_sigaction(int sig, const void *act, void *oldact, size_t size)
+{
+	return sigaction_strip_sigsys(sig, act, oldact, size);
+}
+
+long tawcroot_sigprocmask(int how, const void *set, void *oldset, size_t size)
+{
+	if (size != 8) return TAWC_EINVAL;
+	if (!set && !oldset) return 0;
+	uint64_t v = 0;
+	if (set && tawc_copy_from_guest(&v, 8, set) < 0) return TAWC_EFAULT;
+	const int in_set = (v & SIGSYS_BIT) != 0;
+	const int tid = in_set || tawc_sigshadow_blocked_any()
+		? (int)TAWC_RAW(TAWC_SYS_gettid, 0, 0, 0, 0, 0, 0) : 0;
+	const int prev = tawc_sigshadow_blocked_get(tid);
+	v &= ~SIGSYS_BIT;
+	long r = TAWC_RAW(TAWC_SYS_rt_sigprocmask, how, set ? (long)&v : 0,
+			  (long)oldset, 8, 0, 0);
+	if (r < 0) return r;
+	/* The kernel has just written there. */
+	if (oldset && prev) {
+		uint64_t old;
+		memcpy(&old, oldset, 8);
+		old |= SIGSYS_BIT;
+		memcpy(oldset, &old, 8);
+	}
+	if (set && in_set != prev && (in_set || how == SIG_SETMASK))
+		tawc_sigshadow_blocked_set(tid, how != SIG_UNBLOCK && in_set);
+	else if (set && in_set && how == SIG_UNBLOCK)
+		tawc_sigshadow_blocked_set(tid, 0);
 	return 0;
 }
 
