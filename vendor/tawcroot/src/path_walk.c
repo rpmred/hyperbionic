@@ -502,9 +502,11 @@ static long walk_rootfs(int root_fd, char *suf, size_t cap,
 			splice = st;
 		}
 
-		if (!suf[end] && has_trailing_dir_marker(splice)) {
-			out->dir_marker = 1;
-			key = 0;             /* its result lost the '/' */
+		/* What is remembered has lost the '/', also when this is the
+		 * directory of a leaf that is not followed. */
+		if (has_trailing_dir_marker(splice)) {
+			if (!suf[end]) out->dir_marker = 1;
+			key = 0;
 		}
 		long e = splice_target(suf, tawc_strlen(suf), start, end, splice,
 				       (size_t)n, tmp, TAWCROOT_PATH_SCRATCH_SIZE);
