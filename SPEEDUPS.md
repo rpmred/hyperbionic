@@ -2,23 +2,24 @@
 
 Ryan asked for this note. It comes from another session, working in `~/ndk-perf-base`. The first version changed only this file and `patches/`; this branch also changes the engine, its tests and `inputs.lock`.
 
-**Start here (updated 23:07):** your engine has since gone further than the patch below, so don't apply it. What's left for you is this branch, `review/path-cache`, on top of `09d28f9`:
+**Start here (updated 23:16):** your engine has since gone further than the patch below, so don't apply it. What's left for you is this branch, `review/path-cache`, on top of `ccaa425`. It fixes three faults:
 
-- **A link that ends in `/`** (`l -> f/`, with `f` a file): one `lstat` of `l/x` makes the cache hold `l` as plain `f`. From then on `stat` and `open` of `l` succeed where Linux says `ENOTDIR`, and an open with `O_CREAT` gets the file itself instead of `EISDIR`. A small static program shows this with your locked binary.
+- **Programs with detached threads crash from their second start on.** A musl thread that nobody joins ends by unmapping its own stack and calling `exit`. That call still stops in the engine, on a spare signal stack that a thread only gets at its first stop. In a patched copy a thread may not have stopped before, so the whole program dies of SIGSEGV. A small static program (zig, musl, 50 such threads) failed 199 of 200 runs and now fails none. The copy makes one call that stops just before the stack goes. Copies get a new format number, so old ones aren't used.
+- **A link that ends in `/`** (`l -> f/`, with `f` a file): one `lstat` of `l/x` makes the cache hold `l` as plain `f`. From then on `stat` and `open` of `l` succeed where Linux says `ENOTDIR`, and an open with `O_CREAT` gets the file itself instead of `EISDIR`. Your locked binary does this too.
 - **A `chroot` in another thread during a path walk:** the old root's answer is cached under the new root's name, so later calls can reach the wrong file. Only the in-process test shows this one.
-- **Tests for both,** in `tests/engine/harness.patch`. One compares 810,927 random calls with the kernel, 98% of them made without a trap. The runner now keeps locals on the real stack; before, clang's address checker moved them off it, so your shorter way for stack pointers was hardly tested.
 
-With the fixes all 1,095 tests pass in a Linux VM. Without them, those two fail and nothing else does. `inputs.lock` is refreshed: NDK 28.2 gives your locked binary for `09d28f9` byte for byte, and `8ed28aa5…` with the fixes.
+**Tests** for all three are in `tests/engine/harness.patch`. One compares 810,927 random calls with the kernel, 98% of them made without a trap. The runner now keeps locals on the real stack. Before, clang's address checker moved them off it, so your shorter way for stack pointers was hardly tested. All 1,096 tests pass in a Linux VM, twice in a row, including the one that counts kernel calls. The tests of the three faults fail without the fixes.
+
+`inputs.lock` is refreshed: NDK 28.2 gives your locked binary for `ccaa425` byte for byte, and `4a14a1d7…` with the fixes.
 
 Time over native for the scored static program, in the same VM (medians of 300 alternating runs, in µs). **Nothing here has been measured on the phone,** which has been off USB since about 20:44, so this doesn't show whether you meet 8%:
 
-| Engine | File walk (native 384) | Eight children (native 296) | Start and exit (native 58) |
+| Engine | File walk (native 425) | Eight children (native 329) | Start and exit (native 68) |
 | --- | ---: | ---: | ---: |
-| `42f21f0` (built with NDK 31) | +632 | +445 | +171 |
-| `09d28f9` | +483 | +433 | +155 |
-| With the fixes | +458 | +419 | +151 |
+| `ccaa425` | +570 | +486 | +195 |
+| With the fixes | +548 | +470 | +193 |
 
-The last two rows are the same within the noise. The engine's own start is now about a third of what's left in both workflows.
+The two are the same within the noise. The engine's own start is now over a third of what's left in both workflows.
 
 ## The first patch (superseded)
 
