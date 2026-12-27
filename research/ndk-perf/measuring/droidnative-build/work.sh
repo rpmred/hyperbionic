@@ -11,8 +11,12 @@ case $1 in
   compile) python3 -m compileall -q -f /root/repo/json /root/repo/email && echo done;;
   parfind) for i in 1 2 3 4; do find /usr/share -name '*.py' | wc -l & done; wait;;
   parsh) for j in 1 2 3 4; do (i=0; while [ $i -lt 15 ]; do /usr/bin/true; i=$((i+1)); done) & done; wait; echo ok;;
-  awk) awk 'BEGIN { for (i = 0; i < 8000000; i++) s += i % 7; print s }';;
-  parawk) for j in 1 2 3 4; do awk 'BEGIN { for (i = 0; i < 8000000; i++) s += i % 7; print s }' & done; wait;;
+  compute) python3 -c 's = 0
+for i in range(6000000): s += i % 7
+print(s)';;
+  parcompute) for j in 1 2 3 4; do python3 -c 's = 0
+for i in range(6000000): s += i % 7
+print(s)' & done; wait;;
   gzip) gzip -c /root/src.tar | gzip -dc | md5sum;;
   nproc) for i in 1 2 3 4 5 6 7 8 9 10; do find /usr/share/zoneinfo | wc -l; nproc; python3 -c 'import os; print(len(os.sched_getaffinity(0)))'; done;;
 esac

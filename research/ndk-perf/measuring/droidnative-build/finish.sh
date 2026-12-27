@@ -9,7 +9,7 @@ $S/phone sh -c "adb push $B/before/proot $R/proot-before && adb push $B/after/pr
 V='proot-before proot-after proot-after+PROOT_NO_SHARED_CORE'
 for i in $(seq $n); do
   $S/phone adb shell "cd $R; ./time.sh 1 '$V' 'find du tar untar git'" >> $out/work.txt
-  $S/phone adb shell "cd $R; ./time.sh 1 '$V' 'python shloop compile parfind parsh awk parawk gzip nproc'" >> $out/work.txt
+  $S/phone adb shell "cd $R; ./time.sh 1 '$V' 'python shloop compile parfind parsh compute parcompute gzip nproc'" >> $out/work.txt
   # callers, computing processes, pause between calls in µs
   $S/phone adb shell "cd $R; for m in '1 0 0' '1 0 100' '1 0 5000' '4 0 0' '0 4 0' '1 3 0' '2 2 0'; do for v in proot-before proot-after; do echo \"\$m|\$v|\$(./run.sh \$v /root/mix 1.5 \$m)\"; done; done" >> $out/mix.txt
 done

@@ -1,0 +1,4 @@
+R=$HOME/root; cd $R; e=${2:-fast}
+declare -A W; W[ls_lR]='ls -lR /work/src >/dev/null'; W[git_status]='cd /work/src && git status -s >/dev/null'; W[find]='find /work/src -type f >/dev/null'; W[tar_c]='tar cf /work/t.tar -C /work src'; W[tar_x]='rm -rf /work/x; mkdir /work/x; tar xf /work/t.tar -C /work/x'; W[python]='python3 -c "import json,http.client,asyncio"'; W[gcc]='gcc -O1 -c /work/h.c -o /work/h.o'
+for w in $1; do strace -f -o /tmp/t_$w $HOME/b/$e/tawcroot -r $R -b /proc:/proc -b /dev:/dev -b /sys:/sys -- /bin/sh -c "${W[$w]}" </dev/null
+echo "== $w: traps by call | kernel calls"; grep -o 'si_syscall=__NR_[a-z0-9_]*' /tmp/t_$w | sed 's/.*__NR_//' | sort | uniq -c | sort -rn | head -12 > /tmp/a; sed -E 's/^[0-9]+ +//' /tmp/t_$w | grep -oE '^[a-z_0-9]+\(' | sort | uniq -c | sort -rn | head -12 > /tmp/b; paste /tmp/a /tmp/b | expand -t 34; done
