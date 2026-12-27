@@ -48,8 +48,10 @@ static int spawn(hb_command* c, char* const env[], int w[2], pid_t* pid) {
     do {                            \
         if ((e = (expr))) goto end; \
     } while (0)
-    TRY(posix_spawnattr_setflags(&attr, POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGMASK |
-                                            POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_CLOEXEC_DEFAULT));
+    // Without USEVFORK the whole app process would be copied for each job.
+    TRY(posix_spawnattr_setflags(
+        &attr, POSIX_SPAWN_USEVFORK | POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_SETSIGMASK |
+                   POSIX_SPAWN_SETSIGDEF | POSIX_SPAWN_CLOEXEC_DEFAULT));
     TRY(posix_spawnattr_setpgroup(&attr, 0));
     TRY(posix_spawnattr_setsigmask(&attr, &empty));
     TRY(posix_spawnattr_setsigdefault(&attr, &defaults));
@@ -185,7 +187,10 @@ int hb_poll(hb_job* j, int timeout_ms) {
         else {
             if (WIFEXITED(status)) r->exit_code = WEXITSTATUS(status);
             if (WIFSIGNALED(status)) r->signal = WTERMSIG(status);
-            for (int k = 0; k < 50 && !kill(-j->pid, 0); k++) usleep(10000);
+            for (int us = 100, k = 0; k < 56 && !kill(-j->pid, 0); k++) {
+                usleep((useconds_t)us);
+                if (us < 10000) us = us * 2 < 10000 ? us * 2 : 10000;
+            }
             if (!kill(-j->pid, 0) || errno != ESRCH) r->cleanup_error = -EBUSY;
         }
     }

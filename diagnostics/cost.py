@@ -168,6 +168,16 @@ def sources(full=False):
                     + op
                     + " syncNs+=System.nanoTime()-ts;",
                 )
+        if path.name == "Journal.java":
+            op = "file.force(false);"
+            if data.count(op) != 1:
+                raise ValueError(op)
+            data = data.replace(
+                op,
+                "long ts = System.nanoTime(); "
+                + op
+                + " Workspace.syncNs+=System.nanoTime()-ts;",
+            )
         if path.name == "RuntimeService.java":
             data = instrument(data)
             if not full:

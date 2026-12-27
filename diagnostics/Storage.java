@@ -84,8 +84,6 @@ final class Storage {
         pageTime = System.nanoTime() - t;
       }
     }
-    if (Files.exists(root.resolve("active-job")))
-      throw new IllegalStateException(id);
     for (int phase = 0; phase < 2; phase++) {
       slot.seek(4096L * phase);
       if (slot.readInt() != index + 1 || slot.readInt() != phase)

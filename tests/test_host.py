@@ -2,6 +2,7 @@
 
 import copy
 from pathlib import Path
+import subprocess as sp
 import tempfile
 import unittest
 
@@ -9,6 +10,7 @@ import json
 from projects import projects
 from build import catalog, route, lib, TREE, ndk
 from elf import geometry, linux
+from inputs import ROOT
 from phone import report, parse, performance, compare, summary
 
 READER = ndk / "toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-readelf"
@@ -137,6 +139,23 @@ class Packaging(unittest.TestCase):
                     )
                 with self.assertRaisesRegex(ValueError, "unresolved lost|GLIBC_9.99"):
                     linux(root, ["/app"], READER)
+
+
+class JobRecord(unittest.TestCase):
+    def test_every_interruption(self):
+        with tempfile.TemporaryDirectory() as temp:
+            sources = [
+                ROOT / "app/src/dev/hyperbionic/lab/Journal.java",
+                ROOT / "tests/host/JournalTest.java",
+            ]
+            sp.run(["javac", "-Werror", "-d", temp, *sources], check=True)
+            out = sp.run(
+                ["java", "-cp", temp, "dev.hyperbionic.lab.JournalTest", temp],
+                check=True,
+                capture_output=True,
+                text=True,
+            ).stdout
+        self.assertEqual(out, "journal=ok\n")
 
 
 class Evidence(unittest.TestCase):

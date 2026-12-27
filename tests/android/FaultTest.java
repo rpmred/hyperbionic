@@ -27,7 +27,7 @@ final class FaultTest {
     }
 
     static int previousPid(Context c) throws Exception {
-        return Integer.parseInt(Workspace.read(scratch(c).resolve("active-job")));
+        return Integer.parseInt(Workspace.read(scratch(c).resolve("worker")));
     }
 
     static JSONObject record(String id, String out, int pid, boolean ok) throws Exception {
@@ -104,14 +104,19 @@ final class FaultTest {
                     if (!android.app.Application.getProcessName().equals(
                             c.getPackageName() + ":worker"))
                         throw new IOException("wrong test process");
-                    w.begin(path, Integer.toString(pid));
+                    Files.writeString(path.resolve("worker"), Integer.toString(pid));
+                    w.workspace(false);
+                    w.begin(path, id);
                     android.os.Process.killProcess(pid);
                     throw new IOException("worker did not terminate");
                 }
                 if (!"faults.recover".equals(id) || pid == previousPid(c))
                     throw new IOException("expected a fresh worker");
                 verifyQuarantine(w, false);
-                Files.delete(path.resolve("active-job"));
+                if (!Workspace.read(path.resolve("quarantine")).equals("interrupted faults.crash"))
+                    throw new IOException("wrong job quarantined");
+                Files.delete(path.resolve("worker"));
+                Files.delete(path.resolve(Journal.NAME));
                 Files.delete(path.resolve("quarantine"));
                 w.workspace(false);
                 out = "stale job quarantined in new worker";

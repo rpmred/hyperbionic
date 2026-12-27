@@ -25,13 +25,18 @@ int hb_control(const hb_request* req, hb_result* r) {
     if (pipe2(pipefd, O_CLOEXEC | O_NONBLOCK)) return -errno;
     pid_t pid;
     posix_spawn_file_actions_t actions;
-    int e = posix_spawn_file_actions_init(&actions);
+    posix_spawnattr_t attr;
+    int e = posix_spawnattr_init(&attr);
+    if (!e && (e = posix_spawn_file_actions_init(&actions))) posix_spawnattr_destroy(&attr);
     if (!e) {
-        e = posix_spawn_file_actions_addchdir_np(&actions, cwd);
+        // The fastest launch there is, as in host/job.c.
+        e = posix_spawnattr_setflags(&attr, POSIX_SPAWN_USEVFORK);
+        if (!e) e = posix_spawn_file_actions_addchdir_np(&actions, cwd);
         if (!e) e = posix_spawn_file_actions_adddup2(&actions, pipefd[1], 1);
         if (!e) e = posix_spawn_file_actions_adddup2(&actions, pipefd[1], 2);
-        if (!e) e = posix_spawn(&pid, path, &actions, NULL, argv, req->env);
+        if (!e) e = posix_spawn(&pid, path, &actions, &attr, argv, req->env);
         posix_spawn_file_actions_destroy(&actions);
+        posix_spawnattr_destroy(&attr);
     }
     close(pipefd[1]);
     if (e) {

@@ -8,6 +8,7 @@ import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
 import java.nio.file.*;
 import java.security.*;
+import java.util.*;
 import java.util.concurrent.TimeUnit;
 import java.util.zip.GZIPInputStream;
 
@@ -18,6 +19,10 @@ final class Workspace implements AutoCloseable {
     private final FileLock lock;
     private final String image;
     private boolean linuxReady;
+    // The job records of the workspaces in use, but for the one with a job in it. If that job
+    // never comes to its end, the next one finds its record still open and stops.
+    private final Map<Path, Journal> journals = new HashMap<>();
+    private Journal running;
     private static final long FREE_MARGIN = 64L * 1024 * 1024;
     private final long imageBytes;
 
@@ -115,9 +120,11 @@ final class Workspace implements AutoCloseable {
 
     Path workspace(boolean linux) throws Exception {
         Path generation = linux ? base.resolve("g-" + image) : base;
-        if (Files.exists(generation.resolve("active-job"))) {
-            write(generation.resolve("quarantine"),
-                "interrupted " + read(generation.resolve("active-job")));
+        if (!journals.containsKey(generation) && Files.exists(generation)) {
+            // Left by versions that marked a job with a file.
+            if (Files.exists(generation.resolve("active-job")))
+                quarantine(generation, "interrupted " + read(generation.resolve("active-job")));
+            journal(generation);
         }
         if (Files.exists(generation.resolve("quarantine")))
             throw new IOException("workspace requires inspection after interruption");
@@ -131,19 +138,52 @@ final class Workspace implements AutoCloseable {
             write(base.resolve("active"), generation.getFileName().toString());
             linuxReady = true;
         }
+        if (!journals.containsKey(generation))
+            journal(generation);
         return generation;
     }
 
+    private static void quarantine(Path dir, String reason) throws Exception {
+        write(dir.resolve("quarantine"), reason);
+    }
+
+    private void journal(Path dir) throws Exception {
+        Path path = dir.resolve(Journal.NAME);
+        if (!Files.exists(path)) {
+            Path tmp = Files.createTempFile(dir, "pending-", ".tmp");
+            Journal.create(tmp);
+            Files.move(tmp, path, StandardCopyOption.ATOMIC_MOVE);
+            sync(dir);
+        }
+        try {
+            journals.put(dir, Journal.open(path));
+        } catch (Journal.Interrupted e) {
+            if (!Files.exists(dir.resolve("quarantine")))
+                quarantine(dir, "interrupted " + e.getMessage());
+        }
+    }
+
     void begin(Path dir, String id) throws Exception {
-        write(dir.resolve("active-job"), id);
+        if (running != null)
+            running.close();
+        if (!journals.containsKey(dir))
+            journal(dir);
+        running = journals.remove(dir);
+        if (running == null)
+            throw new IOException("workspace requires inspection after interruption");
+        running.begin(id);
     }
     void end(Path dir, boolean clean) throws Exception {
         if (!clean)
-            write(dir.resolve("quarantine"), "cleanup uncertain");
-        Files.delete(dir.resolve("active-job"));
-        sync(dir);
+            quarantine(dir, "cleanup uncertain");
+        running.end();
+        journals.put(dir, running);
+        running = null;
     }
     public void close() throws IOException {
+        for (Journal journal : journals.values()) journal.close();
+        if (running != null)
+            running.close();
         lock.release();
         lease.close();
     }
