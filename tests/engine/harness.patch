@@ -90,7 +90,7 @@
  
 --- orig/tawcroot/tests/hosted/test_fastcall.c
 +++ mine/tawcroot/tests/hosted/test_fastcall.c
-@@ -0,0 +1,242 @@
+@@ -0,0 +1,363 @@
 +/* tawcroot_fast_call (fastcall.h) off a directory's fd: if it answers, then
 + * as the handler does, also where a name is not the rootfs's own file.
 + * (test_path_fuzz.c compares ordinary directories with the kernel.) */
@@ -331,6 +331,127 @@
 +	struct stat st;
 +	test_true(stat(p, &st) == 0 && st.st_size == 4);
 +	close(mnt);
++	th_teardown(&v);
++}
++
++static void put(TestCtx *test_ctx, int dirfd, const char *name)
++{
++	long f = th_sys(TAWC_SYS_openat, dirfd, name,
++			O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600, 0, 0);
++	test_true(f >= 0 && write((int)f, name, 1) == 1);
++	close((int)f);
++}
++
++/* The first character of what an open gave, or its error. */
++static long first(long f)
++{
++	char c = 0;
++	if (f < 0) return f;
++	if (read((int)f, &c, 1) != 1) c = '?';
++	close((int)f);
++	return c;
++}
++
++/* A look at the file `name`, `change`, then an open: as the handler's, if
++ * answered. Returns whether it was. */
++enum { NOTHING, GONE, LINK, DIRECTORY, PIPE, OUTSIDE, FOLDER, CHANGES };
++static int look_then_open(TestCtx *test_ctx, int dirfd, int flags, int change)
++{
++	static const char name[] = "version";
++	(void)th_sys(TAWC_SYS_unlinkat, dirfd, name, 0, 0, 0, 0);
++	(void)th_sys(TAWC_SYS_unlinkat, dirfd, name, AT_REMOVEDIR, 0, 0, 0);
++	put(test_ctx, dirfd, name);
++	struct stat *st = __builtin_alloca(sizeof *st);
++	struct tawc_fast_ret r = fast(TAWC_SYS_fstatat, dirfd, NAME(name),
++				      (long)st, 0);
++	test_true(r.done && r.rv == 0 && S_ISREG(st->st_mode));
++
++	const int keep = dup(dirfd);
++	int other = -1;
++	if (change != NOTHING && change != OUTSIDE && change != FOLDER)
++		test_int_eq(th_sys(TAWC_SYS_unlinkat, dirfd, name, 0, 0, 0, 0), 0);
++	if (change == LINK)
++		test_int_eq(th_sys(TAWC_SYS_symlinkat, "other", dirfd, name, 0,
++				   0, 0), 0);
++	if (change == DIRECTORY)
++		test_int_eq(th_sys(TAWC_SYS_mkdirat, dirfd, name, 0700, 0, 0,
++				   0), 0);
++	if (change == PIPE &&
++	    th_sys(TAWC_SYS_mknodat, dirfd, name, S_IFIFO | 0600, 0, 0, 0) != 0)
++		change = GONE;          /* (Android's shell may not.) */
++	/* The same number, now of another folder: not the rootfs's, or one
++	 * with a file of that name. */
++	if (change == OUTSIDE)
++		other = open("/proc", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
++	if (change == FOLDER) {
++		other = dir_fd(test_ctx, "/etc");
++		long f = th_sys(TAWC_SYS_openat, other, "version",
++				O_WRONLY | O_CREAT | O_CLOEXEC, 0600, 0, 0);
++		test_true(f >= 0 && write((int)f, "E", 1) == 1);
++		close((int)f);
++		/* (That is a change of a name: look again.) */
++		r = fast(TAWC_SYS_fstatat, dirfd, NAME(name), (long)st, 0);
++		test_true(r.done && r.rv == 0);
++	}
++	if (other >= 0) test_int_eq(dup3(other, dirfd, O_CLOEXEC), dirfd);
++
++	const int lowest = dup(keep);
++	close(lowest);
++	r = fast(TAWC_SYS_openat, dirfd, NAME(name), flags | O_CLOEXEC, 0);
++	if (change == PIPE) {
++		/* Not to be waited on here; as a directory it is an error. */
++		test_true(!r.done || ((flags & O_DIRECTORY) &&
++				      r.rv == TAWC_ENOTDIR));
++	} else if (r.done) {
++		if (r.rv >= 0)
++			test_int_eq(fcntl((int)r.rv, F_GETFL) &
++				    (O_NOFOLLOW | O_NONBLOCK),
++				    flags & (O_NOFOLLOW | O_NONBLOCK));
++		test_int_eq(first(r.rv),
++			    first(th_sys(TAWC_SYS_openat, dirfd, name,
++					 flags | O_CLOEXEC, 0, 0, 0)));
++	}
++	const int now = dup(keep);
++	test_int_eq(now, lowest);       /* nothing is left open */
++	close(now);
++	if (other >= 0) close(other);
++	test_int_eq(dup3(keep, dirfd, O_CLOEXEC), dirfd);
++	close(keep);
++	return r.done != 0;
++}
++
++test(fast_open_of_a_name_just_looked_at)
++{
++	th_view v;
++	th_setup(&v, "fast-hint");
++	tawcroot_pathcache_close();
++	tawcroot_pathcache_open(tawcroot_rootfs_host_path, 1);
++	char p[4400];
++	snprintf(p, sizeof p, "%s/usr/share", v.root);
++	test_true(rh_mkdir_p(p, 0755));
++	const int share = dir_fd(test_ctx, "/usr/share");
++	put(test_ctx, share, "other");
++	static const int flags[] = {
++		O_RDONLY, O_RDONLY | O_NOFOLLOW, O_RDONLY | O_DIRECTORY,
++		O_WRONLY, O_RDONLY | O_TRUNC,
++	};
++	test_true(look_then_open(test_ctx, share, O_RDONLY, NOTHING));
++	for (size_t i = 0; i < sizeof flags / sizeof *flags; i++)
++		for (int change = NOTHING; change < CHANGES; change++)
++			(void)look_then_open(test_ctx, share, flags[i], change);
++
++	/* No second look. */
++	put(test_ctx, share, "plain");
++	struct stat *st = __builtin_alloca(sizeof *st);
++	test_true(fast(TAWC_SYS_fstatat, share, NAME("plain"), (long)st, 0).done);
++	g_calls = 0;
++	tawcroot_test_raw_hook = count_hook;
++	struct tawc_fast_ret r = fast(TAWC_SYS_openat, share, NAME("plain"),
++				      O_RDONLY | O_CLOEXEC, 0);
++	tawcroot_test_raw_hook = NULL;
++	test_int_eq(first(r.rv), 'p');
++	test_true(r.done && g_calls <= 2);
++	close(share);
 +	th_teardown(&v);
 +}
 --- orig/tawcroot/tests/hosted/test_fd_handlers.c
