@@ -155,6 +155,15 @@ def catalog():
         ["/opt/python/bin/python3", "-I", "/work/tests/storage.py"],
         "link rename unlink fd symlink exclusive=ok",
     )
+    for suite, step in (("projects", "make"), ("saved", "check")):
+        add(
+            suite,
+            "links." + step,
+            "linux",
+            ["/opt/python/bin/python3", "-I", "/work/tests/links.py", step],
+            "links=ok",
+            timeout=60000,
+        )
     suites["smoke"] = (
         suites["host"]
         + ["direct.setup", "direct.walk", "direct.tree", "direct.cpu"]
