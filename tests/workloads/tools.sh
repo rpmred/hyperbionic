@@ -117,6 +117,7 @@ git)
   export GIT_AUTHOR_NAME=demo GIT_AUTHOR_EMAIL=demo@example.invalid
   export GIT_COMMITTER_NAME=demo GIT_COMMITTER_EMAIL=demo@example.invalid
   cd src
+  test "$(git config --system core.createObject)" = rename
   git init -q -b main .
   git add .
   git commit -qm first

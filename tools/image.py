@@ -164,6 +164,9 @@ def base():
     (TREE / "etc/group").write_text("root:x:0:\n")
     (TREE / "etc/hosts").write_text("127.0.0.1 localhost\n::1 localhost\n")
     (TREE / "etc/fixture").write_text("hyperbionic\n")
+    # Android refuses apps hard links, which git would otherwise make and remove for
+    # every object. Emulating those takes longer than the rest of a commit.
+    (TREE / "etc/gitconfig").write_text("[core]\n\tcreateObject = rename\n")
     stamp.write_text(key)
 
 
