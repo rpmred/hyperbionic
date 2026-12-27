@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+# phone <command...>: runs a command while holding the phone, once no other session has used it for 5 s.
+# Exits 75 if someone else used it meanwhile (a timing is then worthless); PHONE_SHARE=1 doesn't care.
+import fcntl, os, subprocess, sys, threading, time
+def others():
+    me, kids, rows = os.getpid(), set(), []
+    for l in subprocess.check_output(["ps", "-axo", "pid=,ppid=,command="], text=True).splitlines():
+        p, pp, c = l.split(None, 2) if len(l.split(None, 2)) == 3 else (0, 0, "")
+        rows.append((int(p), int(pp), c))
+    kids.add(me); grew = True
+    while grew:
+        grew = False
+        for p, pp, _ in rows:
+            if pp in kids and p not in kids: kids.add(p); grew = True
+    return [c[:150] for p, _, c in rows if p not in kids and "fork-server" not in c
+            and c.split() and c.split()[0].rsplit("/", 1)[-1] == "adb"
+            and not any(x in c.split() for x in ("logcat", "track-devices", "devices", "get-state", "mdns"))]
+if not os.environ.get("ANDROID_SERIAL"):
+    sys.exit("Set ANDROID_SERIAL to the test device before running this command.")
+lock = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "phone.lock"), "w")
+share, need = os.environ.get("PHONE_SHARE"), float(os.environ.get("PHONE_QUIET", "5"))
+quiet = t0 = time.time()
+while True:
+    if share: fcntl.flock(lock, fcntl.LOCK_EX); break
+    try: fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB); mine = True
+    except OSError: mine = False
+    if not mine or others(): quiet = time.time()
+    if mine and time.time() - quiet >= need: break
+    if mine: fcntl.flock(lock, fcntl.LOCK_UN)
+    if time.time() - t0 > float(os.environ.get("PHONE_WAIT", "500")): sys.exit("phone: still used by someone else")
+    time.sleep(0.4)
+p, seen = subprocess.Popen(sys.argv[1:]), []
+def watch():
+    while p.poll() is None:
+        for c in others():
+            if c not in seen: seen.append(c)
+        time.sleep(0.5)
+t = threading.Thread(target=watch, daemon=True); t.start()
+rc = p.wait()
+if seen and not share:
+    print("phone: someone else used it meanwhile:", *seen, sep="\n  ", file=sys.stderr); sys.exit(rc or 75)
+sys.exit(rc)
