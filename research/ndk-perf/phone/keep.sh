@@ -1,0 +1,2 @@
+D=/data/local/tmp/gr-tawc; R=$D/root; W=$R/work; cd $R; chmod 755 $D/hbK $D/keepbench; for k in 1 2 3; do $D/hbK -r $R -b /dev:/dev -b /proc:/proc -- /work/zprobe walk /wz >/dev/null; done
+for P in "taskset 40" ""; do echo "cores: ${P:-any}"; echo " start and exit"; $P $D/keepbench $1 $D/hbK $R $R $W/nop -- /work/nop; echo " walk"; $P $D/keepbench $1 $D/hbK $R $R $W/zprobe walk $R/wz -- /work/zprobe walk /wz; echo " eight children"; $P $D/keepbench $1 $D/hbK $R $R $W/zprobe tree -- /work/zprobe tree; done

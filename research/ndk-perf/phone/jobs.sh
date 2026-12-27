@@ -1,0 +1,2 @@
+D=/data/local/tmp/gr-tawc/jobs; cd $D; chmod 755 jobs kept libs/*; [ $1 = check ] && rm -rf one two; for w in one two; do if [ ! -d $w/rootfs/tree ]; then mkdir -p $w/rootfs/bin $w/direct $w/rootfs/dev $w/rootfs/proc; cp libs/libprobe.so $w/rootfs/bin/probe; cp kept $w/rootfs/bin/kept; chmod 755 $w/rootfs/bin/*; ./libs/libprobe.so setup $D/$w/rootfs/tree; fi; done
+if [ $1 = check ]; then ./jobs $D/libs $D/one $D/two; echo "exit $?"; ps -A | grep -c tawcroot; else for p in "taskset 40" ""; do echo "cores: ${p:-any}"; $p ./jobs $D/libs $D/one $D/two $1; done; fi
