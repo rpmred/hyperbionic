@@ -18,7 +18,7 @@
 
 Further checks compared the engine with a plain `chroot` in a Linux VM: file operations and their errors, signal masks, threads, and 40 runs of processes renaming, linking and removing directories under each other. The results were the same except for `/proc/version`, which the engine changes on purpose.
 
-These checks ran on Linux 6.x in a VM with 4 KiB pages. **None has run on a phone since the changes.**
+These checks ran on Linux 6.x in a VM with 4 KiB pages. On the Pixel, 1,093 of 1,102 of upstream's tests passed. The other nine check shared memory and fail there with the unchanged engine too. [Details](../SPEEDUPS.md#checks)
 
 ## Where it is not exact
 

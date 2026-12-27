@@ -1,0 +1,37 @@
+{
+  "apk": "b646475d382c10c0a5e14db309d8130410ce80275a8ed20cd907a30f23b014b7",
+  "image": "52d54d70507eb60df09b9cacc8bd09ed801ab9b4cea08343485a5f7984aa2b03",
+  "fingerprint": "google/kodiak/kodiak:17/CP4A.261205.008.B2/16937301:user/release-keys",
+  "pageSize": 4096,
+  "kernel": "6.12.81-android16-6-gda51e9e59a3c-ab16583845-4k",
+  "app": "dev.hyperbionic.beside",
+  "commands": [
+    [
+      "smoke",
+      0
+    ]
+  ],
+  "expectedJobs": {
+    "smoke": [
+      "features",
+      "direct.plugin",
+      "direct.sqlite",
+      "direct.read",
+      "direct.cancel",
+      "direct.timeout",
+      "direct.streams",
+      "direct.cli",
+      "direct.setup",
+      "direct.walk",
+      "direct.tree",
+      "direct.cpu",
+      "hello",
+      "child",
+      "build",
+      "links",
+      "node.version",
+      "python.version",
+      "go.version"
+    ]
+  }
+}

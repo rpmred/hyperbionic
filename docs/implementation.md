@@ -23,7 +23,7 @@ export ANDROID_SERIAL='your-attached-phone-serial'
 
 Fetch populates the Gradle cache and verifies the 151 inputs and vendored source against [inputs.lock](../inputs.lock). Offline builds use those caches. The signed APK is at `.build/hyperbionic.apk`, with the generated catalog at `.build/assets/manifest.json` and native symbols in `.build/symbols/`. Keep the generated research key in `.cache/research.jks` local and preserve it for upgrades. Its development password is in the build script. Do not use it for distribution.
 
-Use a stock ARM64 phone with API 34 or later. Only the [tested device](qualification.md) has execution evidence. The APK is about 359 MB. Allow space for the extracted Linux image (around 974 MiB), compiler caches, build outputs and previous image generations. The first Linux job expands the image. Direct jobs can run without extracting it. By default run and qualify update the app in place. Both check the installed APK hash. Use `--no-install` to require an exact existing install.
+Use a stock ARM64 phone with API 34 or later. Only the [tested device](qualification.md) has execution evidence. The APK is about 359 MB. Allow space for the extracted Linux image (around 974 MiB), compiler caches, build outputs and previous image generations. The first Linux job expands the image. Direct jobs can run without extracting it. By default run and qualify update the app in place. Both check the installed APK hash. Use `--no-install` to require an exact existing install. `./hb beside` packages the last build again under the name `dev.hyperbionic.beside`. Adding `--beside` to run or qualify uses that copy and leaves an installed app and its data alone. The copy has its own image, so it needs the same space again.
 
 ## Add a project
 
@@ -49,7 +49,7 @@ A project needs its tools inside the image, since the app has no network permiss
 
 **Not included:** Rust, Clang, Java, Ruby, gdb, strace, zip and unzip, rsync, bc, makeinfo, curl and wget. There is no dpkg or apt, so a missing Debian package has to be added to [inputs.lock](../inputs.lock) and the image rebuilt. GCC's sanitizer libraries are absent, so `-fsanitize` does not link.
 
-The `tools` suite creates an Autotools, a CMake and a Meson project, each with a shared library, a threaded C++ program and tests, builds and installs them, and takes a Git repository through commit, merge, clone and fsck. Run it with `./hb run tools --serial "$ANDROID_SERIAL"`. These four jobs passed in a Linux VM with the same image and engine. They have not run on a phone yet.
+The `tools` suite creates an Autotools, a CMake and a Meson project, each with a shared library, a threaded C++ program and tests, builds and installs them, and takes a Git repository through commit, merge, clone and fsck. Run it with `./hb run tools --serial "$ANDROID_SERIAL"`. These four jobs passed in the app on the Pixel on [27 December](../results/pixel-20261227.md#project-runs).
 
 Git writes objects by renaming them into place (`core.createObject = rename` in the image). Android refuses hard links to apps, and with those refused in the VM, emulating one per object made a commit of 2,404 files take 41% longer than native. Renaming took 5% longer.
 

@@ -1,6 +1,6 @@
 # Stock Android qualification · 26 December 2026
 
-**These results are for the APK `a5155eb2…`.** The launcher, job record, Linux engine and image have changed since, and that build has not run on a phone. [What changed and how it measures in a VM](performance.md#is-it-under-10).
+**A newer build was qualified on 27 December.** It passed all 45 functional and diagnostic jobs and failed four of six timed cases in both runs. [Results](../results/pixel-20261227.md) · [What they mean](performance.md#is-it-under-10). What follows is for the older APK `a5155eb2…`, whose control was slower, so the percentages of the two cannot be compared.
 
 **The final APK failed the 10% gate in the recorded run.** In the 60-pair qualification, direct execution passed compute and the eight-child command. Direct file traversal missed at p95. Linux passed compute and missed both file traversal and child launches. Keep direct execution as the default and Linux compatibility experimental. The real development workflows passed functional checks and still lack matched controls.
 

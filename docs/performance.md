@@ -2,7 +2,20 @@
 
 ## Is it under 10%?
 
-**On a phone: not shown.** The last phone run is from before the changes on this branch, and Linux file and program-start jobs failed it by a wide margin. The phone has not been connected since, so nothing below replaces the [recorded phone results](qualification.md).
+**On a phone: no.** On 27 December a build with nearly all of this branch ran the 60-pair qualification on the Pixel, twice per route. Compute passed. File walks and eight child programs failed on both routes, in both runs.
+
+| In the app on the Pixel | Median ms, native → managed, first run | Overhead | Repeat | Within 10% |
+| --- | ---: | ---: | ---: | --- |
+| Direct, 256 files | 8.45 → 10.77 | +27.4% | +24.1% | No |
+| Direct, eight children | 13.09 → 14.87 | +13.5% | +16.1% | No |
+| Direct, compute | 123.80 → 126.03 | +1.8% | +0.9% | Yes |
+| Linux, 256 files | 9.29 → 12.97 | +39.6% | +37.8% | No |
+| Linux, eight children | 12.00 → 22.71 | +89.4% | +96.5% | No |
+| Linux, compute | 123.32 → 126.93 | +2.9% | +1.3% | Yes |
+
+[All numbers and logs](../results/pixel-20261227.md). About 2 ms of every managed job was the wait for its record to reach storage. Since then only the first of several jobs waits for that. This change has run in the app but **has not been timed**. It should bring the direct jobs near the limit. It cannot bring the Linux children there.
+
+**Real builds on a phone: not known.** They run and give the right results, but a stock phone cannot run the same Linux programs without the engine, so there is nothing to compare them with.
 
 **In a Linux VM: yes for real builds, no for commands that do almost nothing but start programs.** The table compares the changed engine with a plain `chroot` into the same files, which is the same work without an engine. Each row has 20 alternating pairs. Both numbers must be within 10%.
 
