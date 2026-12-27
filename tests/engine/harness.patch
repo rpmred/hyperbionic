@@ -90,7 +90,7 @@
  
 --- orig/tawcroot/tests/hosted/test_fastcall.c
 +++ mine/tawcroot/tests/hosted/test_fastcall.c
-@@ -0,0 +1,203 @@
+@@ -0,0 +1,206 @@
 +/* tawcroot_fast_call (fastcall.h) off a directory's fd: if it answers, then
 + * as the handler does, also where a name is not the rootfs's own file.
 + * (test_path_fuzz.c compares ordinary directories with the kernel.) */
@@ -154,7 +154,8 @@
 +				      O_RDONLY | O_CLOEXEC, 0);
 +	long want = th_sys(TAWC_SYS_openat, dirfd, name, O_RDONLY | O_CLOEXEC,
 +			   0, 0, 0);
-+	if (r.done) test_int_eq(r.rv < 0 ? r.rv : 0, want < 0 ? want : 0);
++	const long w = want < 0 ? want : 0, g = r.rv < 0 ? r.rv : 0;
++	if (r.done) test_int_eq(g, w);
 +	if (r.done && r.rv >= 0) close((int)r.rv);
 +	if (want >= 0) close((int)want);
 +}
@@ -189,7 +190,8 @@
 +	snprintf(p, sizeof p, "%s/usr/share/deep/er", v.root);
 +	test_true(rh_mkdir_p(p, 0755));
 +	snprintf(p, sizeof p, "%s/etc/fifo", v.root);
-+	test_int_eq(mkfifo(p, 0600), 0);
++	/* (Android's shell may not make one.) */
++	const bool fifos = mkfifo(p, 0600) == 0;
 +	snprintf(p, sizeof p, "%s/etc/link", v.root);
 +	test_int_eq(symlink("/etc/probe", p), 0);
 +	th_add_bind(&v, "/usr/share/mnt");
@@ -221,7 +223,8 @@
 +	close((int)o.rv);
 +	/* An open that would wait: not. A link, more than a name: if so,
 +	 * rightly. */
-+	test_false(fast(TAWC_SYS_openat, etc, NAME("fifo"), O_RDONLY, 0).done);
++	if (fifos)
++		test_false(fast(TAWC_SYS_openat, etc, NAME("fifo"), O_RDONLY, 0).done);
 +	opens(test_ctx, etc, "link");
 +	(void)(agree(test_ctx, etc, "link"));
 +	(void)(agree(test_ctx, etc, ".."));
@@ -229,7 +232,7 @@
 +	(void)(agree(test_ctx, etc, "sub/"));
 +
 +	/* What was a plain file a moment ago is a FIFO, then a link. */
-+	for (int kind = 0; kind < 2; kind++) {
++	for (int kind = !fifos; kind < 2; kind++) {
 +		test_true(fast(TAWC_SYS_fstatat, etc, (long)name, (long)st0, 0).done);
 +		test_int_eq(th_sys(TAWC_SYS_unlinkat, etc, name, 0, 0, 0, 0), 0);
 +		test_int_eq(kind ? th_sys(TAWC_SYS_symlinkat, "/bin", etc, name,
