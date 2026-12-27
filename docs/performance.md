@@ -1,5 +1,48 @@
 # Where the Android time goes
 
+## Is it under 10%?
+
+**On a phone: not shown.** The last phone run is from before the changes on this branch, and Linux file and program-start jobs failed it by a wide margin. The phone has not been connected since, so nothing below replaces the [recorded phone results](qualification.md).
+
+**In a Linux VM: yes for real builds, no for commands that do almost nothing but start programs.** The table compares the changed engine with a plain `chroot` into the same files, which is the same work without an engine. Each row has 20 alternating pairs. Both numbers must be within 10%.
+
+| Job | Median ms, native → engine | Overhead | p95 ms, native → engine | Overhead | Within 10% |
+| --- | ---: | ---: | ---: | ---: | --- |
+| `configure` of GNU hello | 3,690 → 3,957 | +7.2% | 4,145 → 4,212 | +1.6% | Yes |
+| cJSON with CMake and Ninja | 1,879 → 1,939 | +3.2% | 1,923 → 1,958 | +1.8% | Yes |
+| zlib, configure and make | 2,520 → 2,559 | +1.6% | 2,810 → 2,759 | -1.8% | Yes |
+| Lua with make | 2,604 → 2,636 | +1.2% | 2,984 → 2,861 | -4.1% | Yes |
+| Four large C files with gcc | 858 → 860 | +0.2% | 884 → 867 | -1.9% | Yes |
+| Go program with an empty cache, first series | 3,348 → 3,414 | +2.0% | 3,416 → 3,894 | +14.0% | No |
+| The same, repeated alone | 3,073 → 3,122 | +1.6% | 3,116 → 3,147 | +1.0% | Yes |
+| Copy 2,404 files, `git add`, commit | 283 → 303 | +6.8% | 289 → 306 | +6.1% | Yes |
+| Python importing five large modules | 30.5 → 32.1 | +5.4% | 31.3 → 34.0 | +8.7% | Yes |
+| `git status` on that repository | 2.0 → 2.9 | +41.3% | 2.2 → 3.2 | +42.6% | No |
+| 200 `mkdir` from a shell loop | 34.3 → 42.8 | +24.7% | 39.3 → 48.2 | +22.7% | No |
+| 200 `true` from a shell loop | 19.1 → 23.7 | +24.3% | 19.7 → 24.6 | +24.8% | No |
+
+[Raw samples and commands](../results/vm-20261226-engine). The first Go series had two slow engine samples next to a slow native one, so I repeated it alone. Both are shown. `configure` starts hundreds of small programs and is the real build closest to the limit.
+
+The VM runs on an Apple laptop with Linux 6.8, 4 KiB pages and ext4. It says how much work the engine adds. It does not say how a phone's kernel, storage and slower cores weigh that work, and it leaves out the Android app's own share: starting the job, the job record and supervision.
+
+**What the earlier percentages hid.** Every job used to pay 50 to 150 ms for copying the app process, on both sides of the comparison. Against a control without that copy, the same two Linux jobs were about 340% over, not 15% to 39%. The app and its control now both start jobs without copying it. Phone percentages for tiny jobs will therefore look worse than the old ones even though each job finishes sooner.
+
+### What changed
+
+| Cost before | Now |
+| --- | --- |
+| Job start copied the whole app process, 50 to 150 ms | Started without the copy, as in the [experiment below](#1-starting-a-process-from-the-android-worker-is-expensive) |
+| Three syncs per job for a marker file, about 8 ms at the median | One sync, in a [checksummed record](../app/src/dev/hyperbionic/lab/Journal.java) |
+| Each path, open and stat stopped the program and walked the path again | Most need no stop and no walk. [How](engine.md) |
+| Each program start rebuilt the engine's state | The state is handed on |
+| One emulated hard link per Git object | Git renames instead |
+
+### What is still over
+
+A program that does nothing costs about 23 µs more to start than its native 95 µs. `git status` on a small repository takes 2.9 ms instead of 2.0. A job made only of such commands stays 25% to 40% over. This is the cost of loading the engine again in every new program, and I found no further large piece to remove.
+
+## The investigation of 26 December, before these changes
+
 **Decision for the next investment.** Fund the launcher and workspace work first. Keep the 8% target and 10% hard ceiling for both median and p95. The Pixel can finish individual jobs much sooner than the first measurements suggested. It also exposed a much bigger relative gap on short jobs. A general Linux implementation within that gap is unproven.
 
 [Reproduce the experiments](../diagnostics/README.md) · [Unmodified lab qualification](qualification.md) · [Engineering plan](../SOLUTION.md)
