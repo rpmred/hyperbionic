@@ -10,21 +10,30 @@ import java.util.zip.CRC32;
 
 /**
  * Says durably whether a job may have been cut short. Two pages of one file take turns, so
- * the record before the newest is never the one being written. A job starts only once its
- * record is on storage. Its end is written without waiting for storage: that survives the
- * death of the app, and if power is lost first the job counts as cut short, which is also
- * when files it wrote may be missing. Any page that is damaged or out of turn counts too.
+ * the record before the newest is never the one being written.
+ *
+ * A job starts only once storage holds a record that isn't idle. Only the first of several
+ * jobs has to wait for that: between them the record names this boot of the device instead.
+ * That survives the death of the app. After a loss of power it counts as cut short, like the
+ * record of a job, so it doesn't matter which of the two got to storage. Once no more jobs
+ * follow, settle() makes the record idle, also without waiting: if power is lost first, the
+ * last job counts as cut short, which is also when files it wrote may be missing. Any page
+ * that is damaged or out of turn counts too.
  */
 final class Journal implements Closeable {
     static final String NAME = "jobs";
     private static final int PAGE = 4096, HEADER = 24, MAX_ID = 256;
     private static final long MAGIC = 0x48424a4f42530001L;
-    private static final int IDLE = 1, ACTIVE = 2;
+    private static final int IDLE = 1, ACTIVE = 2, BETWEEN = 3;
     private final FileChannel file;
+    private final String boot;
     private long last;
+    /** Storage holds a record since the last idle one, so no idle one can be the newest there. */
+    boolean open;
 
-    private Journal(FileChannel channel) {
+    private Journal(FileChannel channel, String boot) {
         file = channel;
+        this.boot = boot;
     }
 
     private static ByteBuffer page(long turn, int state, String id) {
@@ -57,11 +66,14 @@ final class Journal implements Closeable {
         }
     }
 
-    /** Throws Interrupted unless every job recorded there is known to have ended. */
-    static Journal open(Path path) throws IOException {
+    /**
+     * Throws Interrupted unless every job recorded there is known to have ended. `boot` is
+     * different each time the device starts.
+     */
+    static Journal open(Path path, String boot) throws IOException {
         FileChannel c = FileChannel.open(path, StandardOpenOption.READ, StandardOpenOption.WRITE);
         try {
-            Journal journal = new Journal(c);
+            Journal journal = new Journal(c, boot);
             journal.load();
             return journal;
         } catch (IOException | RuntimeException e) {
@@ -88,7 +100,7 @@ final class Journal implements Closeable {
             states[i] = b.getInt();
             int size = b.getInt();
             if (magic != MAGIC || b.getInt(PAGE - 4) != sum || turns[i] < 0 || turns[i] % 2 != i
-                || size < 0 || size > MAX_ID || (states[i] != IDLE && states[i] != ACTIVE))
+                || size < 0 || size > MAX_ID || states[i] < IDLE || states[i] > BETWEEN)
                 throw new Interrupted("job record damaged");
             ids[i] = new String(b.array(), HEADER, size, StandardCharsets.UTF_8);
         }
@@ -97,17 +109,31 @@ final class Journal implements Closeable {
         int newest = turns[0] > turns[1] ? 0 : 1;
         if (states[newest] == ACTIVE)
             throw new Interrupted(ids[newest]);
+        if (states[newest] == BETWEEN && !ids[newest].equals(boot))
+            throw new Interrupted("device stopped right after a job");
+        open = states[newest] == BETWEEN;
         last = turns[newest];
     }
 
     void begin(String id) throws IOException {
         write(file, page(last + 1, ACTIVE, id), last + 1);
-        file.force(false);
+        if (!open)
+            file.force(false);
+        open = true;
         last++;
     }
 
     void end() throws IOException {
+        write(file, page(last + 1, BETWEEN, boot), last + 1);
+        last++;
+    }
+
+    /** No job is running, and none is about to. */
+    void settle() throws IOException {
+        if (!open)
+            return;
         write(file, page(last + 1, IDLE, ""), last + 1);
+        open = false;
         last++;
     }
 

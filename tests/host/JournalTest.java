@@ -13,8 +13,14 @@ final class JournalTest {
             throw new AssertionError(what);
     }
 
+    private static final String BOOT = "one boot";
+
     private static String state(Path p) throws IOException {
-        try (Journal j = Journal.open(p)) {
+        return state(p, BOOT);
+    }
+
+    private static String state(Path p, String boot) throws IOException {
+        try (Journal j = Journal.open(p, boot)) {
             return "ended";
         } catch (Journal.Interrupted e) {
             return e.getMessage();
@@ -25,6 +31,59 @@ final class JournalTest {
         Path p = dir.resolve(Journal.NAME);
         Journal.create(p);
         return p;
+    }
+
+    /**
+     * Any mix of the pages written since the last sync can be what storage holds. From the
+     * start of a job until the record is idle again, no mix may pass for an orderly end.
+     */
+    private static void powerLoss(Path dir) throws IOException {
+        Path p = fresh(dir);
+        Random random = new Random(1);
+        // For each page, what may be on storage.
+        List<Set<ByteBuffer>> pages = List.of(new HashSet<>(), new HashSet<>());
+        int syncs = 0, orderly = 0;
+        try (Journal j = Journal.open(p, BOOT)) {
+            boolean idle = true;
+            for (int step = 0; step < 400; step++) {
+                boolean waits = step % 2 == 0 && !j.open;
+                if (step % 2 == 0) {
+                    j.begin("job");
+                    idle = false;
+                } else {
+                    j.end();
+                    if (random.nextInt(4) == 0) {
+                        note(p, pages);
+                        j.settle();
+                        idle = true;
+                    }
+                }
+                if (waits) {
+                    syncs++;
+                    for (Set<ByteBuffer> page : pages) page.clear();
+                }
+                note(p, pages);
+                byte[] now = Files.readAllBytes(p);
+                check(state(p).equals(step % 2 == 0 ? "job" : "ended"), "app died in step " + step);
+                for (ByteBuffer first : pages.get(0))
+                    for (ByteBuffer second : pages.get(1)) {
+                        byte[] mix = Arrays.copyOf(first.array(), 8192);
+                        System.arraycopy(second.array(), 0, mix, 4096, 4096);
+                        Files.write(p, mix);
+                        boolean ended = state(p, "another boot").equals("ended");
+                        check(idle || !ended, "power lost in step " + step);
+                        orderly += ended ? 1 : 0;
+                    }
+                Files.write(p, now);
+            }
+        }
+        check(syncs > 20 && syncs < 100 && orderly > 0, syncs + " syncs, " + orderly + " orderly");
+    }
+
+    private static void note(Path p, List<Set<ByteBuffer>> pages) throws IOException {
+        byte[] now = Files.readAllBytes(p);
+        for (int i = 0; i < 2; i++)
+            pages.get(i).add(ByteBuffer.wrap(Arrays.copyOfRange(now, i * 4096, (i + 1) * 4096)));
     }
 
     private static void kill(Path dir, String phase) throws Exception {
@@ -39,7 +98,7 @@ final class JournalTest {
 
     public static void main(String[] args) throws Exception {
         if (args.length == 2) {
-            Journal j = Journal.open(Path.of(args[1]));
+            Journal j = Journal.open(Path.of(args[1]), BOOT);
             for (String id : new String[] {"first", "second"}) {
                 j.begin(id);
                 j.end();
@@ -57,7 +116,7 @@ final class JournalTest {
         // What storage may hold after each step, if some of the unsynced pages got there.
         List<byte[]> after = new ArrayList<>();
         after.add(Files.readAllBytes(p));
-        try (Journal j = Journal.open(p)) {
+        try (Journal j = Journal.open(p, BOOT)) {
             for (int i = 0; i < 6; i++) {
                 j.begin("job" + i);
                 after.add(Files.readAllBytes(p));
@@ -108,6 +167,7 @@ final class JournalTest {
         System.arraycopy(good, 4096, swapped, 0, 4096);
         Files.write(p, swapped);
         check(state(p).equals("job record damaged"), "swapped");
+        powerLoss(dir);
         kill(dir, "during");
         kill(dir, "between");
         System.out.println("journal=ok");
