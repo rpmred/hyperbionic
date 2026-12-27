@@ -199,12 +199,24 @@ uint32_t tawcroot_pathcache_sum(const struct tawcroot_pc_names *names)
 	return names_gen(names->id, names->n);
 }
 
-/* Two-way: `i` and its neighbour, past the header. */
-static uint32_t slot(uint64_t h, int way)
+/* Where an entry may be: two neighbours anywhere past the header, and
+ * before those, for a short key, two in the table's first 64 KiB, which
+ * a process gets with one page fault: what every program start looks up is
+ * short, and among the first to come. */
+#define HOT_SLOTS 256u
+#define HOT_KEY   40u
+
+static int ways(size_t n)
 {
-	uint32_t i = (uint32_t)(h >> 7) & (SLOTS - 1);
+	return n <= HOT_KEY ? 4 : 2;
+}
+
+static struct pc_entry *slot(uint64_t h, size_t n, int way)
+{
+	const uint32_t slots = ways(n) - way > 2 ? HOT_SLOTS : SLOTS;
+	uint32_t i = (uint32_t)(h >> 7) & (slots - 1);
 	if (i < HEADER_SLOTS) i += HEADER_SLOTS;
-	return i ^ (uint32_t)way;
+	return &g_tab[i ^ (uint32_t)(way & 1)];
 }
 
 static uint64_t entry_sum(uint64_t kh, const char *res, size_t rn,
@@ -227,8 +239,8 @@ long tawcroot_pathcache_get(const char *key, size_t n, char *out, size_t cap,
 	}
 	if (!g_tab || n >= TAWCROOT_PC_DATA) return -1;
 	uint64_t kh = hash(key, n, salt());
-	for (int way = 0; way < 2; way++) {
-		const struct pc_entry *e = &g_tab[slot(kh, way)];
+	for (int way = 0; way < ways(n); way++) {
+		const struct pc_entry *e = slot(kh, n, way);
 		size_t rn = e->rlen, at = n;
 		if (rn == SAME) {
 			rn = n;
@@ -282,12 +294,15 @@ void tawcroot_pathcache_put(const char *key, size_t n, uint32_t now,
 	uint32_t gen = names_gen(names.id, names.n);
 	if (tawcroot_pathcache_now() != now) return;
 	uint64_t kh = hash(key, n, salt());
-	struct pc_entry *e = &g_tab[slot(kh, 0)];
-	/* Keep a live neighbour if this one is stale. */
-	if (!(e->klen == n && memcmp(e->data, key, n) == 0) && live(e)) {
-		struct pc_entry *o = &g_tab[slot(kh, 1)];
-		if ((kh & 1) || !live(o)) e = o;
+	/* The first stale one, else its own, else one of the last two. */
+	struct pc_entry *e = 0, *own = 0;
+	const int nw = ways(n);
+	for (int way = 0; way < nw && !e; way++) {
+		struct pc_entry *o = slot(kh, n, way);
+		if (!live(o)) e = o;
+		else if (o->klen == n && memcmp(o->data, key, n) == 0) own = o;
 	}
+	if (!e) e = own ? own : slot(kh, n, nw - 1 - (int)(kh & 1));
 	__atomic_store_n(&e->sum, 0, __ATOMIC_RELAXED);
 	e->klen = (uint8_t)n;
 	e->rlen = same ? (uint8_t)SAME : (uint8_t)rn;

@@ -30,7 +30,7 @@ uint32_t tawcroot_view_seq(void);
 uint64_t tawcroot_view_hash(uint64_t (*h)(const char *, size_t, uint64_t));
 
 /* Kernel-canonical host path of the current root. */
-extern char   tawcroot_rootfs_host_path[4096];
+extern char  *tawcroot_rootfs_host_path;
 extern size_t tawcroot_rootfs_host_path_len;
 
 /* The whole root view is read-only (the guest chrooted into an RO
@@ -126,6 +126,16 @@ tawcroot_path_result tawcroot_path_translate(const char *guest_path,
 /* Bind table, one entry per `-b src:dst[:ro]`. Fixed size: no malloc
  * reachable from the handler. */
 #define TAWCROOT_MAX_BINDS 32
+
+/* The process-wide paths (tawcroot_*_host_path, tawcroot_guest_exe_path)
+ * have a buffer of TAWCROOT_HOST_PATH_MAX each. Every guest exec writes
+ * them all, so short ones go side by side on one page instead: `*slot` is
+ * pointed at the place, one per `which`. As tawc_str_copy otherwise. */
+#define TAWCROOT_HOST_PATH_MAX 4096
+enum tawcroot_kept { TAWC_KEPT_ROOTFS, TAWC_KEPT_EXE, TAWC_KEPT_SELF,
+		     TAWC_KEPT_STORE, TAWC_KEPT_COUNT_ };
+long tawcroot_keep_path(char **slot, enum tawcroot_kept which,
+			const char *path);
 
 struct tawcroot_bind {
 	int    src_fd;     /* O_PATH | O_DIRECTORY of the host src, reserved */
@@ -277,7 +287,7 @@ long tawcroot_open_exec(const char *guest_path, struct stat *st, char *exe,
  * exe: $ORIGIN lookups, argv[0] checks and prefix discovery (Firefox,
  * glibc) need it. Set before the filter / loader jump; afterwards part
  * of the root view, which chroot re-anchors. */
-extern char   tawcroot_guest_exe_path[4096];
+extern char  *tawcroot_guest_exe_path;
 extern size_t tawcroot_guest_exe_path_len;
 
 /* Stash `path` canonicalized through the view (NULL clears it). */
@@ -299,7 +309,7 @@ void tawcroot_guest_exe_reanchor(const char *new_root);
 /* libtawcroot's own host path, so a /proc/self/fd/<n> readlink landing
  * on it (glibc realpath("/proc/self/exe")) can be substituted too.
  * Empty when the readlink failed: no substitution. */
-extern char   tawcroot_self_host_path[4096];
+extern char  *tawcroot_self_host_path;
 extern size_t tawcroot_self_host_path_len;
 
 /* Both from an exec that carried them. */

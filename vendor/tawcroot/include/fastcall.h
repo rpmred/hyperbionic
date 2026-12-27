@@ -58,3 +58,9 @@ void tawcroot_cwd_changes(void);
 /* getdents64 as its handler does it, called from anywhere; a lot of stack
  * only if an entry must be hidden or retyped. */
 long tawcroot_getdents(int fd, void *buf, unsigned int count);
+
+/* tawcroot_open_exec() of a path the cache knows to be no more than a
+ * file's; else -EAGAIN. */
+struct stat;
+long tawcroot_quick_open_exec(const char *path, struct stat *st, char *exe,
+			      size_t cap);

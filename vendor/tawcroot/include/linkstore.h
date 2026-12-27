@@ -44,7 +44,7 @@ extern int tawcroot_store_link_fd;
 /* Canonical host path of the store dir (…/distros/<id>/tawcroot),
  * ferried through exec_state: a guest chroot changes the view, never
  * the store. Empty = OFF. */
-extern char   tawcroot_store_host_path[4096];
+extern char  *tawcroot_store_host_path;
 extern size_t tawcroot_store_host_path_len;
 
 /* st_dev of the open store (0 while closed): cheap early-out for

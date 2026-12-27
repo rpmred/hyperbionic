@@ -22,7 +22,8 @@
 /* State                                                               */
 
 int    tawcroot_store_link_fd            = -1;
-char   tawcroot_store_host_path[4096]    = {0};
+static char g_store_path_long[TAWCROOT_HOST_PATH_MAX];
+char  *tawcroot_store_host_path          = g_store_path_long;
 size_t tawcroot_store_host_path_len      = 0;
 unsigned long tawcroot_store_dev         = 0;
 
@@ -763,7 +764,7 @@ static void canonicalise_store_path(void)
 		buf[pos++] = path[i];
 	}
 	buf[pos] = 0;
-	if (tawc_str_copy(path, sizeof tawcroot_store_host_path, buf) > 0)
+	if (tawc_str_copy(path, TAWCROOT_HOST_PATH_MAX, buf) > 0)
 		tawcroot_store_host_path_len = pos;
 }
 
@@ -781,7 +782,7 @@ void tawcroot_linkstore_configure(const char *store_host_path)
 
 	if (!store_host_path || store_host_path[0] != '/') return;
 	long n = tawc_str_copy(tawcroot_store_host_path,
-			       sizeof tawcroot_store_host_path,
+			       TAWCROOT_HOST_PATH_MAX,
 			       store_host_path);
 	if (n <= 0) return;
 	tawcroot_store_host_path_len = (size_t)n;
@@ -824,8 +825,8 @@ void tawcroot_linkstore_export(struct tawcroot_store_fds *out)
 void tawcroot_linkstore_adopt(const char *path,
 			      const struct tawcroot_store_fds *in)
 {
-	long n = tawc_str_copy(tawcroot_store_host_path,
-			       sizeof tawcroot_store_host_path, path);
+	long n = tawcroot_keep_path(&tawcroot_store_host_path, TAWC_KEPT_STORE,
+				    path);
 	tawcroot_store_host_path_len = n > 0 ? (size_t)n : 0;
 	g_state = n > 0 ? in->state : TAWCROOT_STORE_OFF;
 	for (int i = 0; i < 4; i++)

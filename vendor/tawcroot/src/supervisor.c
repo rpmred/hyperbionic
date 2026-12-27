@@ -49,11 +49,11 @@ void tawcroot_supervisor_init(const struct tawcroot_supervisor_args *args)
 	 * reverse translation. Falls back to the given path without /proc.
 	 * Trailing slashes stripped for path.c's prefix match. */
 	{
-		char canon[sizeof tawcroot_rootfs_host_path];
+		char canon[TAWCROOT_HOST_PATH_MAX];
 		long rl = tawcroot_proc_fd_to_host_path(tawcroot_rootfs_fd,
 		                                        canon, sizeof canon);
 		long kn = tawc_str_copy(tawcroot_rootfs_host_path,
-		                        sizeof tawcroot_rootfs_host_path,
+		                        TAWCROOT_HOST_PATH_MAX,
 		                        rl > 0 ? canon : args->rootfs_host_path);
 		size_t k = kn > 0 ? (size_t)kn : 0;
 		while (k > 1 && tawcroot_rootfs_host_path[k - 1] == '/') k--;

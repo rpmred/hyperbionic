@@ -424,6 +424,30 @@ static NOINLINE struct tawc_fast_ret fast_open(int dirfd, const char *g, int fla
 	return finish(tawc_openat(p.root_fd, p.res, flags, mode));
 }
 
+long tawcroot_quick_open_exec(const char *path, struct stat *st, char *exe,
+			      size_t cap)
+{
+	struct fpath p;
+	if (!resolve(&p, AT_FDCWD, path, 1) || !p.known || !p.plain || p.dir ||
+	    p.bound || !same_view(&p))
+		return TAWC_EAGAIN;
+	const size_t n = tawc_strlen(p.res);
+	if (exe && n + 2 > cap) return TAWC_EAGAIN;
+	long fd = tawc_openat(p.root_fd, p.res, O_RDONLY | O_CLOEXEC, 0);
+	/* Errors are for the slow way to look into. */
+	if (fd < 0) return TAWC_EAGAIN;
+	if (TAWC_RAW(TAWC_SYS_fstat, fd, (long)st, 0, 0, 0, 0) != 0 ||
+	    !S_ISREG(st->st_mode) || !st->st_nlink) {
+		tawc_close((int)fd);
+		return TAWC_EAGAIN;
+	}
+	if (exe) {
+		exe[0] = '/';
+		memcpy(exe + 1, p.res, n + 1);
+	}
+	return fd;
+}
+
 /* The handler itself, called here: no trap, but as in one all signals are
  * blocked. It takes some 4 KiB of stack, which only a program's own one,
  * the kernel's to grow, surely has; other stacks leave it to the trap. */

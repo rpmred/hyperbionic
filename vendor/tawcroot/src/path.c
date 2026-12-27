@@ -10,6 +10,7 @@
 #include <sys/stat.h>
 
 #include "errno_neg.h"
+#include "fastcall.h"
 #include "fdtab.h"
 #include "io.h"
 #include "linkstore.h"
@@ -26,19 +27,46 @@
 
 int    tawcroot_rootfs_fd               = -1;
 int    tawcroot_root_ro                 = 0;
-char   tawcroot_rootfs_host_path[4096]  = {0};
+static char g_long[3][TAWCROOT_HOST_PATH_MAX];
+char  *tawcroot_rootfs_host_path        = g_long[0];
 size_t tawcroot_rootfs_host_path_len    = 0;
 
-char   tawcroot_guest_exe_path[4096]    = {0};
+char  *tawcroot_guest_exe_path          = g_long[1];
 size_t tawcroot_guest_exe_path_len      = 0;
 
-char   tawcroot_self_host_path[4096]    = {0};
+char  *tawcroot_self_host_path          = g_long[2];
 size_t tawcroot_self_host_path_len      = 0;
+
+static char g_kept[TAWC_KEPT_COUNT_][160];
+
+long tawcroot_keep_path(char **slot, enum tawcroot_kept which,
+			const char *path)
+{
+	long n = tawc_str_copy(g_kept[which], sizeof g_kept[which], path);
+	if (n < 0) return tawc_str_copy(*slot, TAWCROOT_HOST_PATH_MAX, path);
+	*slot = g_kept[which];
+	return n;
+}
+
+/* Before anything else writes either of the two that change later: back to
+ * the buffer with room for any. Readers see the same string all along. */
+static void unkeep(char **slot, enum tawcroot_kept which, char *room)
+{
+	if (*slot != g_kept[which]) return;
+	memcpy(room, g_kept[which], sizeof g_kept[which]);
+	__atomic_store_n(slot, room, __ATOMIC_RELEASE);
+}
+
+static void unkeep_exe(void)
+{
+	unkeep(&tawcroot_guest_exe_path, TAWC_KEPT_EXE, g_long[1]);
+}
 
 void tawcroot_set_guest_exe_path(const char *path)
 {
+	unkeep_exe();
 	char  *exe = tawcroot_guest_exe_path;
-	size_t cap = sizeof tawcroot_guest_exe_path;
+	size_t cap = TAWCROOT_HOST_PATH_MAX;
 	long   n   = -1;
 	exe[0] = 0;
 	/* What the kernel would report under a real chroot: the canonical
@@ -73,10 +101,11 @@ void tawcroot_set_guest_exe(int fd, const char *path)
 {
 	struct stat st;
 	long n = -1;
+	unkeep_exe();
 	if (TAWC_RAW(TAWC_SYS_fstat, fd, (long)&st, 0, 0, 0, 0) == 0 &&
 	    st.st_nlink > 0)
 		n = tawcroot_fd_to_guest_abs(fd, tawcroot_guest_exe_path,
-					     sizeof tawcroot_guest_exe_path);
+					     TAWCROOT_HOST_PATH_MAX);
 	if (n > 0)
 		tawcroot_guest_exe_path_len = (size_t)n;
 	else
@@ -85,11 +114,10 @@ void tawcroot_set_guest_exe(int fd, const char *path)
 
 void tawcroot_adopt_self_and_exe(const char *self, const char *exe)
 {
-	long n = tawc_str_copy(tawcroot_self_host_path,
-			       sizeof tawcroot_self_host_path, self);
+	long n = tawcroot_keep_path(&tawcroot_self_host_path, TAWC_KEPT_SELF,
+				    self);
 	tawcroot_self_host_path_len = n > 0 ? (size_t)n : 0;
-	n = tawc_str_copy(tawcroot_guest_exe_path,
-			  sizeof tawcroot_guest_exe_path, exe);
+	n = tawcroot_keep_path(&tawcroot_guest_exe_path, TAWC_KEPT_EXE, exe);
 	tawcroot_guest_exe_path_len = n > 0 ? (size_t)n : 0;
 }
 
@@ -97,11 +125,11 @@ void tawcroot_init_self_host_path(void)
 {
 	long n = tawc_readlinkat(AT_FDCWD, "/proc/self/exe",
 				 tawcroot_self_host_path,
-				 sizeof tawcroot_self_host_path - 1);
+				 TAWCROOT_HOST_PATH_MAX - 1);
 	/* Exact-fit means possibly truncated; a truncated path would
 	 * false-match prefixes in the /proc/self/exe substitution, so
 	 * treat it like failure (substitution just never fires). */
-	if (n < 0 || (size_t)n >= sizeof tawcroot_self_host_path - 1) {
+	if (n < 0 || (size_t)n >= TAWCROOT_HOST_PATH_MAX - 1) {
 		tawcroot_self_host_path[0]   = 0;
 		tawcroot_self_host_path_len  = 0;
 		return;
@@ -169,11 +197,11 @@ static uint32_t g_view_backed;  /* odd seq whose old view g_view_bak holds */
 static struct {
 	int         rootfs_fd, root_ro;
 	size_t      host_len, n_binds;
-	char        host[sizeof tawcroot_rootfs_host_path];
+	char        host[TAWCROOT_HOST_PATH_MAX];
 	struct tawcroot_bind binds[TAWCROOT_MAX_BINDS];
 	const void *memo;
 	size_t      exe_len;
-	char        exe[sizeof tawcroot_guest_exe_path];
+	char        exe[TAWCROOT_HOST_PATH_MAX];
 } g_view_bak;
 
 static void view_repair(void)
@@ -256,6 +284,8 @@ void tawcroot_view_write_begin(void)
 		}
 		__atomic_fetch_sub(tawc_seq_writers, 1, __ATOMIC_SEQ_CST);
 	}
+	unkeep(&tawcroot_rootfs_host_path, TAWC_KEPT_ROOTFS, g_long[0]);
+	unkeep_exe();
 	g_view_bak.rootfs_fd = tawcroot_rootfs_fd;
 	g_view_bak.root_ro   = tawcroot_root_ro;
 	g_view_bak.host_len  = tawcroot_rootfs_host_path_len;
@@ -517,8 +547,8 @@ long tawcroot_view_export(struct tawcroot_view_fds *out, char *strs, size_t cap)
 int tawcroot_view_adopt(const struct tawcroot_view_fds *in,
 			const char *const *strs)
 {
-	long n = tawc_str_copy(tawcroot_rootfs_host_path,
-			       sizeof tawcroot_rootfs_host_path, strs[0]);
+	long n = tawcroot_keep_path(&tawcroot_rootfs_host_path,
+				    TAWC_KEPT_ROOTFS, strs[0]);
 	if (n <= 0 || in->n_binds > TAWCROOT_MAX_BINDS ||
 	    tawcroot_fd_adopt(in->rootfs_fd) < 0)
 		return 0;
@@ -727,6 +757,8 @@ long tawcroot_open_in_view(const char *guest_path)
 long tawcroot_open_exec(const char *guest_path, struct stat *st, char *exe,
 			size_t cap)
 {
+	long q = tawcroot_quick_open_exec(guest_path, st, exe, cap);
+	if (q != TAWC_EAGAIN) return q;
 	TAWCROOT_PATH_SCRATCH_AUTO(scratch);
 	char *suffix = scratch->buf[0];
 	tawcroot_path_result r = tawcroot_path_translate(

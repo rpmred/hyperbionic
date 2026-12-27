@@ -59,18 +59,27 @@ _Static_assert(TAWCROOT_EXEC_STATE_MAX_BINDS == TAWCROOT_MAX_BINDS,
  * successful execveat never returns to clean up in the memory it
  * shares with its parent, so the slot is released before commit. */
 struct exec_scratch {
-	char path[EXEC_PATH_MAX];
+	/* exec_direct()'s own come first and close together: most execs are
+	 * a new fork child's, to which each page written is a copy. */
+	int n_sb;
+	struct { const char *interp, *arg; } sb[TAWC_SHEBANG_MAX_DEPTH + 1];
+	struct tawc_loader_image img;
+	struct tawcroot_exec_direct st;
+	_Alignas(16) uint8_t pbuf[TAWC_LOADER_PHDR_MAX];
+	/* Its strings and envp one after the other in `dir`, of which
+	 * `used` is taken; each has room for the longest. */
+	size_t     used;
+	char      *exe, *interp, *strs;
+	uintptr_t *envp;
+	_Alignas(16) char dir[3 * EXEC_PATH_MAX + 2 * DIRECT_MAX + 16];
+	char      path[EXEC_PATH_MAX];
+	uintptr_t argv[DIRECT_MAX / sizeof(uintptr_t)];
+	char shebang[TAWC_SHEBANG_MAX_DEPTH + 1][TAWC_SHEBANG_BUF];
 	char resolved[RESOLVED_MAX];
 	/* Pointer arrays and strings, so the walks don't evict each
 	 * other's page. */
 	struct tawc_guest_reader ptr_reader;
 	struct tawc_guest_reader str_reader;
-	struct tawc_loader_image img;
-	uint8_t pbuf[TAWC_LOADER_PHDR_MAX];
-	char interp[EXEC_PATH_MAX];
-	char shebang[TAWC_SHEBANG_MAX_DEPTH + 1][TAWC_SHEBANG_BUF];
-	struct { const char *interp, *arg; } sb[TAWC_SHEBANG_MAX_DEPTH + 1];
-	int n_sb;
 	const char   *bind_src[TAWCROOT_MAX_BINDS];
 	const char   *bind_dst[TAWCROOT_MAX_BINDS];
 	unsigned char bind_ro[TAWCROOT_MAX_BINDS];
@@ -80,19 +89,14 @@ struct exec_scratch {
 	int           out_fd;
 	size_t        out_off, out_n;
 	uint8_t       out[4096];
-	/* exec_direct() */
-	char      exe[EXEC_PATH_MAX];
-	char      strs[DIRECT_MAX];
-	uintptr_t envp[DIRECT_MAX / sizeof(uintptr_t)];
-	uintptr_t argv[DIRECT_MAX / sizeof(uintptr_t)];
-	struct tawcroot_exec_direct st;
 };
 
 /* Two slots: an exec on each of two threads (or vfork children) at
  * once. Past that, and for slots a fork child inherited claimed from
  * its parent's other threads, a per-call mapping. */
 #define EXEC_SLOTS 2
-static struct exec_scratch g_slot[EXEC_SLOTS];
+/* src/hot.order has it right behind what every exec writes. */
+_Alignas(4096) static struct exec_scratch g_slot[EXEC_SLOTS];
 static uint8_t g_slot_busy[EXEC_SLOTS];
 
 /* A prepared exec: the state memfd (complete), the guest argv
@@ -126,8 +130,7 @@ static struct exec_scratch *scratch_get(void)
 			s = &g_slot[i];
 	}
 	if (!s) s = (struct exec_scratch *)anon_map(sizeof *s);
-	/* A reused slot's readers still cache an old exec's pages. */
-	if (s) s->ptr_reader.len = s->str_reader.len = 0;
+	if (s) s->used = 0;
 	return s;
 }
 
@@ -212,7 +215,8 @@ static long classify_elf(struct exec_scratch *s, int fd)
 {
 	long r = probe_elf(s, fd);
 	if (r < 0 || !s->img.interp_present) return r;
-	r = tawc_loader_read_interp(fd, &s->img, s->interp, sizeof s->interp);
+	s->interp = s->dir;
+	r = tawc_loader_read_interp(fd, &s->img, s->interp, EXEC_PATH_MAX);
 	if (r < 0) return r;
 	long ld = exec_open(s->interp);
 	if (ld < 0) return ld;
@@ -481,6 +485,8 @@ static long prepare(struct exec_scratch *s, const char *path,
 	/* (2) Count, then check the pointer budget (bprm_stack_limits). */
 	size_t limit = arg_budget();
 	size_t argc = 0, envc = 0;
+	/* A reused slot's readers still cache an old exec's pages. */
+	s->ptr_reader.len = s->str_reader.len = 0;
 	r = count_array(&s->ptr_reader, argv, limit / sizeof(void *), &argc);
 	if (r == 0)
 		r = count_array(&s->ptr_reader, envp, limit / sizeof(void *),
@@ -766,6 +772,7 @@ static long direct_classify(struct exec_scratch *s, int *fdp, int *ld_fd,
 				return TAWC_ENOEXEC;
 			long r = direct_mount_ok(*fdp, st);
 			if (r < 0) return r;
+			s->used += tawc_strlen(s->exe) + 1;
 			if (!s->img.interp_present) {
 				int shim = tawcroot_shim_open(*fdp, st,
 				                              TAWC_SHIM_PROGRAM);
@@ -774,6 +781,7 @@ static long direct_classify(struct exec_scratch *s, int *fdp, int *ld_fd,
 				*fdp = shim;
 				return 0;
 			}
+			s->interp = s->dir + s->used;
 			if (s->img.interp_offset < (uint64_t)n &&
 			    s->img.interp_size > 0 &&
 			    s->img.interp_size <= (uint64_t)n - s->img.interp_offset &&
@@ -783,8 +791,9 @@ static long direct_classify(struct exec_scratch *s, int *fdp, int *ld_fd,
 				       s->img.interp_size);
 			else
 				r = tawc_loader_read_interp(*fdp, &s->img, s->interp,
-				                            sizeof s->interp);
+				                            EXEC_PATH_MAX);
 			if (r < 0) return r;
+			s->used += tawc_strlen(s->interp) + 1;
 			break;
 		}
 		if ((size_t)n > TAWC_SHEBANG_BUF) n = TAWC_SHEBANG_BUF;
@@ -797,7 +806,7 @@ static long direct_classify(struct exec_scratch *s, int *fdp, int *ld_fd,
 		s->n_sb = depth + 1;
 		if (!*s->sb[depth].interp) return TAWC_EACCES;
 		long fd = tawcroot_open_exec(s->sb[depth].interp, st, s->exe,
-		                             sizeof s->exe);
+		                             EXEC_PATH_MAX);
 		if (fd < 0) return fd;
 		tawc_close(*fdp);
 		*fdp = (int)fd;
@@ -825,7 +834,7 @@ static long direct_classify(struct exec_scratch *s, int *fdp, int *ld_fd,
 static int direct_str(struct exec_scratch *s, size_t *at, const char *str)
 {
 	size_t n = tawc_strlen(str) + 1;
-	if (n > sizeof s->strs - *at) return 0;
+	if (n > DIRECT_MAX - *at) return 0;
 	memcpy(s->strs + *at, str, n);
 	*at += n;
 	return 1;
@@ -833,7 +842,7 @@ static int direct_str(struct exec_scratch *s, size_t *at, const char *str)
 
 /* Exec with everything on this frame, so that nothing of ours is in use
  * when the kernel has read it: a vfork child that succeeds never comes back
- * to release `s`. Pointers in argv/envp below `sizeof s->strs` are offsets
+ * to release `s`. Pointers in argv/envp below DIRECT_MAX are offsets
  * into strs. Releases `s`, and gets it back with `path` in it when the
  * kernel says E2BIG or can't find us (DECLINED). */
 static __attribute__((noinline))
@@ -848,7 +857,7 @@ long direct_commit(struct exec_scratch **sp, const char *const *guest_argv,
 	memcpy(strs, s->strs, slen);
 	for (size_t i = 0; i < np; i++) {
 		uintptr_t p = i < argc ? s->argv[i] : s->envp[i - argc];
-		if (p < sizeof s->strs && p) p += (uintptr_t)strs;
+		if (p < DIRECT_MAX && p) p += (uintptr_t)strs;
 		block[i] = p;
 	}
 	scratch_put(s);
@@ -888,15 +897,22 @@ long direct_exec(struct exec_scratch **sp, const char **path,
 	/* As in prepare(): our own /proc/self/exe is the guest's. */
 	if (tawc_starts_with(*path, "/proc/")) return DECLINED;
 
-	long argc = 0, envc = tawc_guest_ptrs(envp, s->envp,
-	                                      sizeof s->envp / sizeof s->envp[0]);
+	const size_t max_envc = DIRECT_MAX / sizeof(uintptr_t);
+	s->used = (s->used + 7) & ~(size_t)7;
+	s->envp = (uintptr_t *)(void *)(s->dir + s->used);
+	long argc = 0, envc = tawc_guest_ptrs(envp, s->envp, max_envc);
 	if (envc < 0) return DECLINED;
+	/* And ours behind them. */
+	size_t all_envc = (size_t)envc + 2 * tawcroot_n_binds + TAWC_ED_VIEW + 5;
+	if (all_envc > max_envc) return DECLINED;
+	s->used += all_envc * sizeof(uintptr_t);
+	s->exe = s->dir + s->used;
 	uintptr_t arg0;
 	if (tawc_copy_from_guest(&arg0, sizeof arg0, argv) < 0 || !arg0)
 		return DECLINED;
 
 	struct stat st;
-	long r = tawcroot_open_exec(*path, &st, s->exe, sizeof s->exe);
+	long r = tawcroot_open_exec(*path, &st, s->exe, EXEC_PATH_MAX);
 	if (r < 0) goto out;
 	exe_fd = (int)r;
 	r = direct_classify(s, &exe_fd, &ld_fd, &st);
@@ -904,6 +920,7 @@ long direct_exec(struct exec_scratch **sp, const char **path,
 
 	/* Offsets into strs stand for its strings; 0 is none of them. */
 	size_t at = 1, start;
+	s->strs = s->dir + s->used;
 	s->strs[0] = 0;
 	r = DECLINED;
 	start = at;
@@ -941,7 +958,7 @@ long direct_exec(struct exec_scratch **sp, const char **path,
 	off[n++] = (uint16_t)at;
 	if (!direct_str(s, &at, tawcroot_store_host_path)) goto out;
 	long vl = tawcroot_view_export(&d->view, s->strs + at,
-	                               sizeof s->strs - at);
+	                               DIRECT_MAX - at);
 	if (vl < 0) goto out;
 	for (size_t i = 0; i < 1 + 2 * (size_t)d->view.n_binds; i++) {
 		off[n++] = (uint16_t)at;
@@ -963,7 +980,7 @@ long direct_exec(struct exec_scratch **sp, const char **path,
 	tawcroot_linkstore_export(&d->store);
 	tawcroot_identity_get(&d->identity);
 	const size_t text = tawcroot_text_len(sizeof *d);
-	if (sizeof s->strs - at <= TAWCROOT_EXEC_DIRECT_MARK_LEN + text) goto out;
+	if (DIRECT_MAX - at <= TAWCROOT_EXEC_DIRECT_MARK_LEN + text) goto out;
 	off[n++] = (uint16_t)at;
 	memcpy(s->strs + at, TAWCROOT_EXEC_DIRECT_MARK,
 	       TAWCROOT_EXEC_DIRECT_MARK_LEN);
@@ -972,7 +989,7 @@ long direct_exec(struct exec_scratch **sp, const char **path,
 	at += text;
 	s->strs[at++] = 0;
 
-	if ((size_t)envc + n + 1 > sizeof s->envp / sizeof s->envp[0] ||
+	if ((size_t)envc + n + 1 > all_envc ||
 	    ((size_t)(argc + envc) + n + 1) * sizeof(uintptr_t) + at > DIRECT_MAX)
 		goto out;
 	for (size_t i = 0; i < n; i++) s->envp[envc++] = off[i];
@@ -1091,9 +1108,11 @@ long tawcroot_exec_fast(const char *path, const char *const *argv,
 	long r = DECLINED;
 	struct exec_scratch *s = scratch_get();
 	if (s) {
-		if (path && tawc_copy_string_from_guest(s->path, sizeof s->path,
-		                                        path) > 0) {
-			const char *p = s->path;
+		long n = path ? tawc_copy_string_from_guest(
+					s->dir, EXEC_PATH_MAX, path) : 0;
+		if (n > 0) {
+			const char *p = s->dir;
+			s->used = (size_t)n + 1;
 			r = direct_exec(&s, &p, argv, envp, mask);
 		}
 		if (r == DECLINED) scratch_put(s);
