@@ -22,7 +22,7 @@ public final class RuntimeService extends Service {
     private Workspace workspace;
     private String libs;
     static final int RUN = 1, STOP = 2;
-    private static final long SETTLE_MS = 250;
+    static final long SETTLE_MS = 250;
     private final Handler main = new Handler(Looper.getMainLooper());
     // These two are the queue's.
     private long lastEnd;
