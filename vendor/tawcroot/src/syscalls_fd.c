@@ -11,6 +11,7 @@
 #include "dirent_filter.h"
 #include "dispatch.h"
 #include "errno_neg.h"
+#include "fastcall.h"
 #include "fdtab.h"
 #include "io.h"
 #include "linkstore.h"
@@ -333,7 +334,10 @@ static long handle_fchdir(const tawcroot_syscall_args *args, ucontext_t *uc)
 	if (tawcroot_fd_is_reserved(fd)) return TAWC_EBADF;
 	/* An unsearchable directory is the DAC rescue's to open. */
 	tawcroot_rescue_note(fd, "");
-	return TAWC_RAW(TAWC_SYS_fchdir, fd, 0, 0, 0, 0, 0);
+	tawcroot_cwd_changes();
+	long rv = TAWC_RAW(TAWC_SYS_fchdir, fd, 0, 0, 0, 0, 0);
+	tawcroot_cwd_changes();
+	return rv;
 }
 
 static long handle_fcntl(const tawcroot_syscall_args *args, ucontext_t *uc)
@@ -364,20 +368,8 @@ static long handle_fcntl(const tawcroot_syscall_args *args, ucontext_t *uc)
  * rewrite. A batch with no DT_LNK/DT_UNKNOWN record needs neither and
  * costs nothing; else classification is one readlink, plus a store
  * probe (fstatat) while the store is LATENT. */
-static long handle_getdents64(const tawcroot_syscall_args *args,
-			      ucontext_t *uc)
+static long filter_dents(int fd, void *buf, unsigned int count, long n)
 {
-	(void)uc;
-	int fd = (int)args->a;
-	void *buf = (void *)(uintptr_t)args->b;
-	unsigned int count = (unsigned int)args->c;
-
-	long n = TAWC_RAW(TAWC_SYS_getdents64, fd, (long)buf,
-	                  (long)count, 0, 0, 0);
-	if (n <= 0 || tawcroot_n_reserved_fds == 0 ||
-	    !tawcroot_dirent_filter_may_filter(buf, n))
-		return n;
-
 	char self_path[32];
 	if (tawc_proc_fd_path(self_path, sizeof self_path, fd, 0) < 0)
 		return n;
@@ -419,6 +411,39 @@ static long handle_getdents64(const tawcroot_syscall_args *args,
 		             (long)count, 0, 0, 0);
 		if (n <= 0) return n;  /* true EOF (0) or error */
 	}
+}
+
+static int dents_as_they_are(const void *buf, long n)
+{
+	return n <= 0 || tawcroot_n_reserved_fds == 0 ||
+	       !tawcroot_dirent_filter_may_filter(buf, n);
+}
+
+static long handle_getdents64(const tawcroot_syscall_args *args,
+			      ucontext_t *uc)
+{
+	(void)uc;
+	int fd = (int)args->a;
+	void *buf = (void *)(uintptr_t)args->b;
+	unsigned int count = (unsigned int)args->c;
+	long n = TAWC_RAW(TAWC_SYS_getdents64, fd, (long)buf, (long)count,
+			  0, 0, 0);
+	return dents_as_they_are(buf, n) ? n : filter_dents(fd, buf, count, n);
+}
+
+long tawcroot_getdents(int fd, void *buf, unsigned int count)
+{
+	const uint64_t all = ~(1ULL << (31 - 1));   /* SIGSYS never is */
+	uint64_t mask;
+	long n = TAWC_RAW(TAWC_SYS_getdents64, fd, (long)buf, (long)count,
+			  0, 0, 0);
+	if (dents_as_they_are(buf, n)) return n;
+	/* As in the handler. */
+	(void)TAWC_RAW(TAWC_SYS_rt_sigprocmask, 2 /* SIG_SETMASK */, (long)&all,
+		       (long)&mask, 8, 0, 0);
+	n = filter_dents(fd, buf, count, n);
+	(void)TAWC_RAW(TAWC_SYS_rt_sigprocmask, 2, (long)&mask, 0, 8, 0, 0);
+	return n;
 }
 
 #if defined(__x86_64__)

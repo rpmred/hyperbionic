@@ -194,6 +194,11 @@ uint32_t tawcroot_pathcache_now(void)
 	return g_tab ? __atomic_load_n(&header()->now, __ATOMIC_SEQ_CST) : 0;
 }
 
+uint32_t tawcroot_pathcache_sum(const struct tawcroot_pc_names *names)
+{
+	return names_gen(names->id, names->n);
+}
+
 /* Two-way: `i` and its neighbour, past the header. */
 static uint32_t slot(uint64_t h, int way)
 {

@@ -559,6 +559,11 @@ int tawcroot_ipc_wait_expired(const void *scratch, size_t len,
 
 /* ---------- fork and exec ---------- */
 
+int tawcroot_ipc_borrowed(void)
+{
+	return g_self_pid != tawc_getpid();
+}
+
 void tawcroot_ipc_forked(void)
 {
 	g_self_pid = tawc_getpid();

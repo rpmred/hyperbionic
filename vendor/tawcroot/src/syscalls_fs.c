@@ -22,6 +22,7 @@
 #include "io.h"
 #include "linkstore.h"
 #include "path.h"
+#include "fastcall.h"
 #include "pathcache.h"
 #include "path_scratch.h"
 #include "proc_shadow.h"
@@ -638,11 +639,15 @@ static long handle_chdir(const tawcroot_syscall_args *args, ucontext_t *uc)
 					  TAWCROOT_PATH_FOLLOW,
 					  TAWCROOT_PATH_INTENT_READ, &t);
 	if (e) return e;
-	if (t.is_root) return TAWC_RAW(TAWC_SYS_fchdir, t.fd, 0, 0, 0, 0, 0);
-	long fd = tawc_openat(t.fd, t.path, O_DIRECTORY | O_PATH | O_CLOEXEC, 0);
-	if (fd < 0) return fd;
+	long fd = t.fd;
+	if (!t.is_root) {
+		fd = tawc_openat(t.fd, t.path, O_DIRECTORY | O_PATH | O_CLOEXEC, 0);
+		if (fd < 0) return fd;
+	}
+	tawcroot_cwd_changes();
 	long rv = TAWC_RAW(TAWC_SYS_fchdir, fd, 0, 0, 0, 0, 0);
-	tawc_close((int)fd);
+	tawcroot_cwd_changes();
+	if (!t.is_root) tawc_close((int)fd);
 	return rv;
 }
 

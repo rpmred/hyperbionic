@@ -52,3 +52,9 @@ long tawcroot_trapping_syscall(long nr, long a, long b, long c, long d,
 
 /* `r`: the guest's x0..x15. */
 struct tawc_fast_ret tawcroot_fast_call(const long *r, long from_ld);
+
+/* This process's working directory changes, or did: before and after. */
+void tawcroot_cwd_changes(void);
+/* getdents64 as its handler does it, called from anywhere; a lot of stack
+ * only if an entry must be hidden or retyped. */
+long tawcroot_getdents(int fd, void *buf, unsigned int count);

@@ -12,6 +12,7 @@
 #include "fdtab.h"
 #include "identity.h"
 #include "io.h"
+#include "ipc.h"
 #include "linkstore.h"
 #include "path.h"
 #include "pathcache.h"
@@ -71,66 +72,97 @@ static int special(const char *s, size_t n)
 	return below(s, n, "proc", 4) || below(s, n, "dev", 3);
 }
 
-/* The last directory fd's key: naming an fd costs the kernel more than the
- * call it is for. Good while the fd is the same directory and none was
- * renamed or removed. `seq` is odd in a write; a reader that raced one, or
- * a writer that did, does without. */
-static struct {
-	uint32_t seq, now, view;
+/* The key of the cwd, and of the last directory fd: naming either costs the
+ * kernel more than the call it is for. Good while no name in it changes,
+ * and the fd is the same directory. `seq` is odd in a write; a reader that
+ * raced one, or a writer that did, does without. */
+struct memo {
+	uint32_t seq, sum, view;
 	int      fd;
-	uint64_t dev, ino;
+	uint64_t dev, ino;          /* of the cwd: g_cwd_gen */
+	struct tawcroot_pc_names names;
 	size_t   n;
 	char     key[CAP];
-} g_dir_memo;
+};
+static struct memo g_dir_memo, g_cwd_memo;
 
-static NOINLINE long memo_get(struct fpath *p, int fd, const struct stat *st)
+/* Counts chdirs. A vfork child shares this memory but not the cwd: once one
+ * changes its own, nobody goes by the memo any more. */
+static uint32_t g_cwd_gen = 1;
+static int g_cwd_split;
+
+void tawcroot_cwd_changes(void)
 {
-	uint32_t s = __atomic_load_n(&g_dir_memo.seq, __ATOMIC_ACQUIRE);
-	size_t n = g_dir_memo.n;
-	if ((s & 1) || g_dir_memo.fd != fd || !g_dir_memo.ino ||
-	    g_dir_memo.ino != st->st_ino || g_dir_memo.dev != st->st_dev ||
-	    g_dir_memo.view != p->seq || n >= CAP ||
-	    g_dir_memo.now != tawcroot_pathcache_now())
-		return -1;
-	memcpy(p->key, g_dir_memo.key, n);
-	__atomic_thread_fence(__ATOMIC_ACQUIRE);
-	return __atomic_load_n(&g_dir_memo.seq, __ATOMIC_RELAXED) == s
-		       ? (long)n : -1;
+	if (tawcroot_ipc_borrowed())
+		__atomic_store_n(&g_cwd_split, 1, __ATOMIC_SEQ_CST);
+	__atomic_fetch_add(&g_cwd_gen, 1, __ATOMIC_SEQ_CST);
 }
 
-static NOINLINE void memo_put(const struct fpath *p, size_t n, int fd,
-			      const struct stat *st, uint32_t now)
+static NOINLINE long memo_get(struct fpath *p, const struct memo *m, int fd,
+			      uint64_t dev, uint64_t ino)
 {
-	uint32_t s = __atomic_load_n(&g_dir_memo.seq, __ATOMIC_RELAXED);
+	uint32_t s = __atomic_load_n(&m->seq, __ATOMIC_ACQUIRE);
+	size_t n = m->n;
+	struct tawcroot_pc_names names = m->names;
+	if ((s & 1) || !m->ino || m->fd != fd || m->ino != ino ||
+	    m->dev != dev || m->view != p->seq || n >= CAP ||
+	    names.n > TAWCROOT_PC_NAMES ||
+	    m->sum != tawcroot_pathcache_sum(&names))
+		return -1;
+	memcpy(p->key, m->key, n);
+	__atomic_thread_fence(__ATOMIC_ACQUIRE);
+	return __atomic_load_n(&m->seq, __ATOMIC_RELAXED) == s ? (long)n : -1;
+}
+
+/* `now`: of the cache, before the kernel was asked. */
+static NOINLINE void memo_put(const struct fpath *p, size_t n, struct memo *m,
+			      int fd, uint64_t dev, uint64_t ino, uint32_t now)
+{
+	struct tawcroot_pc_names names = { 0 };
+	tawcroot_pathcache_names(&names, p->key, n);
+	if (names.n > TAWCROOT_PC_NAMES) return;
+	uint32_t sum = tawcroot_pathcache_sum(&names);
+	if (tawcroot_pathcache_now() != now) return;
+	uint32_t s = __atomic_load_n(&m->seq, __ATOMIC_RELAXED);
 	if ((s & 1) ||
-	    !__atomic_compare_exchange_n(&g_dir_memo.seq, &s, s + 1, 0,
+	    !__atomic_compare_exchange_n(&m->seq, &s, s + 1, 0,
 					 __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
 		return;
 	__atomic_thread_fence(__ATOMIC_RELEASE);
-	g_dir_memo.fd = fd;
-	g_dir_memo.now = now;
-	g_dir_memo.view = p->seq;
-	g_dir_memo.dev = st->st_dev;
-	g_dir_memo.ino = st->st_ino;
-	g_dir_memo.n = n;
-	memcpy(g_dir_memo.key, p->key, n);
-	__atomic_store_n(&g_dir_memo.seq, s + 2, __ATOMIC_RELEASE);
+	m->fd = fd;
+	m->sum = sum;
+	m->view = p->seq;
+	m->dev = dev;
+	m->ino = ino;
+	m->names = names;
+	m->n = n;
+	memcpy(m->key, p->key, n);
+	__atomic_store_n(&m->seq, s + 2, __ATOMIC_RELEASE);
 }
 
 static long dir_key(struct fpath *p, int fd);
 
-static NOINLINE long dirfd_key(struct fpath *p, int fd)
+/* As dir_key(), which it saves; p->seq is set. */
+static NOINLINE long start_key(struct fpath *p, int fd)
 {
 	struct stat st;
-	if (fd < 0 || fd >= TAWCROOT_RESERVED_FD_BASE ||
-	    TAWC_RAW(TAWC_SYS_fstat, fd, (long)&st, 0, 0, 0, 0) != 0 ||
-	    !S_ISDIR(st.st_mode))
+	struct memo *m = &g_dir_memo;
+	const int split = __atomic_load_n(&g_cwd_split, __ATOMIC_ACQUIRE);
+	if (fd == AT_FDCWD) {
+		m = &g_cwd_memo;
+		st.st_dev = 0;
+		st.st_ino = __atomic_load_n(&g_cwd_gen, __ATOMIC_ACQUIRE);
+	} else if (fd < 0 || fd >= TAWCROOT_RESERVED_FD_BASE ||
+		   TAWC_RAW(TAWC_SYS_fstat, fd, (long)&st, 0, 0, 0, 0) != 0 ||
+		   !S_ISDIR(st.st_mode)) {
 		return -1;
-	long n = memo_get(p, fd, &st);
+	}
+	const int use = m == &g_dir_memo || !split;
+	long n = use ? memo_get(p, m, fd, st.st_dev, st.st_ino) : -1;
 	if (n >= 0) return n;
 	uint32_t now = tawcroot_pathcache_now();
 	n = dir_key(p, fd);
-	if (n >= 0) memo_put(p, (size_t)n, fd, &st, now);
+	if (n >= 0 && use) memo_put(p, (size_t)n, m, fd, st.st_dev, st.st_ino, now);
 	return n;
 }
 
@@ -257,8 +289,7 @@ static NOINLINE int resolve(struct fpath *p, int dirfd, const char *g, int follo
 	if (!fetch(raw, g) || !raw[0]) return 0;
 	size_t cwd = 0;
 	if (raw[0] != '/') {
-		long c = dirfd == AT_FDCWD ? dir_key(p, dirfd)
-					   : dirfd_key(p, dirfd);
+		long c = start_key(p, dirfd);
 		if (c < 0) return 0;
 		cwd = (size_t)c;
 	}
@@ -475,9 +506,57 @@ static NOINLINE struct tawc_fast_ret fast_readlink(int dirfd, const char *g, cha
 		return BAIL;
 	/* Nearly always asked of something that is none (realpath). A link
 	 * may be an emulated hard link's, or name us. */
-	char c;
-	long n = tawc_readlinkat(p.root_fd, p.res, &c, 1);
-	return n == TAWC_EINVAL || n == TAWC_ENOENT ? DONE(n) : BAIL;
+	char *to = p.res == p.key ? p.out : p.key;
+	long n = tawc_readlinkat(p.root_fd, p.res, to, CAP);
+	if (n == TAWC_EINVAL || n == TAWC_ENOENT) return DONE(n);
+	if (n <= 0 || n >= CAP ||
+	    (n >= TAWCROOT_LINK_GUARD_PREFIX_LEN &&
+	     memcmp(to, TAWCROOT_LINK_GUARD_PREFIX,
+		    TAWCROOT_LINK_GUARD_PREFIX_LEN) == 0) ||
+	    ((size_t)n == tawcroot_self_host_path_len &&
+	     memcmp(to, tawcroot_self_host_path, (size_t)n) == 0))
+		return BAIL;
+	if (n > size) n = size;
+	return tawc_copy_to_guest(buf, to, (size_t)n) < 0 ? BAIL : DONE(n);
+}
+
+static NOINLINE struct tawc_fast_ret fast_mkdir(int dirfd, const char *g, int mode)
+{
+	struct fpath p;
+	if (tawcroot_root_ro || !resolve(&p, dirfd, g, 0) || p.bound || p.dir ||
+	    !same_view(&p))
+		return BAIL;
+	return finish(TAWC_RAW(TAWC_SYS_mkdirat, p.root_fd, (long)p.res, mode,
+			       0, 0, 0));
+}
+
+/* 1: a symlink. -errno. */
+static NOINLINE long is_link(const struct fpath *p)
+{
+	struct stat st;
+	long e = TAWC_RAW(TAWC_SYS_fstatat, p->root_fd, (long)p->res, (long)&st,
+			  AT_SYMLINK_NOFOLLOW, 0, 0);
+	return e ? e : S_ISLNK(st.st_mode);
+}
+
+static NOINLINE struct tawc_fast_ret fast_unlink(int dirfd, const char *g, int flags)
+{
+	struct fpath p;
+	if (tawcroot_root_ro || (flags & ~AT_REMOVEDIR) ||
+	    !resolve(&p, dirfd, g, 0) || p.bound || p.dir || !same_view(&p))
+		return BAIL;
+	if (flags & AT_REMOVEDIR) {
+		tawcroot_pathcache_bump(p.res);
+	} else {
+		/* An emulated hard link's name, or one that cached paths
+		 * went through. */
+		long l = is_link(&p);
+		if (l) return l < 0 ? finish(l) : BAIL;
+	}
+	long rv = TAWC_RAW(TAWC_SYS_unlinkat, p.root_fd, (long)p.res, flags,
+			   0, 0, 0);
+	if (flags & AT_REMOVEDIR) tawcroot_pathcache_bump(p.res);
+	return finish(rv);
 }
 
 static NOINLINE struct tawc_fast_ret fast_fstat(int fd, struct stat *out)
@@ -498,9 +577,10 @@ static NOINLINE struct tawc_fast_ret fast_fstat(int fd, struct stat *out)
 static NOINLINE struct tawc_fast_ret fast_getcwd(char *out, size_t size)
 {
 	struct fpath p;
-	uint32_t s = tawcroot_view_seq();
-	long n = (s & 1) ? -1 : dir_key(&p, AT_FDCWD);
-	if (n < 0 || !out || (size_t)n + 2 > size || tawcroot_view_seq() != s)
+	p.seq = tawcroot_view_seq();
+	long n = (p.seq & 1) || !tawcroot_pathcache_on()
+			 ? -1 : start_key(&p, AT_FDCWD);
+	if (n < 0 || !out || (size_t)n + 2 > size || !same_view(&p))
 		return BAIL;
 	memmove(p.key + 1, p.key, (size_t)n);
 	p.key[0] = '/';
@@ -516,14 +596,14 @@ const uint8_t tawcroot_fast_nr[TAWC_FAST_NRS] = {
 	[TAWC_SYS_getuid] = 1, [TAWC_SYS_geteuid] = 1, [TAWC_SYS_getgid] = 1,
 	[TAWC_SYS_getegid] = 1, [TAWC_SYS_rt_sigaction] = 1,
 	[TAWC_SYS_rt_sigprocmask] = 1, [TAWC_SYS_clone] = 1,
-	[TAWC_SYS_execve] = 1,
+	[TAWC_SYS_execve] = 1, [TAWC_SYS_getdents64] = 1,
+	[TAWC_SYS_unlinkat] = 1, [TAWC_SYS_mkdirat] = 1,
 	/* Only by way of by_handler(). */
-	[TAWC_SYS_unlinkat] = 2, [TAWC_SYS_mkdirat] = 2,
 	[TAWC_SYS_symlinkat] = 2, [TAWC_SYS_linkat] = 2,
 	[TAWC_SYS_renameat] = 2, [TAWC_SYS_renameat2] = 2,
 	[TAWC_SYS_fchmodat] = 2, [TAWC_SYS_utimensat] = 2,
 	[TAWC_SYS_chdir] = 2, [TAWC_SYS_statfs] = 2, [TAWC_SYS_statx] = 2,
-	[TAWC_SYS_getdents64] = 2, [TAWC_SYS_uname] = 2,
+	[TAWC_SYS_uname] = 2,
 };
 
 static struct tawc_fast_ret quick(const long *r, long from_ld)
@@ -545,6 +625,14 @@ static struct tawc_fast_ret quick(const long *r, long from_ld)
 	case TAWC_SYS_readlinkat:
 		return fast_readlink((int)r[0], (const char *)r[1],
 				     (char *)r[2], (int)r[3]);
+	case TAWC_SYS_mkdirat:
+		return fast_mkdir((int)r[0], (const char *)r[1], (int)r[2]);
+	case TAWC_SYS_unlinkat:
+		return fast_unlink((int)r[0], (const char *)r[1], (int)r[2]);
+	case TAWC_SYS_getdents64:
+		if ((unsigned)r[0] >= TAWCROOT_RESERVED_FD_BASE) return BAIL;
+		return DONE(tawcroot_getdents((int)r[0], (void *)r[1],
+					      (unsigned)r[2]));
 	case TAWC_SYS_getcwd:
 		return fast_getcwd((char *)r[0], (size_t)r[1]);
 	case TAWC_SYS_dup3:

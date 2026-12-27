@@ -71,5 +71,8 @@ void tawcroot_pathcache_put(const char *key, size_t n, uint32_t now,
 			    const struct tawcroot_pc_names *names,
 			    const char *res, size_t rn, int flags);
 
+/* A sum that changes with each of them. */
+uint32_t tawcroot_pathcache_sum(const struct tawcroot_pc_names *names);
+
 /* The last name in `path` changes, or did. */
 void tawcroot_pathcache_bump(const char *path);

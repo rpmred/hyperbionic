@@ -151,6 +151,8 @@ int tawcroot_ipc_wait_expired(const void *scratch, size_t len,
 
 /* Every fork child: this is a process of its own. */
 void tawcroot_ipc_forked(void);
+/* In a child that runs in its parent's memory (vfork)? */
+int tawcroot_ipc_borrowed(void);
 
 /* Fork child (after a fork-like clone; `shared_files`: CLONE_FILES):
  * drop the parent's connection and wake slots, re-register inherited
