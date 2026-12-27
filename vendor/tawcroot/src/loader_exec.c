@@ -254,10 +254,9 @@ void tawcroot_loader_exec_child(int state_fd)
 			.sigmask          = st.sigmask & ~SIGSYS_BIT,
 		};
 		tawcroot_supervisor_init(&sa);
-		if (st.sigmask & SIGSYS_BIT)
-			tawc_sigshadow_blocked_set(
-				(int)TAWC_RAW(TAWC_SYS_gettid, 0, 0, 0, 0, 0, 0),
-				1);
+		tawc_sigshadow_mask_set(
+			(int)TAWC_RAW(TAWC_SYS_gettid, 0, 0, 0, 0, 0, 0),
+			st.sigmask & ~SIGSYS_BIT, (st.sigmask & SIGSYS_BIT) != 0);
 		/* The guest chrooted into an RO bind before this exec. */
 		tawcroot_root_ro = (int)st.root_ro;
 		tawcroot_set_guest_exe(st.exec_fd, st.path);

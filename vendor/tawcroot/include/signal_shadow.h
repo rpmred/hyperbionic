@@ -11,6 +11,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdint.h>
 
 /* Size of the kernel struct sigaction at sigsetsize=8 — must match
  * what handle_rt_sigaction copies between guest and shadow. Both
@@ -30,6 +31,15 @@ int  tawc_sigshadow_blocked_get(int tid);
 /* 0: no thread's shadow has been set, so every get is 0. */
 int  tawc_sigshadow_blocked_any(void);
 void tawc_sigshadow_blocked_set(int tid, int blocked);
+
+/* The same for a thread whose kernel mask is `kmask`. Nearly every mask
+ * with SIGSYS in it blocks all signals (glibc's around each fork and
+ * spawn), so a full `kmask` stands for one with SIGSYS, and only what
+ * differs from that is in the table: for the rest nothing is written.
+ * `tid` matters when _unusual() says so. */
+int  tawc_sigshadow_unusual(uint64_t kmask, int blocked);
+int  tawc_sigshadow_mask_get(int tid, uint64_t kmask);
+void tawc_sigshadow_mask_set(int tid, uint64_t kmask, int blocked);
 
 /* Process-global sigaction shadow. _get fills `out` with exactly
  * TAWC_KERN_SIGACTION_SIZE bytes from the most recent _set, or all

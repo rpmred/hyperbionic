@@ -715,6 +715,23 @@ static long commit(struct exec_prep *prep, const char *const *envp)
 	return er;
 }
 
+/* A vfork child's exec never comes back to clear its entry in the memory
+ * it shares with the parent: before the exec, then, and back if it fails. */
+static int shadow_drop(void)
+{
+	if (!tawc_sigshadow_blocked_any()) return 0;
+	int tid = (int)TAWC_RAW(TAWC_SYS_gettid, 0, 0, 0, 0, 0, 0);
+	tawc_sigshadow_blocked_set(tid, 0);
+	return tid;
+}
+
+static void shadow_restore(int tid, uint64_t sigmask)
+{
+	if (tid)
+		tawc_sigshadow_mask_set(tid, sigmask & ~SIGSYS_BIT,
+		                        (sigmask & SIGSYS_BIT) != 0);
+}
+
 /* ---------- the quick way (exec_direct.h) ---------- */
 
 #define DECLINED 1L   /* not this way; not an -errno */
@@ -829,11 +846,7 @@ long direct_commit(struct exec_scratch **sp, const char *const *guest_argv,
 	scratch_put(s);
 
 	tawcroot_rescue_restore();
-	int tid = 0;
-	if (sigmask & SIGSYS_BIT) {
-		tid = (int)TAWC_RAW(TAWC_SYS_gettid, 0, 0, 0, 0, 0, 0);
-		tawc_sigshadow_blocked_set(tid, 0);
-	}
+	const int tid = shadow_drop();
 	(void)tawc_fcntl(exe_fd, F_SETFD, 0);
 	if (ld_fd >= 0) (void)tawc_fcntl(ld_fd, F_SETFD, 0);
 	tawcroot_ipc_before_exec();
@@ -842,7 +855,7 @@ long direct_commit(struct exec_scratch **sp, const char *const *guest_argv,
 	                              : (const void *)guest_argv),
 	                  (long)(block + argc), 0, 0, 0);
 	tawcroot_ipc_exec_failed();
-	if (sigmask & SIGSYS_BIT) tawc_sigshadow_blocked_set(tid, 1);
+	shadow_restore(tid, sigmask);
 	if (r == TAWC_EFAULT) return r;
 	s = scratch_get();
 	if (!s) return r;
@@ -983,12 +996,9 @@ static long exec_run(struct exec_scratch *s, const char *path,
 	 * never put back a mode it widened to open the binary (a 4111
 	 * sudo). Restore first; no-op when nothing was widened. */
 	tawcroot_rescue_restore();
-	/* A vfork child's exec never comes back to clear its entry in the
-	 * memory it shares with the parent. */
-	int tid = (int)TAWC_RAW(TAWC_SYS_gettid, 0, 0, 0, 0, 0, 0);
-	if (sigmask & SIGSYS_BIT) tawc_sigshadow_blocked_set(tid, 0);
+	const int tid = shadow_drop();
 	r = commit(&prep, envp);
-	if (sigmask & SIGSYS_BIT) tawc_sigshadow_blocked_set(tid, 1);
+	shadow_restore(tid, sigmask);
 	return r;
 }
 
@@ -998,7 +1008,7 @@ static uint64_t guest_sigmask(const ucontext_t *uc)
 {
 	uint64_t m = *(const uint64_t *)&uc->uc_sigmask & ~SIGSYS_BIT;
 	int tid = (int)TAWC_RAW(TAWC_SYS_gettid, 0, 0, 0, 0, 0, 0);
-	if (tawc_sigshadow_blocked_get(tid)) m |= SIGSYS_BIT;
+	if (tawc_sigshadow_mask_get(tid, m)) m |= SIGSYS_BIT;
 	return m;
 }
 
@@ -1065,9 +1075,10 @@ long tawcroot_exec_fast(const char *path, const char *const *argv,
 	(void)TAWC_RAW(TAWC_SYS_rt_sigprocmask, 2 /* SIG_SETMASK */, (long)&all,
 	               (long)&old, 8, 0, 0);
 	uint64_t mask = old;
-	if (tawc_sigshadow_blocked_any() &&
-	    tawc_sigshadow_blocked_get((int)TAWC_RAW(TAWC_SYS_gettid, 0, 0, 0,
-	                                             0, 0, 0)))
+	if (tawc_sigshadow_mask_get(
+		    tawc_sigshadow_blocked_any()
+			    ? (int)TAWC_RAW(TAWC_SYS_gettid, 0, 0, 0, 0, 0, 0)
+			    : 0, old))
 		mask |= SIGSYS_BIT;
 	long r = DECLINED;
 	struct exec_scratch *s = scratch_get();

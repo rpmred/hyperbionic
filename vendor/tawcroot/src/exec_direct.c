@@ -136,11 +136,13 @@ void tawcroot_exec_direct_child(int argc, char **argv, char **envp,
 
 	stack_t none = { .ss_flags = SS_DISABLE };
 	tawc_sigalt_ensure(&none, tawc_sigalt_apply_kernel);
-	if (g_st.sigmask & SIGSYS_BIT)
-		tawc_sigshadow_blocked_set(
-			(int)TAWC_RAW(TAWC_SYS_gettid, 0, 0, 0, 0, 0, 0), 1);
 	{
 		uint64_t mask = g_st.sigmask & ~SIGSYS_BIT;
+		const int blocked = mask != g_st.sigmask;
+		if (tawc_sigshadow_unusual(mask, blocked))
+			tawc_sigshadow_mask_set(
+				(int)TAWC_RAW(TAWC_SYS_gettid, 0, 0, 0, 0, 0, 0),
+				mask, blocked);
 		(void)TAWC_RAW(TAWC_SYS_rt_sigprocmask, 2 /* SIG_SETMASK */,
 			       (long)&mask, 0, 8, 0, 0);
 	}

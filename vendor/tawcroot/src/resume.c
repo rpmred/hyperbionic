@@ -5,6 +5,7 @@
 
 #include "arch.h"
 #include "errno_neg.h"
+#include "forkstate.h"
 #include "resume.h"
 #include "usercopy.h"
 
@@ -144,8 +145,11 @@ static int slot_claim(void)
 	return -1;
 }
 
+int tawcroot_fork_state;
+
 long tawcroot_handoff_begin(struct tawc_handoff *h)
 {
+	tawcroot_fork_state_set();
 	/* A DAC-override rescue widens modes only while the handler
 	 * runs: its re-runs complete in the handler. */
 	if (tawcroot_rescue_active()) return TAWC_EAGAIN;

@@ -55,6 +55,7 @@
 
 #include "dispatch.h"
 #include "errno_neg.h"
+#include "forkstate.h"
 #include "fdtab.h"
 #include "io.h"
 #include "path.h"
@@ -186,6 +187,7 @@ static int g_sock_parents_lock;
 
 static void sock_parents_lock(void)
 {
+	tawcroot_fork_state_set();
 	while (__atomic_exchange_n(&g_sock_parents_lock, 1, __ATOMIC_ACQUIRE))
 		(void)TAWC_RAW(TAWC_SYS_futex, (long)&g_sock_parents_lock,
 			       128 /* WAIT_PRIVATE */, 1, 0, 0, 0);

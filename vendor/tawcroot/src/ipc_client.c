@@ -26,6 +26,7 @@
 #include <stdint.h>
 
 #include "errno_neg.h"
+#include "forkstate.h"
 #include "fdtab.h"
 #include "identity.h"
 #include "io.h"
@@ -87,6 +88,7 @@ void tawcroot_ipc_get_key(uint64_t *dev, uint64_t *ino)
 
 static void lock(void)
 {
+	tawcroot_fork_state_set();
 	int expected = 0;
 	if (__atomic_compare_exchange_n(&g_lock, &expected, 1, 0,
 					__ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
@@ -290,6 +292,7 @@ static long spawn_broker(const struct c_sun *sa, long sl)
  * without SysV IPC: -ENOSYS. */
 static long open_conn(void)
 {
+	tawcroot_fork_state_set();
 	struct c_sun sa;
 	long sl = sock_name(&sa);
 	if (sl < 0) return TAWC_ENOSYS;
@@ -556,12 +559,16 @@ int tawcroot_ipc_wait_expired(const void *scratch, size_t len,
 
 /* ---------- fork and exec ---------- */
 
+void tawcroot_ipc_forked(void)
+{
+	g_self_pid = tawc_getpid();
+}
+
 void tawcroot_ipc_after_fork(int shared_files)
 {
 	/* Every fork comes here: write only what changes (each first
 	 * write is a copy-on-write fault). */
 	if (g_lock) g_lock = 0;
-	g_self_pid = tawc_getpid();
 	/* The parent's connection and wake fds: closing our copies keeps
 	 * the parent's process alive in the broker only as long as the
 	 * parent itself. With CLONE_FILES they are the parent's own:
@@ -614,6 +621,7 @@ void tawcroot_ipc_after_exec(int fd)
 	    tawcroot_fd_record_reserved(fd) < 0)
 		return;
 	(void)tawc_fcntl(fd, 2, 1 /* FD_CLOEXEC */);
+	tawcroot_fork_state_set();
 	g_conn = fd;
 	g_conn_pid = tawc_getpid();
 	g_self_pid = g_conn_pid;

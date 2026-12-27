@@ -60,6 +60,33 @@ void tawc_sigshadow_blocked_set(int tid, int blocked)
 	/* Full: drop the bit. Readback then omits SIGSYS, nothing worse. */
 }
 
+#define BIT(sig) (1ULL << ((sig) - 1))
+/* SIGKILL, SIGSTOP and SIGSYS, which no kernel mask holds, and the two
+ * that glibc keeps for itself. */
+#define UNSEEN (BIT(9) | BIT(19) | BIT(31) | BIT(32) | BIT(33))
+
+static int implied(uint64_t kmask)
+{
+	return (kmask | UNSEEN) == ~0ULL;
+}
+
+int tawc_sigshadow_unusual(uint64_t kmask, int blocked)
+{
+	return tawc_sigshadow_blocked_any() || implied(kmask) != blocked;
+}
+
+int tawc_sigshadow_mask_get(int tid, uint64_t kmask)
+{
+	return implied(kmask) != (tawc_sigshadow_blocked_any() &&
+				  tawc_sigshadow_blocked_get(tid));
+}
+
+void tawc_sigshadow_mask_set(int tid, uint64_t kmask, int blocked)
+{
+	if (tawc_sigshadow_unusual(kmask, blocked))
+		tawc_sigshadow_blocked_set(tid, implied(kmask) != blocked);
+}
+
 #define ACTION_WORDS (TAWC_KERN_SIGACTION_SIZE / sizeof(uint32_t))
 
 static uint32_t g_action[ACTION_WORDS], g_action_stage[ACTION_WORDS];

@@ -20,6 +20,7 @@
 #include "arch.h"
 #include "dispatch.h"
 #include "errno_neg.h"
+#include "forkstate.h"
 #include "ipc.h"
 #include "loader_exec.h"
 #include "path_scratch.h"
@@ -344,6 +345,7 @@ static int g_att_lock;
 
 static void att_lock(void)
 {
+	tawcroot_fork_state_set();
 	while (__atomic_exchange_n(&g_att_lock, 1, __ATOMIC_ACQUIRE))
 		(void)TAWC_RAW(TAWC_SYS_futex, (long)&g_att_lock, 128, 1, 0, 0,
 			       0);
@@ -525,6 +527,8 @@ static long handle_shmctl(const tawcroot_syscall_args *args, ucontext_t *uc)
 
 static void child_reset(int parent_tid, long flags)
 {
+	tawcroot_ipc_forked();
+	if (!tawcroot_fork_state) return;
 	tawcroot_handoff_fork_child(parent_tid);
 	tawcroot_socket_after_fork();
 	tawcroot_shm_after_fork();

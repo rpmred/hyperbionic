@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 
 #include "errno_neg.h"
+#include "forkstate.h"
 #include "fdtab.h"
 #include "io.h"
 #include "ipc.h"
@@ -69,6 +70,7 @@ static int g_mu;
 
 static void mu_lock(void)
 {
+	tawcroot_fork_state_set();
 	while (__atomic_exchange_n(&g_mu, 1, __ATOMIC_ACQUIRE))
 		(void)TAWC_RAW(TAWC_SYS_futex, (long)&g_mu, 128, 1, 0, 0, 0);
 }

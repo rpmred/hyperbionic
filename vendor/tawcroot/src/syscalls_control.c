@@ -293,6 +293,15 @@ static uint64_t *uc_sigmask_word(ucontext_t *uc)
 
 /* The kernel mask change goes into uc_sigmask (applied by sigreturn);
  * the shadow bit is published last, only once nothing can fail. */
+/* This thread's mask is now `kmask`, with or without SIGSYS as the guest
+ * sees it. `tid`: 0 if not known yet. */
+static void shadow_put(int tid, uint64_t kmask, int blocked)
+{
+	if (!tawc_sigshadow_unusual(kmask, blocked)) return;
+	if (!tid) tid = (int)TAWC_RAW(TAWC_SYS_gettid, 0, 0, 0, 0, 0, 0);
+	tawc_sigshadow_mask_set(tid, kmask, blocked);
+}
+
 static long handle_rt_sigprocmask(const tawcroot_syscall_args *args,
 				  ucontext_t *uc)
 {
@@ -316,10 +325,9 @@ static long handle_rt_sigprocmask(const tawcroot_syscall_args *args,
 
 	uint64_t *kmask = uc_sigmask_word(uc);
 	uint64_t  cur_kmask = *kmask;
-	/* The shadow is empty for nearly every guest. */
-	int  tid   = tawc_sigshadow_blocked_any() || (set_val & SIGSYS_BIT)
+	int  tid   = tawc_sigshadow_blocked_any()
 		? (int)TAWC_RAW(TAWC_SYS_gettid, 0, 0, 0, 0, 0, 0) : 0;
-	int  prev_blocked = tawc_sigshadow_blocked_get(tid);
+	int  prev_blocked = tawc_sigshadow_mask_get(tid, cur_kmask);
 	int  new_blocked  = prev_blocked;
 
 	if (have_set) {
@@ -356,8 +364,7 @@ static long handle_rt_sigprocmask(const tawcroot_syscall_args *args,
 			return TAWC_EFAULT;
 		}
 	}
-	if (have_set && new_blocked != prev_blocked)
-		tawc_sigshadow_blocked_set(tid, new_blocked);
+	if (have_set) shadow_put(tid, *kmask, new_blocked);
 	return 0;
 }
 
@@ -375,25 +382,22 @@ long tawcroot_sigprocmask(int how, const void *set, void *oldset, size_t size)
 	uint64_t v = 0;
 	if (set && tawc_copy_from_guest(&v, 8, set) < 0) return TAWC_EFAULT;
 	const int in_set = (v & SIGSYS_BIT) != 0;
-	const int tid = in_set || tawc_sigshadow_blocked_any()
-		? (int)TAWC_RAW(TAWC_SYS_gettid, 0, 0, 0, 0, 0, 0) : 0;
-	const int prev = tawc_sigshadow_blocked_get(tid);
+	uint64_t old;
 	v &= ~SIGSYS_BIT;
 	long r = TAWC_RAW(TAWC_SYS_rt_sigprocmask, how, set ? (long)&v : 0,
-			  (long)oldset, 8, 0, 0);
+			  (long)&old, 8, 0, 0);
 	if (r < 0) return r;
-	/* The kernel has just written there. */
-	if (oldset && prev) {
-		uint64_t old;
-		memcpy(&old, oldset, 8);
-		old |= SIGSYS_BIT;
-		memcpy(oldset, &old, 8);
-	}
-	if (set && in_set != prev && (in_set || how == SIG_SETMASK))
-		tawc_sigshadow_blocked_set(tid, how != SIG_UNBLOCK && in_set);
-	else if (set && in_set && how == SIG_UNBLOCK)
-		tawc_sigshadow_blocked_set(tid, 0);
-	return 0;
+	const int tid = tawc_sigshadow_blocked_any()
+		? (int)TAWC_RAW(TAWC_SYS_gettid, 0, 0, 0, 0, 0, 0) : 0;
+	const int prev = tawc_sigshadow_mask_get(tid, old);
+	if (set && how == SIG_BLOCK)
+		shadow_put(tid, old | v, prev || in_set);
+	else if (set)
+		shadow_put(tid, how == SIG_SETMASK ? v : old & ~v,
+			   how == SIG_SETMASK ? in_set : prev && !in_set);
+	if (prev) old |= SIGSYS_BIT;
+	return oldset && tawc_copy_to_guest(oldset, &old, 8) < 0
+		? TAWC_EFAULT : 0;
 }
 
 /* sigaltstack(ss, old_ss). Never forwarded verbatim — see sigalt.h.

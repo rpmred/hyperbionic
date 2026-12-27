@@ -149,6 +149,9 @@ long tawcroot_ipc_wait(void *uc, int slot, int retry_post,
 int tawcroot_ipc_wait_expired(const void *scratch, size_t len,
 			      uint64_t *deadline_ns);
 
+/* Every fork child: this is a process of its own. */
+void tawcroot_ipc_forked(void);
+
 /* Fork child (after a fork-like clone; `shared_files`: CLONE_FILES):
  * drop the parent's connection and wake slots, re-register inherited
  * SysV shm attaches. */
