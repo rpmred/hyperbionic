@@ -14,7 +14,7 @@
 
 ## Checks
 
-`tests/engine/run.sh` runs upstream's 1,090 tests against either engine. It needs upstream's checkout at `references/tawc`, which is not part of this repository. With this one, 1,089 pass. The other counts kernel calls for a path the table has not met, and expects 3 where this engine makes a few more to fill the table. [harness.patch](../tests/engine/harness.patch) holds the changes the test harness needed. The same script compares the engine's string routines with libc's.
+`tests/engine/run.sh` runs 1,104 tests: upstream's, some of them adapted, and new ones for the parts above. All pass in the VM. It needs upstream's checkout at `references/tawc`, which is not part of this repository.
 
 Further checks compared the engine with a plain `chroot` in a Linux VM: file operations and their errors, signal masks, threads, and 40 runs of processes renaming, linking and removing directories under each other. The results were the same except for `/proc/version`, which the engine changes on purpose.
 
