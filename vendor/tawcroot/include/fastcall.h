@@ -64,3 +64,6 @@ long tawcroot_getdents(int fd, void *buf, unsigned int count);
 struct stat;
 long tawcroot_quick_open_exec(const char *path, struct stat *st, char *exe,
 			      size_t cap);
+
+/* A page of the guest's may become unreadable, or did: before and after. */
+void tawcroot_mm_changes(void);

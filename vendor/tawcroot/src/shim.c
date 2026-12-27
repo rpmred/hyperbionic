@@ -57,7 +57,7 @@ int tawcroot_shim_open(int fd, const struct stat *st, enum tawc_shim kind)
 
 #else
 
-#define FORMAT 5          /* of the patching below; part of the name */
+#define FORMAT 6          /* of the patching below; part of the name */
 #define MAX_SIZE (16u << 20)
 #define MAX_COPIES 256
 #define SVC 0xd4000001u
@@ -204,7 +204,16 @@ static int wanted(const uint32_t *code, size_t i)
 			case TAWC_SYS_statx:
 			case TAWC_SYS_getdents64:
 			case TAWC_SYS_uname:
+			case TAWC_SYS_mremap:
+			case TAWC_SYS_brk:
+			case TAWC_SYS_mprotect:
+			case TAWC_SYS_mmap:
 				return 1;
+			case TAWC_SYS_munmap:
+				/* Not musl's __unmapself: it is the stack that
+				 * goes, and `mov x8, #SYS_exit` comes next. */
+				return code[i + 1] != 0xd2800ba8u &&
+				       code[i + 1] != 0x52800ba8u;
 			case TAWC_SYS_clone:
 				return plain_fork(code, i);
 			}

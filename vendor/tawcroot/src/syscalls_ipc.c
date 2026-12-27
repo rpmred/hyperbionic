@@ -20,6 +20,7 @@
 #include "arch.h"
 #include "dispatch.h"
 #include "errno_neg.h"
+#include "fastcall.h"
 #include "forkstate.h"
 #include "ipc.h"
 #include "loader_exec.h"
@@ -475,6 +476,7 @@ static long handle_shmdt(const tawcroot_syscall_args *args, ucontext_t *uc)
 	att_unlock();
 	if (slot < 0) return TAWC_EINVAL;
 	tawc_munmap((void *)addr, len);
+	tawcroot_mm_changes();
 	shm_undo_attach(id);
 	return 0;
 }
