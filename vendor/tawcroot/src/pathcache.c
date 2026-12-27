@@ -16,25 +16,31 @@
 
 #define SLOTS 4096u
 #define SAME  0xffu                   /* rlen: resolves to itself */
-#define MAGIC 0x3165686361636374ULL   /* "tccache1" */
+#define MAGIC 0x3265686361636374ULL   /* "tccache2" */
+#define NAMES 960u
 
 struct pc_entry {
 	uint64_t sum;
 	uint32_t gen;
 	uint8_t  klen, rlen;
 	uint8_t  flags;
-	uint8_t  pad;
-	uint8_t  spare[8];
+	uint8_t  names;
+	uint16_t id[TAWCROOT_PC_NAMES];
 	char     data[TAWCROOT_PC_DATA];
 };
 _Static_assert(sizeof(struct pc_entry) == 256, "entry size");
 
-/* Entries 0 and 1 hold this. */
+/* The first page, in place of entries. */
 struct pc_header {
 	uint64_t magic;
-	uint32_t gen;      /* symlinks changed */
-	uint32_t gen_dd;   /* or a directory was removed */
+	uint32_t gen;            /* of the table: a session starts afresh */
+	uint32_t now;
+	uint32_t pad[60];
+	uint32_t name[NAMES];
 };
+#define HEADER_SLOTS 16u
+_Static_assert(sizeof(struct pc_header) == HEADER_SLOTS * sizeof(struct pc_entry),
+	       "header size");
 
 #define PC_BYTES (SLOTS * sizeof(struct pc_entry))
 
@@ -64,6 +70,42 @@ static uint64_t hash(const char *p, size_t n, uint64_t h)
 	uint64_t v = 0;
 	for (size_t i = 0; i < n; i++) v = v << 8 | (unsigned char)p[i];
 	return mix(h, v);
+}
+
+static uint16_t name_id(const char *p, size_t n)
+{
+	return (uint16_t)((hash(p, n, 0) >> 13) % NAMES);
+}
+
+static void add_id(struct tawcroot_pc_names *set, uint16_t id)
+{
+	if (set->n > TAWCROOT_PC_NAMES) return;
+	for (unsigned i = 0; i < set->n; i++)
+		if (set->id[i] == id) return;
+	if (set->n < TAWCROOT_PC_NAMES) set->id[set->n] = id;
+	set->n++;
+}
+
+void tawcroot_pathcache_names(struct tawcroot_pc_names *set,
+			      const char *path, size_t n)
+{
+	for (size_t i = 0; i < n;) {
+		size_t s = i;
+		while (i < n && path[i] != '/') i++;
+		if (i > s && !(i == s + 2 && path[s] == '.' && path[s + 1] == '.'))
+			add_id(set, name_id(path + s, i - s));
+		i++;
+	}
+}
+
+/* Their counters' sum. */
+static uint32_t names_gen(const uint16_t *id, unsigned n)
+{
+	struct pc_header *h = header();
+	uint32_t g = __atomic_load_n(&h->gen, __ATOMIC_ACQUIRE);
+	for (unsigned i = 0; i < n; i++)
+		g += __atomic_load_n(&h->name[id[i] % NAMES], __ATOMIC_ACQUIRE);
+	return g;
 }
 
 /* Keys of different views (another chroot, other binds) share the
@@ -119,7 +161,7 @@ void tawcroot_pathcache_open(const char *store, int fresh)
 	}
 	if (map((int)fd) && fresh) {
 		__atomic_store_n(&header()->magic, MAGIC, __ATOMIC_RELEASE);
-		tawcroot_pathcache_bump();
+		__atomic_fetch_add(&header()->gen, 1, __ATOMIC_SEQ_CST);
 	} else if (g_tab && __atomic_load_n(&header()->magic,
 					    __ATOMIC_ACQUIRE) != MAGIC) {
 		g_tab = 0;
@@ -147,30 +189,30 @@ int tawcroot_pathcache_on(void)
 	return g_tab != 0;
 }
 
-uint32_t tawcroot_pathcache_gen(int dotdot)
+uint32_t tawcroot_pathcache_now(void)
 {
-	if (!g_tab) return 0;
-	uint32_t g = __atomic_load_n(&header()->gen, __ATOMIC_ACQUIRE);
-	if (dotdot) g += __atomic_load_n(&header()->gen_dd, __ATOMIC_ACQUIRE);
-	return g;
+	return g_tab ? __atomic_load_n(&header()->now, __ATOMIC_SEQ_CST) : 0;
 }
 
 /* Two-way: `i` and its neighbour, past the header. */
 static uint32_t slot(uint64_t h, int way)
 {
 	uint32_t i = (uint32_t)(h >> 7) & (SLOTS - 1);
-	if (i < 2) i += 2;
+	if (i < HEADER_SLOTS) i += HEADER_SLOTS;
 	return i ^ (uint32_t)way;
 }
 
 static uint64_t entry_sum(uint64_t kh, const char *res, size_t rn,
-			  uint32_t gen, int flags)
+			  uint32_t gen, int flags,
+			  const struct tawcroot_pc_names *names)
 {
-	return hash(res, rn, kh ^ gen ^ (uint64_t)flags << 32);
+	uint64_t h = kh ^ gen ^ (uint64_t)flags << 32;
+	for (unsigned i = 0; i < names->n; i++) h = mix(h, names->id[i]);
+	return hash(res, rn, h);
 }
 
-long tawcroot_pathcache_get(const char *key, size_t n, int dotdot,
-			    char *out, size_t cap, int *flags)
+long tawcroot_pathcache_get(const char *key, size_t n, char *out, size_t cap,
+			    int *flags, struct tawcroot_pc_names *add)
 {
 	*flags = 0;
 	if (n == 0) {
@@ -179,8 +221,7 @@ long tawcroot_pathcache_get(const char *key, size_t n, int dotdot,
 		return 0;
 	}
 	if (!g_tab || n >= TAWCROOT_PC_DATA) return -1;
-	uint32_t gen = tawcroot_pathcache_gen(dotdot);
-	uint64_t kh = hash(key, n, salt() + (uint64_t)dotdot);
+	uint64_t kh = hash(key, n, salt());
 	for (int way = 0; way < 2; way++) {
 		const struct pc_entry *e = &g_tab[slot(kh, way)];
 		size_t rn = e->rlen, at = n;
@@ -188,15 +229,23 @@ long tawcroot_pathcache_get(const char *key, size_t n, int dotdot,
 			rn = n;
 			at = 0;
 		}
-		if (e->klen != n || e->gen != gen ||
+		struct tawcroot_pc_names names;
+		names.n = e->names;
+		if (e->klen != n || names.n > TAWCROOT_PC_NAMES ||
 		    at + rn > TAWCROOT_PC_DATA || rn >= cap ||
 		    memcmp(e->data, key, n) != 0)
 			continue;
+		for (unsigned i = 0; i < names.n; i++) names.id[i] = e->id[i];
+		uint32_t gen = e->gen;
 		int fl = e->flags;
+		if (gen != names_gen(names.id, names.n)) continue;
 		memcpy(out, e->data + at, rn);
 		if (__atomic_load_n(&e->sum, __ATOMIC_ACQUIRE) !=
-		    entry_sum(kh, out, rn, gen, fl))
+		    entry_sum(kh, out, rn, gen, fl, &names))
 			continue;
+		if (add)
+			for (unsigned i = 0; i < names.n; i++)
+				add_id(add, names.id[i]);
 		*flags = fl;
 		out[rn] = 0;
 		return (long)rn;
@@ -204,37 +253,58 @@ long tawcroot_pathcache_get(const char *key, size_t n, int dotdot,
 	return -1;
 }
 
-void tawcroot_pathcache_put(const char *key, size_t n, int dotdot,
-			    uint32_t gen, const char *res, size_t rn,
-			    int flags)
+static int live(const struct pc_entry *e)
+{
+	return e->names > 0 && e->names <= TAWCROOT_PC_NAMES &&
+	       e->gen == names_gen(e->id, e->names);
+}
+
+void tawcroot_pathcache_put(const char *key, size_t n, uint32_t now,
+			    const struct tawcroot_pc_names *more,
+			    const char *res, size_t rn, int flags)
 {
 	int same = rn == n && memcmp(key, res, n) == 0;
 	if (!g_tab || n == 0 || (same ? n : n + rn) > TAWCROOT_PC_DATA) return;
-	uint64_t kh = hash(key, n, salt() + (uint64_t)dotdot);
+	struct tawcroot_pc_names names = { 0 };
+	tawcroot_pathcache_names(&names, key, n);
+	if (more) {
+		if (more->n > TAWCROOT_PC_NAMES) return;
+		for (unsigned i = 0; i < more->n; i++) add_id(&names, more->id[i]);
+	}
+	if (names.n > TAWCROOT_PC_NAMES) return;
+	/* A bump counts in `now` first: with that unchanged after the
+	 * counters were read, none of them holds a change the walk missed. */
+	uint32_t gen = names_gen(names.id, names.n);
+	if (tawcroot_pathcache_now() != now) return;
+	uint64_t kh = hash(key, n, salt());
 	struct pc_entry *e = &g_tab[slot(kh, 0)];
-	uint32_t g0 = tawcroot_pathcache_gen(0), g1 = tawcroot_pathcache_gen(1);
 	/* Keep a live neighbour if this one is stale. */
-	if ((e->gen == g0 || e->gen == g1) &&
-	    !(e->klen == n && memcmp(e->data, key, n) == 0)) {
+	if (!(e->klen == n && memcmp(e->data, key, n) == 0) && live(e)) {
 		struct pc_entry *o = &g_tab[slot(kh, 1)];
-		if ((o->gen != g0 && o->gen != g1) || (kh & 1)) e = o;
+		if ((kh & 1) || !live(o)) e = o;
 	}
 	__atomic_store_n(&e->sum, 0, __ATOMIC_RELAXED);
 	e->klen = (uint8_t)n;
 	e->rlen = same ? (uint8_t)SAME : (uint8_t)rn;
 	e->flags = (uint8_t)flags;
+	e->names = names.n;
+	for (unsigned i = 0; i < names.n; i++) e->id[i] = names.id[i];
 	e->gen  = gen;
 	memcpy(e->data, key, n);
 	if (!same) memcpy(e->data + n, res, rn);
-	__atomic_store_n(&e->sum, entry_sum(kh, res, rn, gen, flags), __ATOMIC_RELEASE);
+	__atomic_store_n(&e->sum, entry_sum(kh, res, rn, gen, flags, &names),
+			 __ATOMIC_RELEASE);
 }
 
-void tawcroot_pathcache_bump(void)
+void tawcroot_pathcache_bump(const char *path)
 {
-	if (g_tab) __atomic_fetch_add(&header()->gen, 1, __ATOMIC_SEQ_CST);
-}
-
-void tawcroot_pathcache_bump_rmdir(void)
-{
-	if (g_tab) __atomic_fetch_add(&header()->gen_dd, 1, __ATOMIC_SEQ_CST);
+	if (!g_tab) return;
+	size_t n = tawc_strlen(path);
+	while (n > 0 && path[n - 1] == '/') n--;
+	size_t s = n;
+	while (s > 0 && path[s - 1] != '/') s--;
+	struct pc_header *h = header();
+	__atomic_fetch_add(&h->now, 1, __ATOMIC_SEQ_CST);
+	__atomic_fetch_add(&h->name[name_id(path + s, n - s)], 1,
+			   __ATOMIC_SEQ_CST);
 }

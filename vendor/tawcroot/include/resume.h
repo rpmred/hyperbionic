@@ -14,6 +14,8 @@
 /* Never a syscall result: not -errno, and in the kernel half on both
  * arches. */
 #define TAWCROOT_RV_RESUMED LONG_MIN
+/* A handler called without a trap, so without a ucontext, needs one. */
+#define TAWCROOT_RV_TRAP (LONG_MIN + 1)
 
 /* Rewind: move the saved PC back onto the guest's own syscall
  * instruction, so sigreturn re-executes it with the frame's (possibly

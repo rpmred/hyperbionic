@@ -122,6 +122,18 @@ static long link_emulate(int sfd, const char *ssuf, int in_bind,
  * before the host attempt; the unprivileged kernel refuses this linkat
  * with ENOENT (CAP_DAC_READ_SEARCH), so ENOENT engages emulation too.
  * Nameless sources (memfd, O_EXCL tmpfile, unlinked) are EXDEV. */
+static long link_from_fd(struct tawcroot_path_scratch *scratch, int olddirfd,
+			 const char *hostp, long hn, const struct fs_path *tnew,
+			 const char *npath, int flags);
+
+/* Emulated names are symlinks, and a symlink can be linked: both names may
+ * change what they are. */
+static void bump_two(const char *a, const char *b)
+{
+	tawcroot_pathcache_bump(a);
+	tawcroot_pathcache_bump(b);
+}
+
 static long linkat_empty_path(struct tawcroot_path_scratch *scratch,
 			      int olddirfd, int newdirfd,
 			      const char *newpath, int flags)
@@ -144,10 +156,21 @@ static long linkat_empty_path(struct tawcroot_path_scratch *scratch,
 	 * name for read-only content. EXDEV, like the path form. */
 	if (hn > 0 && tawcroot_host_path_in_ro_bind(hostp, (size_t)hn))
 		return TAWC_EXDEV;
-	long rv;
-	if (link_store_source(hostp, &tnew, npath, &rv)) return rv;
+	bump_two(hostp, npath);
+	long rv = link_from_fd(scratch, olddirfd, hostp, hn, &tnew, npath,
+			       flags);
+	bump_two(hostp, npath);
+	return rv;
+}
 
-	rv = TAWC_RAW(TAWC_SYS_linkat, olddirfd, (long)"", tnew.fd,
+static long link_from_fd(struct tawcroot_path_scratch *scratch, int olddirfd,
+			 const char *hostp, long hn, const struct fs_path *tnew,
+			 const char *npath, int flags)
+{
+	long rv;
+	if (link_store_source(hostp, tnew, npath, &rv)) return rv;
+
+	rv = TAWC_RAW(TAWC_SYS_linkat, olddirfd, (long)"", tnew->fd,
 		      (long)npath, flags, 0);
 	if (rv != TAWC_EACCES && rv != TAWC_EPERM && rv != TAWC_ENOENT)
 		return rv;
@@ -169,7 +192,7 @@ static long linkat_empty_path(struct tawcroot_path_scratch *scratch,
 		return TAWC_EXDEV;
 	/* In view but not under the rootfs: a bind. */
 	int src_in_bind = !tawcroot_host_path_under_rootfs(hostp, (size_t)hn);
-	return link_emulate(AT_FDCWD, hostp, src_in_bind, &tnew, npath, rv);
+	return link_emulate(AT_FDCWD, hostp, src_in_bind, tnew, npath, rv);
 }
 
 /* link/rename between /dev/shm names are the IPC broker's (shm.h);
@@ -201,7 +224,12 @@ static int shm_two(const struct fs_path *told, const struct fs_path *tnew,
  * or of an object fd would be an uncounted referrer. Only then the
  * host linkat; EACCES/EPERM engage emulation, except for a directory
  * source (the kernel's own EPERM). */
-static long do_linkat(const tawcroot_syscall_args *args, ucontext_t *uc)
+static long link_paths(struct tawcroot_path_scratch *scratch,
+		       const struct fs_path *told, const struct fs_path *tnew,
+		       const char *opath, const char *npath, int follow,
+		       int flags);
+
+static long handle_linkat(const tawcroot_syscall_args *args, ucontext_t *uc)
 {
 	(void)uc;
 	const char *oldpath = (const char *)(uintptr_t)args->b;
@@ -245,56 +273,59 @@ static long do_linkat(const tawcroot_syscall_args *args, ucontext_t *uc)
 	 * divergence (path-translation.md "Read-only binds"). */
 	if (told.ro) return TAWC_EXDEV;
 
+	bump_two(opath, npath);
+	rv = link_paths(scratch, &told, &tnew, opath, npath, follow, flags);
+	bump_two(opath, npath);
+	return rv;
+}
+
+static long link_paths(struct tawcroot_path_scratch *scratch,
+		       const struct fs_path *told, const struct fs_path *tnew,
+		       const char *opath, const char *npath, int follow,
+		       int flags)
+{
+	long rv;
 	/* Token sources, detected before the host attempt. A process
 	 * started before the store existed opens it on the way (the walk
 	 * and emulated_leaf upgrade), or a token name would be linked as a
 	 * plain symlink. */
 	char tok[TAWCROOT_LINK_TOKEN_MAX];
-	if (told.fd == tawcroot_store_link_fd && told.fd >= 0) {
+	if (told->fd == tawcroot_store_link_fd && told->fd >= 0) {
 		/* The resolver followed a token; a residual '/' used it
 		 * as a directory. */
-		for (const char *q = told.path; *q; q++)
+		for (const char *q = told->path; *q; q++)
 			if (*q == '/') return TAWC_ENOTDIR;
-		return link_add(told.path, &tnew, npath);
+		return link_add(told->path, tnew, npath);
 	}
-	if (!follow && tawcroot_fs_emulated_leaf(&told, tok))
-		return link_add(tok, &tnew, npath);
+	if (!follow && tawcroot_fs_emulated_leaf(told, tok))
+		return link_add(tok, tnew, npath);
 	if (follow && tawcroot_linkstore_latent_upgrade() >= 0) {
 		/* Spellings the resolver never sees (/proc/self/fd/N goes
 		 * through the /proc bind) can still reach the store: open
 		 * the source and check its host path. */
-		long pfd = tawc_openat(told.fd, opath, O_PATH | O_CLOEXEC, 0);
+		long pfd = tawc_openat(told->fd, opath, O_PATH | O_CLOEXEC, 0);
 		if (pfd >= 0) {
 			char *hostp = scratch->buf[0];
 			long hn = tawcroot_proc_fd_to_host_path(
 				(int)pfd, hostp, TAWCROOT_PATH_SCRATCH_SIZE);
 			tawc_close((int)pfd);
-			if (hn > 0 && link_store_source(hostp, &tnew, npath, &rv))
+			if (hn > 0 && link_store_source(hostp, tnew, npath, &rv))
 				return rv;
 		}
 	}
 
-	rv = TAWC_RAW(TAWC_SYS_linkat, told.fd, (long)opath,
-			   tnew.fd, (long)npath, flags, 0);
+	rv = TAWC_RAW(TAWC_SYS_linkat, told->fd, (long)opath,
+			   tnew->fd, (long)npath, flags, 0);
 	if (rv != TAWC_EACCES && rv != TAWC_EPERM) return rv;
 	/* Emulating a directory "link" would rename it away. */
 	struct stat st;
-	if (TAWC_RAW(TAWC_SYS_fstatat, told.fd, (long)opath, (long)&st,
+	if (TAWC_RAW(TAWC_SYS_fstatat, told->fd, (long)opath, (long)&st,
 		     AT_SYMLINK_NOFOLLOW, 0, 0) != 0 || S_ISDIR(st.st_mode))
 		return rv;
 	/* A NOFOLLOW symlink source becomes a symlink object, which the
 	 * resolver splices back into the walk (readlink_store). */
-	return link_emulate(told.fd, opath, fs_path_in_bind(&told), &tnew,
+	return link_emulate(told->fd, opath, fs_path_in_bind(told), tnew,
 			    npath, rv);
-}
-
-/* Emulated names are symlinks, and a symlink can be linked. */
-static long handle_linkat(const tawcroot_syscall_args *args, ucontext_t *uc)
-{
-	tawcroot_pathcache_bump();
-	long rv = do_linkat(args, uc);
-	tawcroot_pathcache_bump();
-	return rv;
 }
 
 /* unlink of an emulated name is a counted DEL. AT_REMOVEDIR passes
@@ -329,18 +360,18 @@ static long handle_unlinkat(const tawcroot_syscall_args *args, ucontext_t *uc)
 	long rv;
 	if (!(flag & AT_REMOVEDIR)) {
 		kind_of_leaf = tawcroot_fs_leaf_link(&t, tok);
-		if (kind_of_leaf) tawcroot_pathcache_bump();
+		if (kind_of_leaf) tawcroot_pathcache_bump(t.path);
 	} else {
-		tawcroot_pathcache_bump_rmdir();
+		tawcroot_pathcache_bump(t.path);
 	}
 	if (kind_of_leaf == 2)
 		rv = tawcroot_link_del(tok, t.fd, t.path);
 	else
 		rv = TAWC_RAW(TAWC_SYS_unlinkat, t.fd, (long)t.path, flag,
 			      0, 0, 0);
-	if (kind_of_leaf) tawcroot_pathcache_bump();
+	if (kind_of_leaf) tawcroot_pathcache_bump(t.path);
 	if (kind_of_leaf == 2) return rv;
-	if (flag & AT_REMOVEDIR) tawcroot_pathcache_bump_rmdir();
+	if (flag & AT_REMOVEDIR) tawcroot_pathcache_bump(t.path);
 	/* `..` reaches the kernel as "<dir>/.", which is EINVAL here. */
 	if (rv == TAWC_EINVAL && (flag & AT_REMOVEDIR)) {
 		const char *p = scratch->buf[0];
@@ -375,10 +406,10 @@ static long handle_symlinkat(const tawcroot_syscall_args *args,
 					  TAWCROOT_PATH_PARENT_CREATE,
 					  TAWCROOT_PATH_INTENT_WRITE, &t);
 	if (e) return e;
-	tawcroot_pathcache_bump();
+	tawcroot_pathcache_bump(t.path);
 	long rv = TAWC_RAW(TAWC_SYS_symlinkat, (long)tgt, t.fd,
 			   (long)tawcroot_fs_arg(&t), 0, 0, 0);
-	tawcroot_pathcache_bump();
+	tawcroot_pathcache_bump(t.path);
 	return rv;
 }
 
@@ -418,7 +449,7 @@ static long do_renameat(int olddirfd, const char *oldpath,
 		   TAWC_RAW(TAWC_SYS_fstatat, told.fd, (long)opath, (long)&st,
 			    AT_SYMLINK_NOFOLLOW, 0, 0) != 0 ||
 		   !S_ISREG(st.st_mode);
-	if (bump) tawcroot_pathcache_bump();
+	if (bump) bump_two(opath, npath);
 	if (!(rflags & (RENAME_NOREPLACE | RENAME_EXCHANGE)) && nlink == 2) {
 		if (tawcroot_fs_emulated_leaf(&told, otok) &&
 		    tawc_streq(otok, ntok))
@@ -429,7 +460,7 @@ static long do_renameat(int olddirfd, const char *oldpath,
 		rv = TAWC_RAW(TAWC_SYS_renameat2, told.fd, (long)opath,
 			      tnew.fd, (long)npath, rflags, 0);
 	}
-	if (bump) tawcroot_pathcache_bump();
+	if (bump) bump_two(opath, npath);
 	return rv;
 }
 

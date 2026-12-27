@@ -7,6 +7,7 @@
 #include <sys/stat.h>
 
 #include "errno_neg.h"
+#include "dispatch.h"
 #include "fastcall.h"
 #include "fdtab.h"
 #include "identity.h"
@@ -15,6 +16,8 @@
 #include "path.h"
 #include "pathcache.h"
 #include "raw_sys.h"
+#include "rescue.h"
+#include "resume.h"
 #include "shim.h"
 #include "signal_shadow.h"
 #include "syscalls_control.h"
@@ -36,12 +39,12 @@ struct fpath {
 	const char *res;    /* symlink-free up to the leaf, below root_fd */
 	int    known;       /* the leaf too: it exists as no symlink, or not */
 	int    plain;       /* known, and no open of it can wait */
-	int    bound;       /* it is /dev/null or /proc/filesystems, below
-	                     * the bind's root_fd */
+	int    bound;       /* it is one of resolve_bound()'s, below the
+	                     * bind's root_fd */
 	int    dir;         /* asked for as a directory: `x/`, `x/.`, `..` */
 	int    self;        /* no name in it: the cwd, above it, or / */
-	uint32_t gen;
-	int    dd;
+	uint32_t now;       /* the cache's */
+	struct tawcroot_pc_names names;
 	size_t n, base;     /* of key; of the cwd's part in it */
 	char   key[CAP];    /* guest path, normalized, no leading '/' */
 	char   out[CAP];
@@ -73,7 +76,7 @@ static int special(const char *s, size_t n)
  * renamed or removed. `seq` is odd in a write; a reader that raced one, or
  * a writer that did, does without. */
 static struct {
-	uint32_t seq, gen, view;
+	uint32_t seq, now, view;
 	int      fd;
 	uint64_t dev, ino;
 	size_t   n;
@@ -87,7 +90,7 @@ static NOINLINE long memo_get(struct fpath *p, int fd, const struct stat *st)
 	if ((s & 1) || g_dir_memo.fd != fd || !g_dir_memo.ino ||
 	    g_dir_memo.ino != st->st_ino || g_dir_memo.dev != st->st_dev ||
 	    g_dir_memo.view != p->seq || n >= CAP ||
-	    g_dir_memo.gen != tawcroot_pathcache_gen(1))
+	    g_dir_memo.now != tawcroot_pathcache_now())
 		return -1;
 	memcpy(p->key, g_dir_memo.key, n);
 	__atomic_thread_fence(__ATOMIC_ACQUIRE);
@@ -96,7 +99,7 @@ static NOINLINE long memo_get(struct fpath *p, int fd, const struct stat *st)
 }
 
 static NOINLINE void memo_put(const struct fpath *p, size_t n, int fd,
-			      const struct stat *st, uint32_t gen)
+			      const struct stat *st, uint32_t now)
 {
 	uint32_t s = __atomic_load_n(&g_dir_memo.seq, __ATOMIC_RELAXED);
 	if ((s & 1) ||
@@ -105,7 +108,7 @@ static NOINLINE void memo_put(const struct fpath *p, size_t n, int fd,
 		return;
 	__atomic_thread_fence(__ATOMIC_RELEASE);
 	g_dir_memo.fd = fd;
-	g_dir_memo.gen = gen;
+	g_dir_memo.now = now;
 	g_dir_memo.view = p->seq;
 	g_dir_memo.dev = st->st_dev;
 	g_dir_memo.ino = st->st_ino;
@@ -125,9 +128,9 @@ static NOINLINE long dirfd_key(struct fpath *p, int fd)
 		return -1;
 	long n = memo_get(p, fd, &st);
 	if (n >= 0) return n;
-	uint32_t gen = tawcroot_pathcache_gen(1);
+	uint32_t now = tawcroot_pathcache_now();
 	n = dir_key(p, fd);
-	if (n >= 0) memo_put(p, (size_t)n, fd, &st, gen);
+	if (n >= 0) memo_put(p, (size_t)n, fd, &st, now);
 	return n;
 }
 
@@ -200,7 +203,6 @@ static int append(struct fpath *p, const char *s, size_t n)
 			n = parent_end(p->key, n);
 		} else {
 			if (n + len + 2 > CAP) return 0;
-			if (len == 2 && s[0] == '.' && s[1] == '.') p->dd = 1;
 			if (!named) p->base = n;
 			named = 1;
 			if (n) p->key[n++] = '/';
@@ -217,20 +219,25 @@ static int append(struct fpath *p, const char *s, size_t n)
 	return 1;
 }
 
-/* /dev/null, and what libselinux makes every coreutil read. */
+/* The memory devices, and what libselinux makes every coreutil read. */
 static int resolve_bound(struct fpath *p)
 {
-	const int null = p->n == 8 && memcmp(p->key, "dev/null", 8) == 0;
-	if (p->dir || (!null && !(p->n == 16 &&
-				  memcmp(p->key, "proc/filesystems", 16) == 0)))
-		return 0;
-	const size_t dl = null ? 3 : 4;
+	static const char names[][20] = {
+		"dev/null", "dev/zero", "dev/urandom", "dev/random",
+		"proc/filesystems",
+	};
+	unsigned w = 0;
+	while (w < 5 && !(p->n == tawc_strlen(names[w]) &&
+			  memcmp(p->key, names[w], p->n) == 0))
+		w++;
+	if (p->dir || w == 5) return 0;
+	const size_t dl = w < 4 ? 3 : 4;
 	for (size_t i = 0; i < tawcroot_n_binds; i++) {
 		const struct tawcroot_bind *b = &tawcroot_binds[i];
 		if (!b->active || !below(p->key, p->n, b->dst, b->dst_len))
 			continue;
 		if (p->bound || b->dst_len != dl || b->src_len != dl + 1 ||
-		    memcmp(b->src, null ? "/dev" : "/proc", dl + 1) != 0)
+		    memcmp(b->src, w < 4 ? "/dev" : "/proc", dl + 1) != 0)
 			return 0;
 		p->root_fd = b->src_fd;
 		p->bound = 1;
@@ -244,7 +251,8 @@ static NOINLINE int resolve(struct fpath *p, int dirfd, const char *g, int follo
 	p->seq = tawcroot_view_seq();
 	if ((p->seq & 1) || !tawcroot_pathcache_on() || !g) return 0;
 	p->root_fd = tawcroot_rootfs_fd;
-	p->known = p->plain = p->dd = p->bound = p->dir = 0;
+	p->known = p->plain = p->bound = p->dir = 0;
+	p->names.n = 0;
 	char raw[CAP];
 	if (!fetch(raw, g) || !raw[0]) return 0;
 	size_t cwd = 0;
@@ -267,10 +275,10 @@ static NOINLINE int resolve(struct fpath *p, int dirfd, const char *g, int follo
 		return 1;
 	}
 	follow |= p->dir;
-	p->gen = tawcroot_pathcache_gen(p->dd);
+	p->now = tawcroot_pathcache_now();
 	int fl;
 	if (follow) {
-		long r = tawcroot_pathcache_get(p->key, n, p->dd, p->out, CAP, &fl);
+		long r = tawcroot_pathcache_get(p->key, n, p->out, CAP, &fl, 0);
 		if (r == 0) return 0;
 		if (r > 0) {
 			p->known = 1;
@@ -282,17 +290,11 @@ static NOINLINE int resolve(struct fpath *p, int dirfd, const char *g, int follo
 	size_t dir = parent_end(p->key, n);
 	const char *leaf = p->key + (dir ? dir + 1 : 0);
 	if (leaf[0] == '.' && leaf[1] == '.' && !leaf[2]) return 0;
-	if (dir == 0 || (!p->dd && dir == p->base)) {
+	if (dir == 0 || dir == p->base) {
 		p->res = p->key;
 		return 1;
 	}
-	int dd = 0;
-	for (size_t i = 0; p->dd && i + 1 < dir; i++)
-		if (p->key[i] == '.' && p->key[i + 1] == '.' &&
-		    (i == 0 || p->key[i - 1] == '/') &&
-		    (i + 2 == dir || p->key[i + 2] == '/'))
-			dd = 1;
-	long r = tawcroot_pathcache_get(p->key, dir, dd, p->out, CAP, &fl);
+	long r = tawcroot_pathcache_get(p->key, dir, p->out, CAP, &fl, &p->names);
 	if (r < 0) return 0;
 	size_t ll = n - (size_t)(leaf - p->key), at = (size_t)r;
 	if (at + ll + 2 > CAP) return 0;
@@ -333,7 +335,7 @@ static NOINLINE int probe_leaf(struct fpath *p, long *err)
 	p->known = 1;
 	p->plain = *err || !(S_ISFIFO(st.st_mode) || S_ISCHR(st.st_mode));
 	/* (A missing parent is ENOENT too: also no symlink.) */
-	tawcroot_pathcache_put(p->key, p->n, p->dd, p->gen, p->res,
+	tawcroot_pathcache_put(p->key, p->n, p->now, &p->names, p->res,
 			       tawc_strlen(p->res),
 			       p->plain ? TAWCROOT_PC_PLAIN : 0);
 	return 1;
@@ -391,11 +393,35 @@ static NOINLINE struct tawc_fast_ret fast_open(int dirfd, const char *g, int fla
 	return finish(tawc_openat(p.root_fd, p.res, flags, mode));
 }
 
+/* The handler itself, called here: no trap, but as in one all signals are
+ * blocked. It takes some 4 KiB of stack, which only a program's own one,
+ * the kernel's to grow, surely has; other stacks leave it to the trap. */
+static NOINLINE struct tawc_fast_ret by_handler(const long *r)
+{
+	const uint64_t all = ~(1ULL << (31 - 1));   /* SIGSYS never is */
+	uint64_t mask;
+	if (tawc_stack_end - (uintptr_t)&mask >= 4u << 20) return BAIL;
+	const tawcroot_syscall_args args = {
+		.nr = r[8], .a = r[0], .b = r[1], .c = r[2], .d = r[3],
+		.e = r[4], .f = r[5],
+	};
+	(void)TAWC_RAW(TAWC_SYS_rt_sigprocmask, 2 /* SIG_SETMASK */, (long)&all,
+		       (long)&mask, 8, 0, 0);
+	long rv = tawcroot_dispatch_call(&args, 0);
+	(void)TAWC_RAW(TAWC_SYS_rt_sigprocmask, 2, (long)&mask, 0, 8, 0, 0);
+	return rv == TAWCROOT_RV_TRAP ? BAIL : DONE(rv);
+}
+
 /* ld.so's: libc gets its patched copy, also when the open itself is a
  * handler's (the first program of a session finds the cache empty). */
 static struct tawc_fast_ret ld_open(int dirfd, const char *g, int flags, int mode)
 {
 	struct tawc_fast_ret r = fast_open(dirfd, g, flags, mode);
+	if (!r.done) {
+		const long a[9] = { dirfd, (long)g, flags, mode, 0, 0, 0, 0,
+				    TAWC_SYS_openat };
+		r = by_handler(a);
+	}
 	if (!r.done)
 		r = DONE(tawcroot_trapping_syscall(TAWC_SYS_openat, dirfd, (long)g,
 						   flags, mode, 0, 0));
@@ -491,9 +517,16 @@ const uint8_t tawcroot_fast_nr[TAWC_FAST_NRS] = {
 	[TAWC_SYS_getegid] = 1, [TAWC_SYS_rt_sigaction] = 1,
 	[TAWC_SYS_rt_sigprocmask] = 1, [TAWC_SYS_clone] = 1,
 	[TAWC_SYS_execve] = 1,
+	/* Only by way of by_handler(). */
+	[TAWC_SYS_unlinkat] = 2, [TAWC_SYS_mkdirat] = 2,
+	[TAWC_SYS_symlinkat] = 2, [TAWC_SYS_linkat] = 2,
+	[TAWC_SYS_renameat] = 2, [TAWC_SYS_renameat2] = 2,
+	[TAWC_SYS_fchmodat] = 2, [TAWC_SYS_utimensat] = 2,
+	[TAWC_SYS_chdir] = 2, [TAWC_SYS_statfs] = 2, [TAWC_SYS_statx] = 2,
+	[TAWC_SYS_getdents64] = 2, [TAWC_SYS_uname] = 2,
 };
 
-struct tawc_fast_ret tawcroot_fast_call(const long *r, long from_ld)
+static struct tawc_fast_ret quick(const long *r, long from_ld)
 {
 	switch (r[8]) {
 	case TAWC_SYS_openat:
@@ -505,7 +538,7 @@ struct tawc_fast_ret tawcroot_fast_call(const long *r, long from_ld)
 	case TAWC_SYS_fstat:
 		return fast_fstat((int)r[0], (struct stat *)r[1]);
 	case TAWC_SYS_faccessat2:
-		if ((int)r[3]) return BAIL;
+		if ((int)r[3]) return DONE(TAWC_ENOSYS);   /* the handler's */
 		__attribute__((fallthrough));
 	case TAWC_SYS_faccessat:
 		return fast_access((int)r[0], (const char *)r[1], (int)r[2]);
@@ -549,4 +582,15 @@ struct tawc_fast_ret tawcroot_fast_call(const long *r, long from_ld)
 						 (void *)r[2], (size_t)r[3]));
 	}
 	return BAIL;
+}
+
+struct tawc_fast_ret tawcroot_fast_call(const long *r, long from_ld)
+{
+	struct tawc_fast_ret v = BAIL;
+	if (tawcroot_fast_nr[r[8]] == 1) v = quick(r, from_ld);
+	/* These need the trap for more than its stack. */
+	if (v.done || r[8] == TAWC_SYS_clone || r[8] == TAWC_SYS_execve ||
+	    r[8] == TAWC_SYS_dup3)
+		return v;
+	return by_handler(r);
 }

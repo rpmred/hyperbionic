@@ -465,6 +465,7 @@ static long handle_openat(const tawcroot_syscall_args *args, ucontext_t *uc)
 
 	/* Blocking opens wait in guest context. */
 	if (!t.plain && open_may_block(t.fd, p, flags)) {
+		if (!uc) return TAWCROOT_RV_TRAP;
 		long h = open_handoff(uc, &t, p, flags, mode, erofs_creat_retry);
 		if (h != 0) return h;
 	}
@@ -719,10 +720,10 @@ static long handle_mknodat(const tawcroot_syscall_args *args, ucontext_t *uc)
 	const char *p = tawcroot_fs_arg(&t);
 	unsigned int ifmt = mode & S_IFMT;
 	int waits = ifmt == S_IFIFO || ifmt == S_IFCHR;
-	if (waits) tawcroot_pathcache_bump();
+	if (waits) tawcroot_pathcache_bump(p);
 	long rv = TAWC_RAW(TAWC_SYS_mknodat, t.fd, (long)p, args->c, args->d,
 			   0, 0);
-	if (waits) tawcroot_pathcache_bump();
+	if (waits) tawcroot_pathcache_bump(p);
 	/* Only a fake-root-swallowable device refusal gets a placeholder. */
 	if ((ifmt != S_IFCHR && ifmt != S_IFBLK) || rv == 0 ||
 	    fake_root_swallow(rv) != 0)

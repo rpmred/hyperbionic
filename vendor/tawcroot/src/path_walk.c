@@ -293,32 +293,20 @@ static long rebase_on_store(char *suf, size_t cap, size_t end,
 	return e < 0 ? e : 0;
 }
 
-/* Does suf[0..n) hold a `..` component? */
-static int has_dotdot(const char *suf, size_t n)
-{
-	for (size_t i = 0; i + 1 < n; i++)
-		if (suf[i] == '.' && suf[i + 1] == '.' &&
-		    (i == 0 || suf[i - 1] == '/') &&
-		    (i + 2 == n || suf[i + 2] == '/'))
-			return 1;
-	return 0;
-}
-
 /* The longest known prefix of `suf` past suf[0..from), replaced by what
  * it resolves to. The leaf counts only when it is to be followed.
  * Returns the resolved length, or -1 with `suf` untouched. */
 static long cached_prefix(char *suf, size_t cap, size_t from, int follow,
-			  char *tmp, int *plain)
+			  char *tmp, int *plain,
+			  struct tawcroot_pc_names *names)
 {
 	size_t len = tawc_strlen(suf);
 	size_t end = len;
-	int dd = has_dotdot(suf, len);
 	if (!follow) end = parent_len(suf, end);
 	while (end > from) {
 		int fl;
 		long n = tawcroot_pathcache_get(
-			suf, end, dd && has_dotdot(suf, end), tmp,
-			TAWCROOT_PATH_SCRATCH_SIZE, &fl);
+			suf, end, tmp, TAWCROOT_PATH_SCRATCH_SIZE, &fl, names);
 		if (n >= 0) {
 			size_t r = (size_t)n;
 			const char *rest = suf + end;
@@ -338,7 +326,8 @@ static long cached_prefix(char *suf, size_t cap, size_t from, int follow,
 /* Remember that `key` (as asked, normalized) resolved to `res`. When the
  * leaf was not followed only the directory part is known. */
 static void remember(const char *key, const char *res, int follow,
-		     uint32_t gen, uint32_t gen_dd, int plain)
+		     uint32_t now, const struct tawcroot_pc_names *names,
+		     int plain)
 {
 	size_t kn = tawc_strlen(key), rn = tawc_strlen(res);
 	if (!follow) {
@@ -347,8 +336,7 @@ static void remember(const char *key, const char *res, int follow,
 		kn = k;
 		rn = parent_len(res, rn);
 	}
-	int dd = has_dotdot(key, kn);
-	tawcroot_pathcache_put(key, kn, dd, dd ? gen_dd : gen, res, rn,
+	tawcroot_pathcache_put(key, kn, now, names, res, rn,
 			       follow && plain ? TAWCROOT_PC_PLAIN : 0);
 }
 
@@ -395,7 +383,8 @@ static long walk_rootfs(int root_fd, char *suf, size_t cap,
 	/* What the cache learns when the walk ends: `key`, as it stood
 	 * before the first component that had to be read. */
 	char    *key = 0;
-	uint32_t gen = 0, gen_dd = 0;
+	const uint32_t now = tawcroot_pathcache_now();
+	struct tawcroot_pc_names names = { 0 };
 
 	for (;;) {
 		/* Only a rewrite of `suf` can bring it under a bind. */
@@ -410,7 +399,7 @@ static long walk_rootfs(int root_fd, char *suf, size_t cap,
 			reroute = 0;
 			if (!cache) break;
 			long n = cached_prefix(suf, cap, i, follow, tmp,
-					       &out->plain);
+					       &out->plain, &names);
 			if (n < 0) break;
 			i = (size_t)n;
 			is_dir = n == 0;
@@ -418,7 +407,7 @@ static long walk_rootfs(int root_fd, char *suf, size_t cap,
 		}
 		if (suf[i] == '/') i++;
 		if (!suf[i]) {
-			if (key) remember(key, suf, follow, gen, gen_dd,
+			if (key) remember(key, suf, follow, now, &names,
 					  out->plain);
 			return 0;
 		}
@@ -427,8 +416,6 @@ static long walk_rootfs(int root_fd, char *suf, size_t cap,
 		size_t end = i;
 
 		if (cache && !key) {
-			gen    = tawcroot_pathcache_gen(0);
-			gen_dd = tawcroot_pathcache_gen(1);
 			key    = scratch->buf[3];
 			if (tawc_str_copy(key, TAWCROOT_PATH_SCRATCH_SIZE,
 					  suf) < 0)
@@ -449,7 +436,7 @@ static long walk_rootfs(int root_fd, char *suf, size_t cap,
 
 		/* NOFOLLOW / PARENT_*: the syscall takes the leaf as-is. */
 		if (!suf[end] && !follow) {
-			if (key) remember(key, suf, follow, gen, gen_dd, 0);
+			if (key) remember(key, suf, follow, now, &names, 0);
 			return 0;
 		}
 
@@ -479,7 +466,7 @@ static long walk_rootfs(int root_fd, char *suf, size_t cap,
 		if (n == TAWC_EINVAL) {              /* not a symlink */
 			is_dir = 0;
 			if (cache && suf[end])
-				tawcroot_pathcache_put(suf, end, 0, gen, suf,
+				tawcroot_pathcache_put(suf, end, now, 0, suf,
 						       end, 0);
 			continue;
 		}
@@ -489,9 +476,9 @@ static long walk_rootfs(int root_fd, char *suf, size_t cap,
 			 * made there later is one only with a bump. */
 			out->plain = 1;
 			if (cache && suf[end])
-				tawcroot_pathcache_put(suf, end, 0, gen, suf,
+				tawcroot_pathcache_put(suf, end, now, 0, suf,
 						       end, 0);
-			if (key) remember(key, suf, follow, gen, gen_dd, 1);
+			if (key) remember(key, suf, follow, now, &names, 1);
 			return 0;
 		}
 		if (n == TAWC_EACCES) suf[end] = 0;  /* the denied prefix */
@@ -523,6 +510,7 @@ static long walk_rootfs(int root_fd, char *suf, size_t cap,
 				       (size_t)n, tmp, TAWCROOT_PATH_SCRATCH_SIZE);
 		if (!e) e = normalize(tmp, suf, cap);
 		if (e < 0) return e;
+		if (key) tawcroot_pathcache_names(&names, suf, tawc_strlen(suf));
 		/* A relative target leaves the walked prefix (the directory
 		 * holding the link) alone; an absolute one restarts. */
 		i = splice[0] == '/' || start == 0 ? 0 : start - 1;

@@ -57,7 +57,7 @@ int tawcroot_shim_open(int fd, const struct stat *st, enum tawc_shim kind)
 
 #else
 
-#define FORMAT 4          /* of the patching below; part of the name */
+#define FORMAT 5          /* of the patching below; part of the name */
 #define MAX_SIZE (16u << 20)
 #define MAX_COPIES 256
 #define SVC 0xd4000001u
@@ -191,6 +191,19 @@ static int wanted(const uint32_t *code, size_t i)
 			case TAWC_SYS_rt_sigaction:
 			case TAWC_SYS_rt_sigprocmask:
 			case TAWC_SYS_execve:
+			case TAWC_SYS_unlinkat:
+			case TAWC_SYS_mkdirat:
+			case TAWC_SYS_symlinkat:
+			case TAWC_SYS_linkat:
+			case TAWC_SYS_renameat:
+			case TAWC_SYS_renameat2:
+			case TAWC_SYS_fchmodat:
+			case TAWC_SYS_utimensat:
+			case TAWC_SYS_chdir:
+			case TAWC_SYS_statfs:
+			case TAWC_SYS_statx:
+			case TAWC_SYS_getdents64:
+			case TAWC_SYS_uname:
 				return 1;
 			case TAWC_SYS_clone:
 				return plain_fork(code, i);

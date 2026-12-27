@@ -12,12 +12,12 @@
  * sessions could not see each other's changes.
  *
  * What a prefix resolves to changes only when a name on the way stops
- * being, or becomes, a symlink. The handlers that can do that (symlinkat,
- * unlinkat of a symlink, renames of directories and symlinks) bump the
- * generation, which every entry carries. A resolved directory that is
- * merely removed or renamed away needs no bump: the kernel then fails the
- * lookup below it, which is the right answer. Prefixes with an inner `..`
- * also depend on the directory it climbs out of: rmdir bumps those.
+ * being, or becomes, a symlink, or stands for another directory. Every
+ * name has a counter (it shares it with the few names that hash alike), an
+ * entry remembers which names its walk met and the sum of their counters,
+ * and the handlers that can make such a change (symlink, link, whose
+ * emulation makes symlinks, unlink of a symlink, rmdir, renames of either,
+ * mknod of what an open can wait on) count its name up, before and after.
  *
  * Entries are not locked. Each carries a checksum over its key, result
  * and generation, and a reader validates its own copy, so a torn or
@@ -29,7 +29,7 @@
 #include <stdint.h>
 
 /* Longest key + result an entry can hold. */
-#define TAWCROOT_PC_DATA 232
+#define TAWCROOT_PC_DATA 216
 
 /* Map the table named by the store path (`<store>.cache`). `fresh`: a
  * top-level start, which creates the file and drops what is in it, since
@@ -47,17 +47,29 @@ uintptr_t tawcroot_pathcache_adopt(int fd);
  * mknod of one bumps the generation, as does renaming one. */
 #define TAWCROOT_PC_PLAIN 1
 
-/* The generation to read before resolving something to be added. */
-uint32_t tawcroot_pathcache_gen(int dotdot);
+/* The names a walk has met. */
+#define TAWCROOT_PC_NAMES 12
+struct tawcroot_pc_names {
+	uint8_t  n;           /* > TAWCROOT_PC_NAMES: too many to cache */
+	uint16_t id[TAWCROOT_PC_NAMES];
+};
+void tawcroot_pathcache_names(struct tawcroot_pc_names *set,
+			      const char *path, size_t n);
 
-/* Resolved form of key[0..n) into `out` (NUL-terminated), or -1. `dotdot`:
- * the key holds a `..`. An empty key is the root and always resolves. */
-long tawcroot_pathcache_get(const char *key, size_t n, int dotdot,
-			    char *out, size_t cap, int *flags);
-void tawcroot_pathcache_put(const char *key, size_t n, int dotdot,
-			    uint32_t gen, const char *res, size_t rn,
-			    int flags);
+/* Changes with every change of any name. Read before a walk, and given to
+ * _put, which drops what a change overtook. */
+uint32_t tawcroot_pathcache_now(void);
 
-/* A symlink may have come or gone / a directory was removed. */
-void tawcroot_pathcache_bump(void);
-void tawcroot_pathcache_bump_rmdir(void);
+/* Resolved form of key[0..n) into `out` (NUL-terminated), or -1. An empty
+ * key is the root and always resolves. The names it rests on go into `add`
+ * unless that is NULL. */
+long tawcroot_pathcache_get(const char *key, size_t n, char *out, size_t cap,
+			    int *flags, struct tawcroot_pc_names *add);
+/* `names`: of the walk, in which those of `key` need not be. NULL: `key`
+ * was found to hold no symlink. */
+void tawcroot_pathcache_put(const char *key, size_t n, uint32_t now,
+			    const struct tawcroot_pc_names *names,
+			    const char *res, size_t rn, int flags);
+
+/* The last name in `path` changes, or did. */
+void tawcroot_pathcache_bump(const char *path);
