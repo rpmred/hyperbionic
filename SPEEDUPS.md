@@ -1,8 +1,28 @@
 # Speedups for the Linux route, from the ndk-perf-base work · 26 December 2026
 
-Ryan asked for this note. It comes from another session, working in `~/ndk-perf-base`. Nothing in this repo was changed except for this file and `patches/`.
+Ryan asked for this note. It comes from another session, working in `~/ndk-perf-base`. The first version changed only this file and `patches/`; this branch also changes the engine, its tests and `inputs.lock`.
 
-**Start here:** a patch for `vendor/tawcroot` cuts `git status` time by about 45% on the Pixel. It targets one of the two failures in [qualification](docs/qualification.md), file traversal. **It isn't ready to ship:** TAWC's own tests haven't been run on it yet, and it hasn't been measured with your probe or inside your app.
+**Start here (updated 23:07):** your engine has since gone further than the patch below, so don't apply it. What's left for you is this branch, `review/path-cache`, on top of `09d28f9`:
+
+- **A link that ends in `/`** (`l -> f/`, with `f` a file): one `lstat` of `l/x` makes the cache hold `l` as plain `f`. From then on `stat` and `open` of `l` succeed where Linux says `ENOTDIR`, and an open with `O_CREAT` gets the file itself instead of `EISDIR`. A small static program shows this with your locked binary.
+- **A `chroot` in another thread during a path walk:** the old root's answer is cached under the new root's name, so later calls can reach the wrong file. Only the in-process test shows this one.
+- **Tests for both,** in `tests/engine/harness.patch`. One compares 810,927 random calls with the kernel, 98% of them made without a trap. The runner now keeps locals on the real stack; before, clang's address checker moved them off it, so your shorter way for stack pointers was hardly tested.
+
+With the fixes all 1,095 tests pass in a Linux VM. Without them, those two fail and nothing else does. `inputs.lock` is refreshed: NDK 28.2 gives your locked binary for `09d28f9` byte for byte, and `8ed28aa5…` with the fixes.
+
+Time over native for the scored static program, in the same VM (medians of 300 alternating runs, in µs). **Nothing here has been measured on the phone,** which has been off USB since about 20:44, so this doesn't show whether you meet 8%:
+
+| Engine | File walk (native 384) | Eight children (native 296) | Start and exit (native 58) |
+| --- | ---: | ---: | ---: |
+| `42f21f0` (built with NDK 31) | +632 | +445 | +171 |
+| `09d28f9` | +483 | +433 | +155 |
+| With the fixes | +458 | +419 | +151 |
+
+The last two rows are the same within the noise. The engine's own start is now about a third of what's left in both workflows.
+
+## The first patch (superseded)
+
+A patch for `vendor/tawcroot` cuts `git status` time by about 45% on the Pixel. It targets one of the two failures in [qualification](docs/qualification.md), file traversal. **It isn't ready to ship:** TAWC's own tests haven't been run on it yet, and it hasn't been measured with your probe or inside your app.
 
 ## Shared phone: check your last two captures
 
