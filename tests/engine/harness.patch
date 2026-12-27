@@ -972,6 +972,67 @@
 -	return fx_open(argv[1], O_WRONLY | O_CREAT | O_TRUNC, 0600) < 0 ? 201 : 0;
 +	return fx_open(argv[1], O_WRONLY | O_CREAT | O_TRUNC, g_mode) < 0 ? 201 : 0;
  }
+--- orig/tawcroot/tests/integration/programs/static_threads_unmap_stack.c
++++ mine/tawcroot/tests/integration/programs/static_threads_unmap_stack.c
+@@ -0,0 +1,58 @@
++/* static_threads_unmap_stack ORDER: eight threads, one after another, that
++ * end with a call the engine answers, munmap of their own stack and exit(2),
++ * as musl's detached ones do. ORDER: what is between the two calls, "musl" (nothing), "bionic"
++ * (exit's argument first) or "zig" (the number loaded before the arguments).
++ * 42 all ended, 200 no ORDER, 201 mmap or clone failed. */
++#include "fixture.h"
++
++/* A data segment, and a gap in the file before it, as programs of any size
++ * have: the patched copy's (src/shim.c) additions go there. */
++static volatile int g_want __attribute__((aligned(65536))) = 42;
++static volatile int g_tid;
++
++#if defined(__aarch64__)
++/* clone(x0 flags, x1 stack, x2 ptid, x3 tls, x4 ctid), then in the thread
++ * getuid, munmap(x5, x6) and exit. */
++#define THREAD(name, end) \
++	long name(long, void *, long, long, volatile int *, void *, long); \
++	__asm__(".text\n" #name ":\n" \
++		"	mov x9, x5\n" \
++		"	mov x10, x6\n" \
++		"	mov x8, #220\n" \
++		"	svc #0\n" \
++		"	cbnz x0, 1f\n" \
++		"	mov x8, #174\n" \
++		"	svc #0\n" end \
++		"1:	ret\n")
++THREAD(thread_musl, "mov x0, x9\n mov x1, x10\n mov x8, #215\n svc #0\n"
++		    "mov x8, #93\n svc #0\n");
++THREAD(thread_bionic, "mov x0, x9\n mov x1, x10\n mov w8, #215\n svc #0\n"
++		      "mov x0, #0\n mov w8, #93\n svc #0\n");
++THREAD(thread_zig, "mov x8, #215\n mov x0, x9\n mov x1, x10\n svc #0\n"
++		   "mov x8, #93\n mov x0, #0\n svc #0\n");
++#endif
++
++int fixture(int argc, char **argv, char **envp)
++{
++	(void)envp;
++	if (argc < 2) return 200;
++#if defined(__aarch64__)
++	const long size = 65536;
++	/* VM, FS, FILES, SIGHAND, THREAD, SYSVSEM, CHILD_CLEARTID */
++	const long flags = 0x250f00;
++	for (int i = 0; i < 8; i++) {
++		long at = sys(__NR_mmap, 0, size, 3, 0x22, -1, 0);
++		if (at < 0 && at > -4096) return 201;
++		g_tid = 1;
++		long tid = (argv[1][0] == 'm' ? thread_musl
++			    : argv[1][0] == 'b' ? thread_bionic : thread_zig)(
++			flags, (char *)at + size, 0, 0, &g_tid, (void *)at,
++			size);
++		if (tid < 0) return 201;
++		while (g_tid) sys(__NR_futex, &g_tid, 0, 1, 0);
++	}
++#endif
++	/* A call that the copy makes without a trap. */
++	sys(__NR_getuid);
++	return g_want;
++}
 --- orig/tawcroot/tests/integration/test_prod_features.c
 +++ mine/tawcroot/tests/integration/test_prod_features.c
 @@ -27,6 +27,7 @@
@@ -982,7 +1043,7 @@
  #include <errno.h>
  #include <fcntl.h>
  #include <limits.h>
-@@ -239,6 +240,74 @@
+@@ -239,6 +240,99 @@
  
  	rh_rmrf(FAKE_ROOTFS);
  }
@@ -1017,6 +1078,31 @@
 +	}
 +	closedir(up);
 +	return n;
++}
++
++/* A thread that has not trapped has no spare signal stack (sigalt.h). In a
++ * patched copy that can be so until it has unmapped its own and calls
++ * exit(2), whose trap needs one. */
++test(prod_patched_copy_threads_unmap_their_stack)
++{
++	static const char *const order[] = { "musl", "bionic", "zig" };
++	rh_rmrf(FAKE_ROOTFS);
++	test_true(build_rootfs());
++	char bin[PATH_MAX];
++	snprintf(bin, sizeof bin, "%s/bin/threads", FAKE_ROOTFS);
++	test_true(rh_copy_file(TAWCROOT_STATIC_THREADS_UNMAP_STACK_BIN, bin,
++			       0755));
++	int l, n = 0;
++	for (int i = 0; i < 12; i++) {
++		const char *args[] = {
++			"-r", FAKE_ROOTFS, "--", "/bin/threads", order[i % 3],
++			NULL
++		};
++		test_int_eq(rh_run(TAWCROOT_PROD_BIN, args), 42);
++		if (i == 2) n = count_copies(test_ctx, &l);
++	}
++	test_true(n >= 1);
++	rh_rmrf(FAKE_ROOTFS);
 +}
 +
 +/* A static program: noted at its first start, copied at its second, the
