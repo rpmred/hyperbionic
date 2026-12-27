@@ -47,19 +47,47 @@ void tawcroot_shim_open_dir(const char *store, int create)
 	(void)create;
 }
 
-int tawcroot_shim_open(int fd, const struct stat *st, int is_ld)
+int tawcroot_shim_open(int fd, const struct stat *st, enum tawc_shim kind)
 {
 	(void)fd;
 	(void)st;
-	(void)is_ld;
+	(void)kind;
 	return -1;
 }
 
 #else
 
-#define FORMAT 3          /* of the patching below; part of the name */
+#define FORMAT 4          /* of the patching below; part of the name */
 #define MAX_SIZE (16u << 20)
+#define MAX_COPIES 256
 #define SVC 0xd4000001u
+
+/* A session's start empties a directory that has become large: nobody
+ * tells us when an original goes, and what is still needed comes back. */
+static void prune(int fd)
+{
+	static _Alignas(8) char buf[32 * 1024];   /* init only */
+	int n = 0;
+	for (int pass = 0; pass < 2; pass++) {
+		long got;
+		(void)TAWC_RAW(TAWC_SYS_lseek, fd, 0, 0, 0, 0, 0);
+		while ((got = TAWC_RAW(TAWC_SYS_getdents64, fd, (long)buf,
+				       sizeof buf, 0, 0, 0)) > 0) {
+			for (long i = 0; i + 19 < got;) {
+				uint16_t len;
+				memcpy(&len, buf + i + 16, sizeof len);
+				if (len < 24) return;
+				const char *name = buf + i + 19;
+				if (pass && name[0] != '.')
+					(void)TAWC_RAW(TAWC_SYS_unlinkat, fd,
+						       (long)name, 0, 0, 0, 0);
+				n++;
+				i += len;
+			}
+		}
+		if (n <= MAX_COPIES) return;
+	}
+}
 
 void tawcroot_shim_open_dir(const char *store, int create)
 {
@@ -75,6 +103,7 @@ void tawcroot_shim_open_dir(const char *store, int create)
 	long fd = tawc_openat(AT_FDCWD, path,
 			      O_RDONLY | O_DIRECTORY | O_CLOEXEC | O_NOFOLLOW, 0);
 	if (fd < 0) return;
+	if (create) prune((int)fd);
 	long r = tawcroot_fd_reserve_inherit((int)fd);
 	if (r < 0) tawc_close((int)fd);
 	else g_dir = (int)r;
@@ -94,14 +123,17 @@ static int put_hex(char *out, size_t cap, size_t *at, uint64_t v)
 }
 
 /* Everything the copy depends on. */
-static int shim_name(char *out, size_t cap, const struct stat *st, int is_ld)
+static int shim_name(char *out, size_t cap, const struct stat *st,
+		     enum tawc_shim kind)
 {
 	const uint64_t v[] = {
 		(uint64_t)st->st_dev, (uint64_t)st->st_ino,
 		(uint64_t)st->st_size, (uint64_t)st->st_ctim.tv_sec,
 		(uint64_t)st->st_ctim.tv_nsec, (uint64_t)st->st_mtim.tv_sec,
 		(uint64_t)st->st_mtim.tv_nsec,
-		(uint64_t)(uintptr_t)(is_ld ? tawcroot_fast_ld : tawcroot_fast),
+		(uint64_t)kind,
+		(uint64_t)(uintptr_t)(kind == TAWC_SHIM_LD ? tawcroot_fast_ld
+							   : tawcroot_fast),
 		(uint64_t)(uintptr_t)tawcroot_fast_cancel,
 		(uint64_t)tawcroot_host_page_size(), FORMAT,
 	};
@@ -112,24 +144,31 @@ static int shim_name(char *out, size_t cap, const struct stat *st, int is_ld)
 	return 1;
 }
 
+/* A clone that is a plain fork: glibc's _Fork (SIGCHLD and the two TID
+ * flags) or musl's (SIGCHLD alone), and in both no stack for the child. */
+static int plain_fork(const uint32_t *code, size_t i)
+{
+	int flags = 0, other_hi = 0, stack = 0;
+	for (size_t back = 1; back <= 10 && back <= i; back++) {
+		uint32_t w = code[i - back];
+		/* mov w0/x0, #SIGCHLD */
+		flags    |= (w & 0x7fffffffu) == 0x52800220u;
+		/* movk w0/x0, but for CLONE_CHILD_{SET,CLEAR}TID */
+		other_hi |= (w & 0x7f80001fu) == 0x72800000u &&
+			    (w & 0x7fffffffu) != 0x72a02400u;
+		/* mov w1/x1, #0, or from the zero register */
+		stack    |= (w & 0x7fffffffu) == 0x52800001u ||
+			    (w & 0x7fffffffu) == 0x2a1f03e1u;
+	}
+	return flags && !other_hi && stack;
+}
+
 /* Is this the site of a call tawcroot_fast answers? Its number is loaded
  * into x8 a few instructions before. A wrong guess is harmless, since the
  * stub makes any call correctly, but the sites that must stay as they are
  * (sigreturn, thread exit, the cancellable one that glibc recognises by
- * address, whose number comes in a register, and a clone whose child gets
- * another stack than the stub's) never match. */
-static int plain_fork(const uint32_t *code, size_t i)
-{
-	int flags = 0, flags_hi = 0, stack = 0;
-	for (size_t back = 1; back <= 10 && back <= i; back++) {
-		uint32_t w = code[i - back];
-		flags    |= w == 0xd2800220u;     /* mov x0, #SIGCHLD */
-		flags_hi |= w == 0xf2a02400u;     /* movk x0, #0x120, lsl #16 */
-		stack    |= w == 0xd2800001u;     /* mov x1, #0 */
-	}
-	return flags && flags_hi && stack;
-}
-
+ * address, whose number comes in a register, and a clone that is no plain
+ * fork) never match. */
 static int wanted(const uint32_t *code, size_t i)
 {
 	for (size_t back = 1; back <= 16 && back <= i; back++) {
@@ -167,6 +206,18 @@ static int wanted(const uint32_t *code, size_t i)
 			return 0;
 	}
 	return 0;
+}
+
+/* musl's sccp(), which makes the cancellable calls of a program without
+ * threads: syscall(nr, a, b, c, d, e, f), then a plain return. */
+static int musl_sccp(const uint32_t *w, size_t i, size_t n)
+{
+	if (i < 7 || i + 1 >= n || w[i + 1] != 0xd65f03c0u /* ret */ ||
+	    w[i - 7] != 0xaa0003e8u /* mov x8, x0 */)
+		return 0;
+	for (uint32_t r = 0; r < 6; r++)       /* mov x<r>, x<r+1> */
+		if (w[i - 6 + r] != (0xaa0003e0u | (r + 1) << 16 | r)) return 0;
+	return 1;
 }
 
 /* glibc 2.41's __syscall_cancel_arch, given its svc's index: the call for
@@ -223,13 +274,31 @@ static long write_at(int fd, const void *p, size_t n, uint64_t off)
 	return 0;
 }
 
-/* Write the patched copy of `f` (an ELF of `size` bytes) to `out`. */
-static int build(const uint8_t *f, size_t size, int is_ld, int out)
+/* A Go program: it makes calls on stacks with no room for ours. */
+static int is_go(const uint8_t *f, size_t size, const struct shdr *sh,
+		 unsigned n, unsigned names)
+{
+	static const char want[] = ".gopclntab";
+	if (names >= n || sh[names].offset > size ||
+	    sh[names].size > size - sh[names].offset)
+		return 1;
+	const char *s = (const char *)f + sh[names].offset;
+	for (size_t i = 0; i + sizeof want <= sh[names].size; i++)
+		if (memcmp(s + i, want, sizeof want - 1) == 0) return 1;
+	return 0;
+}
+
+/* Write the patched copy of `f` (an ELF of `size` bytes) to `out`: 1, or 0
+ * if there is nothing to patch or no room for it, or -1. */
+static int build(const uint8_t *f, size_t size, enum tawc_shim kind, int out)
 {
 	const tawc_elf64_ehdr *eh = (const void *)f;
+	const int program = kind == TAWC_SHIM_PROGRAM;
 	/* 64-bit little-endian ELF */
 	if (size < sizeof *eh || memcmp(f, "\177ELF\2\1", 6) != 0 ||
-	    eh->e_machine != TAWC_EM_AARCH64 || eh->e_type != TAWC_ET_DYN ||
+	    eh->e_machine != TAWC_EM_AARCH64 ||
+	    !(eh->e_type == TAWC_ET_DYN ||
+	      (program && eh->e_type == TAWC_ET_EXEC)) ||
 	    eh->e_phoff % 8 || eh->e_phoff > size ||
 	    eh->e_phentsize != sizeof(tawc_elf64_phdr) ||
 	    (size_t)eh->e_phnum * sizeof(tawc_elf64_phdr) > size - eh->e_phoff ||
@@ -237,18 +306,20 @@ static int build(const uint8_t *f, size_t size, int is_ld, int out)
 	    eh->e_shoff > size ||
 	    (size_t)eh->e_shnum * sizeof(struct shdr) > size - eh->e_shoff)
 		return 0;
+	const struct shdr *sh = (const void *)(f + eh->e_shoff);
+	if (program && is_go(f, size, sh, eh->e_shnum, eh->e_shstrndx))
+		return 0;
 
 	/* The one text segment, and how far it can grow: to the page where
-	 * the next segment starts, in the file and in memory. */
+	 * the next segment starts, in memory and in the file. */
 	const tawc_elf64_phdr *ph = (const void *)(f + eh->e_phoff), *text = 0;
 	const uint64_t page = tawcroot_host_page_size();
-	uint64_t room = 0;
+	uint64_t room = 0, file_room = 0;
 	for (unsigned i = 0; i < eh->e_phnum; i++) {
 		if (ph[i].p_type != TAWC_PT_LOAD) continue;
 		if (text) {
-			uint64_t a = (ph[i].p_offset & ~(page - 1)) - text->p_offset;
-			uint64_t b = (ph[i].p_vaddr & ~(page - 1)) - text->p_vaddr;
-			room = a < b ? a : b;
+			file_room = (ph[i].p_offset & ~(page - 1)) - text->p_offset;
+			room = (ph[i].p_vaddr & ~(page - 1)) - text->p_vaddr;
 			break;
 		}
 		if ((ph[i].p_flags & 1) && ph[i].p_filesz == ph[i].p_memsz)
@@ -256,15 +327,32 @@ static int build(const uint8_t *f, size_t size, int is_ld, int out)
 	}
 	if (!text || (text->p_offset & 3) || (text->p_vaddr & 3) ||
 	    text->p_offset > size || text->p_filesz > size - text->p_offset ||
-	    room <= text->p_filesz || room > size - text->p_offset)
+	    room <= text->p_filesz || room > MAX_SIZE)
 		return 0;
+	/* Where the segment goes in the copy: where it was, or if other data
+	 * comes right after it there, past the end. */
+	uint64_t moved = 0;
+	int free = file_room > text->p_filesz &&
+		   file_room <= size - text->p_offset;
+	if (free) {
+		if (file_room < room) room = file_room;
+		for (uint64_t o = text->p_filesz; free && o < room; o++)
+			free = !f[text->p_offset + o];
+	}
+	if (!free) {
+		/* The program headers stay mapped where they are. */
+		if (!program || (text->p_offset < eh->e_phoff + 64 &&
+				 text->p_offset + text->p_filesz > eh->e_phoff))
+			return 0;
+		moved = ((size + page - 1) & ~(page - 1)) +
+			(text->p_offset & (page - 1)) - text->p_offset;
+	}
 	const uint64_t start = (text->p_offset + text->p_filesz + 15) & ~15ULL;
 	const uint64_t limit = text->p_offset + room;
-	for (uint64_t o = text->p_offset + text->p_filesz; o < limit; o++)
-		if (f[o]) return 0;
 
 	const uint64_t target =
-		(uint64_t)(uintptr_t)(is_ld ? tawcroot_fast_ld : tawcroot_fast);
+		(uint64_t)(uintptr_t)(kind == TAWC_SHIM_LD ? tawcroot_fast_ld
+							   : tawcroot_fast);
 	const uint32_t common[8] = {
 		0xa9bf47f0u,                               /* stp x16, x17, [sp, #-16]! */
 		0xd2800010u | (uint32_t)(target & 0xffff) << 5,         /* movz x16 */
@@ -272,9 +360,13 @@ static int build(const uint8_t *f, size_t size, int is_ld, int out)
 		0xf2c00010u | (uint32_t)((target >> 32) & 0xffff) << 5, /* movk */
 		0xd61f0200u,                               /* br x16 */
 	};
-	if (write_at(out, f, size, 0) != 0) return 0;
+	if (write_at(out, f, size, 0) != 0 ||
+	    (moved && write_at(out, f + text->p_offset, text->p_filesz,
+			       text->p_offset + moved) != 0))
+		return -1;
+	/* Below, offsets are those of the original: `moved` is added where
+	 * something is written. */
 	size_t n = 0;
-	const struct shdr *sh = (const void *)(f + eh->e_shoff);
 	for (unsigned i = 0; i < eh->e_shnum; i++) {
 		if (sh[i].type != 1 /* PROGBITS */ || !(sh[i].flags & 4) ||
 		    (sh[i].offset & 3) || sh[i].offset < text->p_offset ||
@@ -293,7 +385,9 @@ static int build(const uint8_t *f, size_t size, int is_ld, int out)
 			const int64_t pages = (int64_t)(to >> 12) -
 					      (int64_t)(stub >> 12);
 			const uint32_t s[8] = {
-				/* adrp x17, fn; add x17, x17, :lo12:fn */
+				/* adrp x17, fn; add x17, x17, :lo12:fn
+				 * (offsets for addresses: a library's text
+				 * is page-aligned with its file) */
 				0x90000011u | ((uint32_t)pages & 3) << 29 |
 					((uint32_t)(pages >> 2) & 0x7ffff) << 5,
 				0x91000231u | (uint32_t)(to & 0xfff) << 10,
@@ -304,14 +398,15 @@ static int build(const uint8_t *f, size_t size, int is_ld, int out)
 			};
 			uint64_t site = sh[i].offset + 4 * call;
 			const uint32_t b = branch(0x94000000u, site, stub);
-			if (write_at(out, s, sizeof s, stub) != 0 ||
-			    write_at(out, &b, sizeof b, site) != 0)
-				return 0;
+			if (write_at(out, s, sizeof s, stub + moved) != 0 ||
+			    write_at(out, &b, sizeof b, site + moved) != 0)
+				return -1;
 			n += 2;
 			break;
 		}
 		for (size_t k = 0; k < nw; k++) {
-			if (w[k] != SVC || !(wanted(w, k) || (single && k == single)))
+			if (w[k] != SVC || !(wanted(w, k) || (single && k == single) ||
+					  (program && musl_sccp(w, k, nw))))
 				continue;
 			uint64_t stub = start + 32 + 16 * n;
 			if (stub + 16 > limit) break;
@@ -323,32 +418,42 @@ static int build(const uint8_t *f, size_t size, int is_ld, int out)
 				branch(0x14000000u, stub + 12, site + 4),
 			};
 			const uint32_t b = branch(0x14000000u, site, stub);
-			if (write_at(out, s, sizeof s, stub) != 0 ||
-			    write_at(out, &b, sizeof b, site) != 0)
-				return 0;
+			if (write_at(out, s, sizeof s, stub + moved) != 0 ||
+			    write_at(out, &b, sizeof b, site + moved) != 0)
+				return -1;
 			n++;
 		}
 	}
 	if (n == 0) return 0;
 	tawc_elf64_phdr t = *text;
 	t.p_filesz = t.p_memsz = start + 32 + 16 * n - text->p_offset;
-	return write_at(out, common, sizeof common, start) == 0 &&
+	t.p_offset += moved;
+	return write_at(out, common, sizeof common, start + moved) == 0 &&
 	       write_at(out, &t, sizeof t,
-			(uint64_t)((const uint8_t *)text - f)) == 0;
+			(uint64_t)((const uint8_t *)text - f)) == 0 ? 1 : -1;
 }
+
+/* In place of a copy: a link, which the open of a copy fails on. */
+#define SEEN "1"    /* the program ran once */
+#define NONE "-"    /* no copy can be made */
 
 /* Make the copy `name` and open it. Its data is on disk before the name
  * is, so a crash leaves a whole one or none. */
-static int make(int fd, const struct stat *st, int is_ld, const char *name)
+static int make(int fd, const struct stat *st, enum tawc_shim kind,
+		const char *name)
 {
 	size_t size = (size_t)st->st_size;
 	struct { unsigned long long cur, max; } rl;
-	if (st->st_size <= 0 || size > MAX_SIZE ||
-	    tawc_getrlimit64(1 /* RLIMIT_FSIZE */, &rl) != 0 || rl.cur < size)
+	if (tawc_getrlimit64(1 /* RLIMIT_FSIZE */, &rl) != 0 ||
+	    rl.cur < 2 * MAX_SIZE)
 		return -1;
-	uintptr_t m = (uintptr_t)tawc_mmap(0, size, TAWC_MM_PROT_READ,
-					   TAWC_MM_MAP_PRIVATE, fd, 0);
-	if (tawc_loader_mmap_is_err(m)) return -1;
+	int built = 0;
+	uintptr_t m = 0;
+	if (st->st_size > 0 && size <= MAX_SIZE) {
+		m = (uintptr_t)tawc_mmap(0, size, TAWC_MM_PROT_READ,
+					 TAWC_MM_MAP_PRIVATE, fd, 0);
+		if (tawc_loader_mmap_is_err(m)) return -1;
+	}
 	char tmp[32];
 	size_t at = 0;
 	tmp[0] = 0;
@@ -361,7 +466,9 @@ static int make(int fd, const struct stat *st, int is_ld, const char *name)
 				       O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC,
 				       0700);
 		if (out >= 0) {
-			if (build((const uint8_t *)m, size, is_ld, (int)out) &&
+			if (m) built = build((const uint8_t *)m, size, kind,
+					     (int)out);
+			if (built > 0 &&
 			    TAWC_RAW(TAWC_SYS_fdatasync, out, 0, 0, 0, 0, 0) == 0 &&
 			    TAWC_RAW(TAWC_SYS_renameat, g_dir, (long)tmp, g_dir,
 				     (long)name, 0, 0) == 0)
@@ -371,19 +478,36 @@ static int make(int fd, const struct stat *st, int is_ld, const char *name)
 				(void)TAWC_RAW(TAWC_SYS_unlinkat, g_dir,
 					       (long)tmp, 0, 0, 0, 0);
 			tawc_close((int)out);
+			if (built == 0 &&
+			    TAWC_RAW(TAWC_SYS_symlinkat, (long)NONE, g_dir,
+				     (long)tmp, 0, 0, 0) == 0)
+				(void)TAWC_RAW(TAWC_SYS_renameat, g_dir,
+					       (long)tmp, g_dir, (long)name, 0,
+					       0);
 		}
 	}
-	(void)tawc_munmap((void *)m, size);
+	if (m) (void)tawc_munmap((void *)m, size);
 	return rv < 0 ? -1 : rv;
 }
 
-int tawcroot_shim_open(int fd, const struct stat *st, int is_ld)
+int tawcroot_shim_open(int fd, const struct stat *st, enum tawc_shim kind)
 {
-	char name[192];
-	if (g_dir < 0 || !shim_name(name, sizeof name, st, is_ld)) return -1;
+	char name[192], is[2];
+	if (g_dir < 0 || !shim_name(name, sizeof name, st, kind)) return -1;
 	long r = tawc_openat(g_dir, name, O_RDONLY | O_CLOEXEC | O_NOFOLLOW, 0);
-	if (r == TAWC_ENOENT) r = make(fd, st, is_ld, name);
-	return r < 0 ? -1 : (int)r;
+	if (r >= 0) return (int)r;
+	if (r == TAWC_ELOOP) {
+		if (TAWC_RAW(TAWC_SYS_readlinkat, g_dir, (long)name, (long)is,
+			     sizeof is, 0, 0) != 1 || is[0] != SEEN[0])
+			return -1;
+	} else if (r != TAWC_ENOENT) {
+		return -1;
+	} else if (kind == TAWC_SHIM_PROGRAM) {
+		(void)TAWC_RAW(TAWC_SYS_symlinkat, (long)SEEN, g_dir,
+			       (long)name, 0, 0, 0);
+		return -1;
+	}
+	return make(fd, st, kind, name);
 }
 
 #endif

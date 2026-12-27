@@ -765,7 +765,15 @@ static long direct_classify(struct exec_scratch *s, int *fdp, int *ld_fd,
 			    s->img.e_machine != TAWC_EM_HOST)
 				return TAWC_ENOEXEC;
 			long r = direct_mount_ok(*fdp, st);
-			if (r < 0 || !s->img.interp_present) return r;
+			if (r < 0) return r;
+			if (!s->img.interp_present) {
+				int shim = tawcroot_shim_open(*fdp, st,
+				                              TAWC_SHIM_PROGRAM);
+				if (shim < 0) return 0;
+				tawc_close(*fdp);
+				*fdp = shim;
+				return 0;
+			}
 			if (s->img.interp_offset < (uint64_t)n &&
 			    s->img.interp_size > 0 &&
 			    s->img.interp_size <= (uint64_t)n - s->img.interp_offset &&
@@ -805,7 +813,7 @@ static long direct_classify(struct exec_scratch *s, int *fdp, int *ld_fd,
 	    s->img.interp_present)
 		return TAWC_ENOEXEC;
 	long r = direct_mount_ok((int)fd, st);
-	int shim = r < 0 ? -1 : tawcroot_shim_open((int)fd, st, 1);
+	int shim = r < 0 ? -1 : tawcroot_shim_open((int)fd, st, TAWC_SHIM_LD);
 	if (shim >= 0) {
 		tawc_close((int)fd);
 		*ld_fd = shim;

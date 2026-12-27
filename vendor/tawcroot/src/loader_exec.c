@@ -123,7 +123,7 @@ void load_and_jump(int fd, const char *exec_path, int argc,
 		if (ld_fd < 0) LOADER_FAIL(65);
 		struct stat st;
 		int shim = TAWC_RAW(TAWC_SYS_fstat, ld_fd, (long)&st, 0, 0, 0, 0)
-				   ? -1 : tawcroot_shim_open((int)ld_fd, &st, 1);
+				   ? -1 : tawcroot_shim_open((int)ld_fd, &st, TAWC_SHIM_LD);
 		if (shim >= 0) {
 			tawc_close((int)ld_fd);
 			ld_fd = shim;

@@ -1,8 +1,10 @@
-/* Patched copies of the guest's ld.so and libc.so.6 (fastcall.h), made on
- * first use and kept in `<store>.shim/`, named after the original's
- * identity, so a changed library gets a new one. Only code differs: the
+/* Patched copies of the guest's ld.so, libc.so.6 and static programs
+ * (fastcall.h), made on first use (a program: on its second, since many are
+ * run only once) and kept in `<store>.shim/`, named after the original's
+ * identity, so a changed file gets a new one. Only code differs: the
  * replaced `svc`s, and stubs in the slack after the text segment. aarch64
- * glibc only; without a copy the original runs, and traps. */
+ * only, and not Go, whose stacks are too small for us; without a copy the
+ * original runs, and traps. */
 
 #pragma once
 
@@ -14,9 +16,13 @@ void tawcroot_shim_open_dir(const char *store_host_path, int create);
 int  tawcroot_shim_dir_fd(void);   /* -1: none; handed on by exec */
 void tawcroot_shim_adopt(int fd);
 
-/* The copy of the library open at `fd` (`st`: its fstat), O_CLOEXEC, or
- * -1. `is_ld`: it is the ld.so of a guest being started. */
-int tawcroot_shim_open(int fd, const struct stat *st, int is_ld);
+/* The copy of the file open at `fd` (`st`: its fstat), O_CLOEXEC, or -1. */
+enum tawc_shim {
+	TAWC_SHIM_LIBC,
+	TAWC_SHIM_LD,       /* the ld.so of a guest being started */
+	TAWC_SHIM_PROGRAM,  /* a program without one */
+};
+int tawcroot_shim_open(int fd, const struct stat *st, enum tawc_shim kind);
 
 /* Is this a libc.so.6 by name? */
 int tawcroot_shim_is_libc(const char *path);

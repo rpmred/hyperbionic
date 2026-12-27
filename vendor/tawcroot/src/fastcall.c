@@ -68,14 +68,91 @@ static int special(const char *s, size_t n)
 	return below(s, n, "proc", 4) || below(s, n, "dev", 3);
 }
 
-/* The cwd as a key prefix into p->key; its length or -1. */
-static NOINLINE long cwd_key(struct fpath *p)
+/* The last directory fd's key: naming an fd costs the kernel more than the
+ * call it is for. Good while the fd is the same directory and none was
+ * renamed or removed. `seq` is odd in a write; a reader that raced one, or
+ * a writer that did, does without. */
+static struct {
+	uint32_t seq, gen, view;
+	int      fd;
+	uint64_t dev, ino;
+	size_t   n;
+	char     key[CAP];
+} g_dir_memo;
+
+static NOINLINE long memo_get(struct fpath *p, int fd, const struct stat *st)
 {
+	uint32_t s = __atomic_load_n(&g_dir_memo.seq, __ATOMIC_ACQUIRE);
+	size_t n = g_dir_memo.n;
+	if ((s & 1) || g_dir_memo.fd != fd || !g_dir_memo.ino ||
+	    g_dir_memo.ino != st->st_ino || g_dir_memo.dev != st->st_dev ||
+	    g_dir_memo.view != p->seq || n >= CAP ||
+	    g_dir_memo.gen != tawcroot_pathcache_gen(1))
+		return -1;
+	memcpy(p->key, g_dir_memo.key, n);
+	__atomic_thread_fence(__ATOMIC_ACQUIRE);
+	return __atomic_load_n(&g_dir_memo.seq, __ATOMIC_RELAXED) == s
+		       ? (long)n : -1;
+}
+
+static NOINLINE void memo_put(const struct fpath *p, size_t n, int fd,
+			      const struct stat *st, uint32_t gen)
+{
+	uint32_t s = __atomic_load_n(&g_dir_memo.seq, __ATOMIC_RELAXED);
+	if ((s & 1) ||
+	    !__atomic_compare_exchange_n(&g_dir_memo.seq, &s, s + 1, 0,
+					 __ATOMIC_ACQUIRE, __ATOMIC_RELAXED))
+		return;
+	__atomic_thread_fence(__ATOMIC_RELEASE);
+	g_dir_memo.fd = fd;
+	g_dir_memo.gen = gen;
+	g_dir_memo.view = p->seq;
+	g_dir_memo.dev = st->st_dev;
+	g_dir_memo.ino = st->st_ino;
+	g_dir_memo.n = n;
+	memcpy(g_dir_memo.key, p->key, n);
+	__atomic_store_n(&g_dir_memo.seq, s + 2, __ATOMIC_RELEASE);
+}
+
+static long dir_key(struct fpath *p, int fd);
+
+static NOINLINE long dirfd_key(struct fpath *p, int fd)
+{
+	struct stat st;
+	if (fd < 0 || fd >= TAWCROOT_RESERVED_FD_BASE ||
+	    TAWC_RAW(TAWC_SYS_fstat, fd, (long)&st, 0, 0, 0, 0) != 0 ||
+	    !S_ISDIR(st.st_mode))
+		return -1;
+	long n = memo_get(p, fd, &st);
+	if (n >= 0) return n;
+	uint32_t gen = tawcroot_pathcache_gen(1);
+	n = dir_key(p, fd);
+	if (n >= 0) memo_put(p, (size_t)n, fd, &st, gen);
+	return n;
+}
+
+/* The cwd, or the directory open at `fd`, as a key prefix into p->key; its
+ * length or -1. */
+static NOINLINE long dir_key(struct fpath *p, int fd)
+{
+	static const char deleted[] = " (deleted)";
 	char host[CAP];
-	long r = TAWC_RAW(TAWC_SYS_getcwd, (long)host, sizeof host, 0, 0, 0, 0);
-	size_t rl = tawcroot_rootfs_host_path_len;
-	if (r <= 1 || rl == 0) return -1;
-	size_t n = (size_t)r - 1;
+	size_t rl = tawcroot_rootfs_host_path_len, n;
+	if (rl == 0) return -1;
+	if (fd == AT_FDCWD) {
+		long r = TAWC_RAW(TAWC_SYS_getcwd, (long)host, sizeof host, 0, 0,
+				  0, 0);
+		if (r <= 1) return -1;
+		n = (size_t)r - 1;
+	} else {
+		long r = tawcroot_proc_fd_to_host_path(fd, host, sizeof host);
+		if (r <= 0) return -1;
+		n = (size_t)r;
+		if (n >= sizeof deleted &&
+		    memcmp(host + n - (sizeof deleted - 1), deleted,
+			   sizeof deleted - 1) == 0)
+			return -1;
+	}
 	if (!below(host, n, tawcroot_rootfs_host_path, rl)) return -1;
 	for (size_t i = 0; i < tawcroot_n_binds; i++) {
 		const struct tawcroot_bind *b = &tawcroot_binds[i];
@@ -172,12 +249,16 @@ static NOINLINE int resolve(struct fpath *p, int dirfd, const char *g, int follo
 	if (!fetch(raw, g) || !raw[0]) return 0;
 	size_t cwd = 0;
 	if (raw[0] != '/') {
-		if (dirfd != AT_FDCWD) return 0;
-		long c = cwd_key(p);
+		long c = dirfd == AT_FDCWD ? dir_key(p, dirfd)
+					   : dirfd_key(p, dirfd);
 		if (c < 0) return 0;
 		cwd = (size_t)c;
 	}
 	if (!append(p, raw, cwd)) return 0;
+	/* What `.` and a first `..` need of the fd is for the handler. */
+	if (dirfd != AT_FDCWD && raw[0] != '/' &&
+	    (p->self || p->base != cwd))
+		return 0;
 	const size_t n = p->n;
 	if (special(p->key, n)) return resolve_bound(p);
 	if (p->self) {
@@ -272,7 +353,7 @@ static NOINLINE void use_shim(int fd)
 {
 	struct stat st;
 	if (TAWC_RAW(TAWC_SYS_fstat, fd, (long)&st, 0, 0, 0, 0) != 0) return;
-	int s = tawcroot_shim_open(fd, &st, 0);
+	int s = tawcroot_shim_open(fd, &st, TAWC_SHIM_LIBC);
 	if (s < 0) return;
 	(void)TAWC_RAW(TAWC_SYS_dup3, s, fd, O_CLOEXEC, 0, 0, 0);
 	tawc_close(s);
@@ -392,7 +473,7 @@ static NOINLINE struct tawc_fast_ret fast_getcwd(char *out, size_t size)
 {
 	struct fpath p;
 	uint32_t s = tawcroot_view_seq();
-	long n = (s & 1) ? -1 : cwd_key(&p);
+	long n = (s & 1) ? -1 : dir_key(&p, AT_FDCWD);
 	if (n < 0 || !out || (size_t)n + 2 > size || tawcroot_view_seq() != s)
 		return BAIL;
 	memmove(p.key + 1, p.key, (size_t)n);
