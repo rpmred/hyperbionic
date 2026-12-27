@@ -16,7 +16,7 @@
 
 #define SLOTS 4096u
 #define SAME  0xffu                   /* rlen: resolves to itself */
-#define MAGIC 0x3265686361636374ULL   /* "tccache2" */
+#define MAGIC 0x3365686361636374ULL   /* "tccache3" */
 #define NAMES 960u
 
 struct pc_entry {
@@ -35,14 +35,21 @@ struct pc_header {
 	uint64_t magic;
 	uint32_t gen;            /* of the table: a session starts afresh */
 	uint32_t now;
-	uint32_t pad[60];
+	uint32_t obj_seq;        /* below; 0 or odd: not to be relied on */
+	uint32_t obj_new;        /* added since the last count */
+	uint64_t obj_sum;        /* of the words */
+	uint64_t obj_stamp;      /* of the store as it was then */
+	uint32_t pad[54];
 	uint32_t name[NAMES];
 };
 #define HEADER_SLOTS 16u
 _Static_assert(sizeof(struct pc_header) == HEADER_SLOTS * sizeof(struct pc_entry),
 	       "header size");
 
-#define PC_BYTES (SLOTS * sizeof(struct pc_entry))
+/* After the entries, a bit for every object in the link store, by its inode
+ * number: most files have none, so an fstat need not ask where one is. */
+#define OBJ_WORDS 2048u
+#define PC_BYTES (SLOTS * sizeof(struct pc_entry) + OBJ_WORDS * 8)
 
 static struct pc_entry *g_tab;
 
@@ -138,6 +145,84 @@ static int map(int fd)
 	return 1;
 }
 
+static uint64_t *obj_words(void)
+{
+	return (uint64_t *)(void *)(g_tab + SLOTS);
+}
+
+static size_t obj_word(uint64_t ino, uint64_t *bit)
+{
+	uint64_t h = mix(0, ino) >> 20;
+	*bit = 1ULL << (h & 63);
+	return (h >> 6) % OBJ_WORDS;
+}
+
+static uint64_t word_sum(size_t i, uint64_t w) { return w ? mix(i + 1, w) : 0; }
+
+int tawcroot_pathcache_may_be_object(uint64_t ino)
+{
+	if (!g_tab) return 1;
+	const uint32_t *seq = &header()->obj_seq;
+	uint64_t bit;
+	uint32_t s = __atomic_load_n(seq, __ATOMIC_ACQUIRE);
+	if (!s || (s & 1)) return 1;
+	uint64_t w = __atomic_load_n(&obj_words()[obj_word(ino, &bit)],
+				     __ATOMIC_ACQUIRE);
+	return (w & bit) || __atomic_load_n(seq, __ATOMIC_ACQUIRE) != s;
+}
+
+void tawcroot_pathcache_add_object(uint64_t ino)
+{
+	if (!g_tab) return;
+	uint64_t bit;
+	size_t i = obj_word(ino, &bit);
+	uint64_t was = obj_words()[i];
+	if (was & bit) return;
+	__atomic_store_n(&obj_words()[i], was | bit, __ATOMIC_SEQ_CST);
+	header()->obj_sum += word_sum(i, was | bit) - word_sum(i, was);
+	header()->obj_new++;
+}
+
+int tawcroot_pathcache_objects_kept(uint64_t stamp)
+{
+	if (!g_tab) return 1;
+	const struct pc_header *h = header();
+	if (!h->obj_seq || (h->obj_seq & 1) || h->obj_stamp != stamp ||
+	    h->obj_new > OBJ_WORDS * 8)
+		return 0;
+	uint64_t sum = 0;
+	for (size_t i = 0; i < OBJ_WORDS; i++) sum += word_sum(i, obj_words()[i]);
+	return sum == h->obj_sum;
+}
+
+void tawcroot_pathcache_objects_stamp(uint64_t stamp)
+{
+	if (g_tab) header()->obj_stamp = stamp;
+}
+
+void tawcroot_pathcache_objects(int known)
+{
+	if (!g_tab) return;
+	uint32_t *seq = &header()->obj_seq;
+	uint32_t s = __atomic_load_n(seq, __ATOMIC_ACQUIRE) | 1;
+	if (known) s = s + 1 ? s + 1 : 2;
+	__atomic_store_n(seq, s, __ATOMIC_SEQ_CST);
+	header()->obj_new = 0;
+	if (known) return;
+	header()->obj_sum = 0;
+	for (unsigned i = 0; i < OBJ_WORDS; i++)
+		__atomic_store_n(&obj_words()[i], 0, __ATOMIC_SEQ_CST);
+}
+
+void tawcroot_pathcache_no_objects(void)
+{
+	uint32_t none = 0;
+	if (g_tab)
+		(void)__atomic_compare_exchange_n(&header()->obj_seq, &none, 2, 0,
+						  __ATOMIC_SEQ_CST,
+						  __ATOMIC_RELAXED);
+}
+
 void tawcroot_pathcache_open(const char *store, int fresh)
 {
 	static char path[4096];   /* init only */
@@ -153,7 +238,8 @@ void tawcroot_pathcache_open(const char *store, int fresh)
 		struct stat st;
 		if (TAWC_RAW(TAWC_SYS_fstat, fd, (long)&st, 0, 0, 0, 0) != 0 ||
 		    !S_ISREG(st.st_mode) ||
-		    ((size_t)st.st_size != PC_BYTES &&
+		    /* (Never smaller: another session may have it mapped.) */
+		    ((size_t)st.st_size < PC_BYTES &&
 		     tawc_ftruncate((int)fd, (long)PC_BYTES) != 0)) {
 			tawc_close((int)fd);
 			return;

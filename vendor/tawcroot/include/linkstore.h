@@ -124,6 +124,8 @@ long tawcroot_link_publish_tmp(const char *name, int dfd, const char *dsuf);
 /* Drop tmp/ entries older than 7 days, once per top-level session start.
  * Not eagerly: guests can outlive sessions; the worst mistake turns a
  * temp's eventual publish into EXDEV. */
+/* Has the path cache know the store's objects. At a session's start. */
+void tawcroot_linkstore_index(void);
 void tawcroot_linkstore_tmp_sweep(void);
 
 /* Mutations; 0 or a kernel-shaped -errno for the guest.

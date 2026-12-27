@@ -24,6 +24,8 @@ python3 diagnostics/cost.py run linux --pairs 60 --serial "$ANDROID_SERIAL" --no
 
 The small build includes the static probe, TAWC, a second timing binary and a minimal file tree. The full build uses the lab's existing Linux image and jobs. Both use a diagnostic copy of the Android sources. [cost.py](cost.py) inserts timestamps into that copy and links [stamps.c](stamps.c) to observe spawn and reaping. The flag is selected in the worker thread and applies to Bionic's own spawn call. No diagnostic source is linked into the regular APK. The compact APK evolved during testing. The historical captures retain each build hash and expected sequence. The full diagnostic APK rebuilt byte-identically on the same host and key.
 
+The captures below timed the app as it was on 26 December 2026, with one marker file per job. The app now keeps a [checksummed record](../app/src/dev/hyperbionic/lab/Journal.java), and `storage` times that record against the old marker sequence. The changed diagnostics compile and have not run on a phone.
+
 ## Replay the evidence
 
 ```sh

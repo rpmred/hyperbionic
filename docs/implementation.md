@@ -36,6 +36,23 @@ Copy [projects/example](../projects/example) to a new folder under `projects/`. 
 
 Direct Android jobs require a packaged binary. Add the target in [CMake](../CMakeLists.txt), package it in [native.sh](../tools/native.sh), register its ABI, entry and plugins in the catalog and update the explicit artifact checks in build, elf and verify. The [SDK](../sdk) supplies cross-compilation settings, capability probes and target-only pkg-config lookup. There is no generic importer for Android packages yet.
 
+## What the image can build
+
+A project needs its tools inside the image, since the app has no network permission. The image has 451 programs.
+
+| Kind | Included |
+| --- | --- |
+| Compilers | GCC 14 for C and C++, binutils, TinyCC, CPython 3.15.3, Node.js 26.15.1 with npm, Go 1.27.5 with cgo |
+| Build systems | Make, CMake with CTest, Ninja, Meson, Autoconf, Automake, Libtool, pkg-config |
+| Generators | Bison, Flex, M4, Perl, gettext |
+| Sources and archives | Git, patch, diff, tar, gzip, bzip2, xz, zstd, file |
+
+**Not included:** Rust, Clang, Java, Ruby, gdb, strace, zip and unzip, rsync, bc, makeinfo, curl and wget. There is no dpkg or apt, so a missing Debian package has to be added to [inputs.lock](../inputs.lock) and the image rebuilt. GCC's sanitizer libraries are absent, so `-fsanitize` does not link.
+
+The `tools` suite creates an Autotools, a CMake and a Meson project, each with a shared library, a threaded C++ program and tests, builds and installs them, and takes a Git repository through commit, merge, clone and fsck. Run it with `./hb run tools --serial "$ANDROID_SERIAL"`. These four jobs passed in a Linux VM with the same image and engine. They have not run on a phone yet.
+
+Git writes objects by renaming them into place (`core.createObject = rename` in the image). Android refuses hard links to apps, and with those refused in the VM, emulating one per object made a commit of 2,404 files take 41% longer than native. Renaming took 5% longer.
+
 ## Qualification
 
 ```sh
@@ -43,7 +60,7 @@ Direct Android jobs require a packaged binary. Add the target in [CMake](../CMak
 ./hb report results/phone-20261226-185542Z
 ```
 
-Qualification runs smoke, reopen, storage faults, a deliberate worker crash, recovery, project builds, saved outputs, phase diagnostics, declared user projects and paired timings. Fault injection uses disposable test data. The crash test terminates only the app's private worker. Individual functional suites also run through `./hb run SUITE`. Run `projects` before `saved` and `crash` before `recovery`. Select `direct` or `linux` with `--pairs 30` through `--pairs 100` for one timing series. Store the complete UTC results directory with its device.json. Review project output before sharing logs.
+Qualification runs smoke, reopen, storage faults, a deliberate worker crash, recovery, project builds, builds with common tools, saved outputs, phase diagnostics, declared user projects and paired timings. Fault injection uses disposable test data. The crash test terminates only the app's private worker. Individual functional suites also run through `./hb run SUITE`. Run `projects` before `saved` and `crash` before `recovery`. Select `direct` or `linux` with `--pairs 30` through `--pairs 100` for one timing series. Store the complete UTC results directory with its device.json. Review project output before sharing logs.
 
 Exit 0 means the requested checks passed, 1 means valid measurements exceeded the cap, and 2 means invalid evidence or execution failure. A successful functional suite alone gives no speed rating. The captured qualification above returns 1 because three of the six measured cases exceeded the ceiling.
 

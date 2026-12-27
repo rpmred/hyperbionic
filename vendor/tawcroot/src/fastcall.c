@@ -769,7 +769,8 @@ static NOINLINE struct tawc_fast_ret fast_fstat(int fd, struct stat *out)
 	/* An open link object's count is not the kernel's (stat_fd). */
 	if (tawcroot_store_link_fd >= 0 && out->st_nlink == 1 &&
 	    (unsigned long)out->st_dev == tawcroot_store_dev &&
-	    (S_ISREG(out->st_mode) || S_ISLNK(out->st_mode)))
+	    (S_ISREG(out->st_mode) || S_ISLNK(out->st_mode)) &&
+	    tawcroot_pathcache_may_be_object(out->st_ino))
 		return BAIL;
 	out->st_uid = 0;
 	out->st_gid = 0;

@@ -13,6 +13,7 @@
 #include "linkstore.h"
 #include "path.h"
 #include "path_scratch.h"
+#include "pathcache.h"
 #include "raw_sys.h"
 #include "sysnr.h"
 #include "tawc_string.h"
@@ -590,7 +591,7 @@ static void latent_open_locked(int create)
  * re-check the version (a newer APK may have migrated the store under
  * a long-lived guest) and repair any leftover intent. 0, or -errno
  * with everything released. */
-static long store_lock(void)
+static long store_lock_if(int wait)
 {
 	mu_lock();
 	latent_open_locked(0);
@@ -610,7 +611,7 @@ static long store_lock(void)
 		}
 		g_lock_fd = (int)resv;
 	}
-	long rv = file_lock(g_lock_fd, F_WRLCK, 1);
+	long rv = file_lock(g_lock_fd, F_WRLCK, wait);
 	if (rv < 0) { mu_unlock(); return rv; }
 
 	long ver = version_read();
@@ -624,8 +625,31 @@ static long store_lock(void)
 	return 0;
 }
 
+static long store_lock(void) { return store_lock_if(1); }
+
+static uint64_t store_stamp(void)
+{
+	struct stat st;
+	if (TAWC_RAW(TAWC_SYS_fstat, tawcroot_store_link_fd, (long)&st,
+		     0, 0, 0, 0) != 0)
+		return 0;
+	const uint64_t v[] = {
+		st.st_dev, st.st_ino, (uint64_t)st.st_mtim.tv_sec,
+		(uint64_t)st.st_mtim.tv_nsec, (uint64_t)st.st_ctim.tv_sec,
+		(uint64_t)st.st_ctim.tv_nsec,
+	};
+	uint64_t h = 1;
+	for (size_t i = 0; i < sizeof v / sizeof v[0]; i++) {
+		h = (h ^ v[i]) * 0x9E3779B97F4A7C15ULL;
+		h ^= h >> 29;
+	}
+	return h | 1;
+}
+
 static void store_unlock(void)
 {
+	if (tawcroot_pathcache_on())
+		tawcroot_pathcache_objects_stamp(store_stamp());
 	(void)file_lock(g_lock_fd, F_UNLCK, 0);
 	mu_unlock();
 }
@@ -1017,6 +1041,7 @@ long tawcroot_link_new(int sfd, const char *ssuf, int dfd, const char *dsuf)
 	 * renumbered inodes); a stale 1 left behind would delete the
 	 * object on the first unlink. Then the point of no return. */
 	rv = cnt_write(tok, 2);
+	tawcroot_pathcache_add_object(st.st_ino);
 	if (rv == 0)
 		rv = xrename(sfd, ssuf, tawcroot_store_link_fd, tok,
 			     RENAME_NOREPLACE);
@@ -1119,6 +1144,42 @@ long tawcroot_link_publish_tmp(const char *name, int dfd, const char *dsuf)
 	if (g_state != TAWCROOT_STORE_READY || g_tmp_fd < 0)
 		return TAWC_EXDEV;
 	return xrename(g_tmp_fd, name, dfd, dsuf, RENAME_NOREPLACE);
+}
+
+/* Runs at a session's start: other programs may have changed the store since
+ * the last. With another session at work in it, what that knows will do. */
+void tawcroot_linkstore_index(void)
+{
+	if (g_state == TAWCROOT_STORE_LATENT) tawcroot_pathcache_no_objects();
+	if (store_lock_if(0) < 0) return;
+	if (tawcroot_pathcache_objects_kept(store_stamp())) {
+		store_unlock();
+		return;
+	}
+	tawcroot_pathcache_objects(0);
+	long rv = tawc_openat(tawcroot_store_link_fd, ".",
+			      O_RDONLY | O_DIRECTORY | O_CLOEXEC, 0);
+	if (rv >= 0) {
+		TAWCROOT_PATH_SCRATCH_AUTO(scratch);
+		char *buf = scratch->buf[0];
+		int dfd = (int)rv;
+		while ((rv = TAWC_RAW(TAWC_SYS_getdents64, dfd, (long)buf,
+				      TAWCROOT_PATH_SCRATCH_SIZE, 0, 0, 0)) > 0) {
+			/* linux_dirent64: d_ino u64, d_reclen u16 at +16. */
+			for (long off = 0; off + 19 < rv;) {
+				uint64_t ino;
+				uint16_t reclen;
+				memcpy(&ino, buf + off, sizeof ino);
+				memcpy(&reclen, buf + off + 16, sizeof reclen);
+				if (reclen < 20) break;
+				tawcroot_pathcache_add_object(ino);
+				off += reclen;
+			}
+		}
+		tawc_close(dfd);
+	}
+	if (rv == 0) tawcroot_pathcache_objects(1);
+	store_unlock();
 }
 
 void tawcroot_linkstore_tmp_sweep(void)

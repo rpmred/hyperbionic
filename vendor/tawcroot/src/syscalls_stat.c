@@ -14,6 +14,7 @@
 #include "linkstore.h"
 #include "path_scratch.h"
 #include "proc_shadow.h"
+#include "pathcache.h"
 #include "raw_sys.h"
 #include "rescue.h"
 #include "shm.h"
@@ -211,7 +212,8 @@ static long stat_fd(int fd, const char *p, int flags, unsigned int mask,
 	if (tawcroot_store_link_fd >= 0 && sx->stx_nlink == 1 &&
 	    TAWC_MKDEV(sx->stx_dev_major, sx->stx_dev_minor) ==
 		    tawcroot_store_dev &&
-	    (S_ISREG(sx->stx_mode) || S_ISLNK(sx->stx_mode))) {
+	    (S_ISREG(sx->stx_mode) || S_ISLNK(sx->stx_mode)) &&
+	    tawcroot_pathcache_may_be_object(sx->stx_ino)) {
 		TAWCROOT_PATH_SCRATCH_AUTO(scratch);
 		char *hostp = scratch->buf[0];
 		if (tawcroot_proc_fd_to_host_path(
@@ -366,7 +368,8 @@ static long handle_fstat(const tawcroot_syscall_args *args, ucontext_t *uc)
 	/* Only a possible link object needs more than its owner changed. */
 	if (tawcroot_store_link_fd < 0 || out->st_nlink != 1 ||
 	    (unsigned long)out->st_dev != tawcroot_store_dev ||
-	    !(S_ISREG(out->st_mode) || S_ISLNK(out->st_mode))) {
+	    !(S_ISREG(out->st_mode) || S_ISLNK(out->st_mode)) ||
+	    !tawcroot_pathcache_may_be_object(out->st_ino)) {
 		out->st_uid = 0;
 		out->st_gid = 0;
 		return 0;

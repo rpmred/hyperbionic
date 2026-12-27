@@ -86,6 +86,7 @@ void tawcroot_supervisor_init(const struct tawcroot_supervisor_args *args)
 	/* (5.5) Hardlink-emulation store (linkstore.h); never fails hard. */
 	tawcroot_linkstore_configure(args->store_host_path);
 	tawcroot_pathcache_open(tawcroot_store_host_path, args->top_level);
+	if (args->top_level) tawcroot_linkstore_index();
 	tawcroot_shim_open_dir(tawcroot_store_host_path, args->top_level);
 
 	/* (6) Memoise well-known guest paths (the cache, when there is one,

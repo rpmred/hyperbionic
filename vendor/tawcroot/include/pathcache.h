@@ -74,5 +74,19 @@ void tawcroot_pathcache_put(const char *key, size_t n, uint32_t now,
 /* A sum that changes with each of them. */
 uint32_t tawcroot_pathcache_sum(const struct tawcroot_pc_names *names);
 
+/* 0: the file is certainly no object of the link store. Whoever makes one
+ * adds it first. All are forgotten by _objects(0), and until _objects(1)
+ * any file may be one; call these with the store locked. */
+int tawcroot_pathcache_may_be_object(uint64_t ino);
+/* `stamp` changes with the store. Whether that is still as it was at the
+ * last _stamp(), and so is what is known of it: a table written back in part
+ * before the power went is not. */
+int tawcroot_pathcache_objects_kept(uint64_t stamp);
+void tawcroot_pathcache_objects_stamp(uint64_t stamp);
+void tawcroot_pathcache_add_object(uint64_t ino);
+void tawcroot_pathcache_objects(int known);
+/* There is no store: a new table is right as it is. */
+void tawcroot_pathcache_no_objects(void);
+
 /* The last name in `path` changes, or did. */
 void tawcroot_pathcache_bump(const char *path);
