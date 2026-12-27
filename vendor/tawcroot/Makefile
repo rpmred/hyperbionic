@@ -190,7 +190,7 @@ if [ "$$t" != EXEC ] || $(READELF) -l $@ | grep -q INTERP \
 fi
 endef
 
-$(OUT)/$(PROD_BIN): $(PROD_OBJS) $(PROD_LD_STAMP)
+$(OUT)/$(PROD_BIN): $(PROD_OBJS) $(PROD_LD_STAMP) $(T)/src/hot.order
 	$(link_tawc)
 
 $(OUT)/$(TESTHOST_BIN): $(TESTHOST_OBJS) $(TESTHOST_LD_STAMP)
