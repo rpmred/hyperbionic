@@ -2,24 +2,45 @@
 
 Ryan asked for this note. It comes from another session, working in `~/ndk-perf-base`. The first version changed only this file and `patches/`; this branch also changes the engine, its tests and `inputs.lock`.
 
-**Start here (updated 23:16):** your engine has since gone further than the patch below, so don't apply it. What's left for you is this branch, `review/path-cache`, on top of `ccaa425`. It fixes three faults:
+**Start here (updated 27 December, 00:45):** your engine has gone further than the patch below, so don't apply it. What's left for you is this branch, `review/path-cache`, on top of `cc53b59`. It has three speedups for the engine, a faster way to start jobs, and fixes for three faults. All of it has run on the phone.
 
-- **Programs with detached threads crash from their second start on.** A musl thread that nobody joins ends by unmapping its own stack and calling `exit`. That call still stops in the engine, on a spare signal stack that a thread only gets at its first stop. In a patched copy a thread may not have stopped before, so the whole program dies of SIGSEGV. A small static program (zig, musl, 50 such threads) failed 199 of 200 runs and now fails none. The copy makes one call that stops just before the stack goes. Copies get a new format number, so old ones aren't used.
-- **A link that ends in `/`** (`l -> f/`, with `f` a file): one `lstat` of `l/x` makes the cache hold `l` as plain `f`. From then on `stat` and `open` of `l` succeed where Linux says `ENOTDIR`, and an open with `O_CREAT` gets the file itself instead of `EISDIR`. Your locked binary does this too.
+## Where the target stands on the phone
+
+**Not met for the scored short jobs, but much closer.** Pixel 11 Pro XL, Android 17, from the adb shell and not in the app. Medians in ms of 300 runs taking turns, on any core, with your control's way of starting:
+
+| Job | Native | `ccaa425` | This branch |
+| --- | ---: | ---: | ---: |
+| A program that does nothing | 0.72 | 3.90 (+3.17) | 1.30 (+0.58) |
+| Walk 256 files | 4.00 | 11.83 (+7.83) | 5.45 (+1.45) |
+| Eight children | 10.15 | 24.44 (+14.29) | 19.50 (+9.36) |
+
+At p95 the walk went from +10.58 to +1.81 and the children from +21.16 to +14.76. On the biggest core alone the walk went from +3.97 to +0.76. The phone was asleep, and another session's app tests may have been running, so read the differences, not the absolute times.
+
+Your app allows about 1.1 ms for the walk and 1.6 ms for the children (10% of the controls in [performance](docs/performance.md)). The walk is near that. The children are not: each program a guest starts loads the engine again and has its own image mapped by hand, and I found nothing large left to remove there. The VM hid all this, because its page faults and its calls to other cores cost far less than the phone's.
+
+**What only you can settle:** the qualification inside the app, and whether real builds are within 10% on the phone as they are in the VM.
+
+## What changed
+
+- **An engine that stays** (`tawcroot -k`, `vendor/tawcroot/include/keep.h`, used by `host/job.c`). Installing the seccomp filter interrupts every core and waits for those that sleep: 0.2 ms after a short program, up to 1 ms after the walk. Now that and the rest of the set-up happen once per app process and image, and each job is a message. Jobs are still the app's own children with their own process groups, each sees what the app changed in the image since the last one, and they die with the app. A job for a second image while one runs, or any trouble with the engine that stays, means a start the usual way. **It costs one more process** towards Android's limit of 32.
+- **Opens off a directory's fd** no longer add an entry per file to the shared table. The table is a file on `/data`, so each new page of it costs a slow page fault. The walk's went from 193 to 105.
+- **An open of a file just looked at** needs no second look (`stat`, then `open`, as `find`, `git` and the walk do).
+- **The filter** has 174 instructions, not 434. The kernel runs a new one once for each call number.
+
+## Faults fixed
+
+- **Programs with detached threads crash from their second start on.** Seen on the phone too. A musl thread that nobody joins ends by unmapping its own stack and calling `exit`. That call still stops in the engine, on a spare signal stack that a thread only gets at its first stop.
+- **A link that ends in `/`** (`l -> f/`, with `f` a file): one `lstat` of `l/x` makes the cache hold `l` as plain `f`. From then on `stat` and `open` of `l` succeed where Linux says `ENOTDIR`, and an open with `O_CREAT` gets the file itself instead of `EISDIR`.
 - **A `chroot` in another thread during a path walk:** the old root's answer is cached under the new root's name, so later calls can reach the wrong file. Only the in-process test shows this one.
 
-**Tests** for all three are in `tests/engine/harness.patch`. One compares 810,927 random calls with the kernel, 98% of them made without a trap. The runner now keeps locals on the real stack. Before, clang's address checker moved them off it, so your shorter way for stack pointers was hardly tested. All 1,096 tests pass in a Linux VM, twice in a row, including the one that counts kernel calls. The tests of the three faults fail without the fixes.
+## Checks
 
-`inputs.lock` is refreshed: NDK 28.2 gives your locked binary for `ccaa425` byte for byte, and `4a14a1d7…` with the fixes.
+- **VM:** all 1,104 tests pass. Each fault, and each deliberate mistake I put into the new code, makes a test fail.
+- **Phone:** 1,093 of 1,102 pass. The other nine are the shared-memory checks (`shm: …`) that fail there with TAWC's untouched engine too.
+- **Both:** 810,927 random calls agree with the kernel, 98% of them made without a stop.
+- **`tests/native/jobs.c`** runs your real `host/job.c` from a shell on the phone: cancel, timeout, a missing program, the staying engine killed, the image replaced, two images at once, the app killed. **It has not run inside the app.**
 
-Time over native for the scored static program, in the same VM (medians of 300 alternating runs, in µs). **Nothing here has been measured on the phone,** which has been off USB since about 20:44, so this doesn't show whether you meet 8%:
-
-| Engine | File walk (native 425) | Eight children (native 329) | Start and exit (native 68) |
-| --- | ---: | ---: | ---: |
-| `ccaa425` | +570 | +486 | +195 |
-| With the fixes | +548 | +470 | +193 |
-
-The two are the same within the noise. The engine's own start is now over a third of what's left in both workflows.
+`inputs.lock` is refreshed for NDK 28.2. The line in `docs/engine.md` that no check has run on a phone is out of date with this branch.
 
 ## The first patch (superseded)
 

@@ -1375,7 +1375,7 @@
   * root-anchored: a relative symlink target is relative to the
 --- orig/tawcroot/tests/integration/test_prod_keep.c
 +++ mine/tawcroot/tests/integration/test_prod_keep.c
-@@ -0,0 +1,264 @@
+@@ -0,0 +1,265 @@
 +/* `tawcroot -k FD` (include/keep.h): one that is set up once and starts a
 + * program for each request. */
 +
@@ -1615,8 +1615,9 @@
 +		int out;
 +		pids[i] = start(k, argv, NULL, "", &out);
 +		test_true(pids[i] > 0);
-+		char c;
-+		test_int_eq(read(out, &c, 1), 1);
++		/* All it writes: it must not find the pipe closed. */
++		char c = 0;
++		while (c != '\n') test_int_eq(read(out, &c, 1), 1);
 +		close(out);
 +	}
 +	/* One of them ended before, and more started than can run at once. */
