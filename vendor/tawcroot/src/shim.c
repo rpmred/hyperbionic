@@ -57,7 +57,7 @@ int tawcroot_shim_open(int fd, const struct stat *st, enum tawc_shim kind)
 
 #else
 
-#define FORMAT 6          /* of the patching below; part of the name */
+#define FORMAT 8          /* of the patching below; part of the name */
 #define MAX_SIZE (16u << 20)
 #define MAX_COPIES 256
 #define SVC 0xd4000001u
@@ -175,40 +175,8 @@ static int wanted(const uint32_t *code, size_t i)
 		uint32_t w = code[i - back];
 		/* mov w8/x8, #imm */
 		if ((w & 0x7fe0001fu) == 0x52800008u) {
-			switch ((w >> 5) & 0xffff) {
-			case TAWC_SYS_openat:
-			case TAWC_SYS_fstatat:
-			case TAWC_SYS_fstat:
-			case TAWC_SYS_faccessat:
-			case TAWC_SYS_faccessat2:
-			case TAWC_SYS_readlinkat:
-			case TAWC_SYS_getcwd:
-			case TAWC_SYS_dup3:
-			case TAWC_SYS_getuid:
-			case TAWC_SYS_geteuid:
-			case TAWC_SYS_getgid:
-			case TAWC_SYS_getegid:
-			case TAWC_SYS_rt_sigaction:
-			case TAWC_SYS_rt_sigprocmask:
-			case TAWC_SYS_execve:
-			case TAWC_SYS_unlinkat:
-			case TAWC_SYS_mkdirat:
-			case TAWC_SYS_symlinkat:
-			case TAWC_SYS_linkat:
-			case TAWC_SYS_renameat:
-			case TAWC_SYS_renameat2:
-			case TAWC_SYS_fchmodat:
-			case TAWC_SYS_utimensat:
-			case TAWC_SYS_chdir:
-			case TAWC_SYS_statfs:
-			case TAWC_SYS_statx:
-			case TAWC_SYS_getdents64:
-			case TAWC_SYS_uname:
-			case TAWC_SYS_mremap:
-			case TAWC_SYS_brk:
-			case TAWC_SYS_mprotect:
-			case TAWC_SYS_mmap:
-				return 1;
+			const uint32_t nr = (w >> 5) & 0xffff;
+			switch (nr) {
 			case TAWC_SYS_munmap:
 				/* Not musl's __unmapself: it is the stack that
 				 * goes, and `mov x8, #SYS_exit` comes next. */
@@ -217,7 +185,7 @@ static int wanted(const uint32_t *code, size_t i)
 			case TAWC_SYS_clone:
 				return plain_fork(code, i);
 			}
-			return 0;
+			return nr < TAWC_FAST_NRS && tawcroot_fast_nr[nr];
 		}
 		/* Any branch, or another svc: another path or call. */
 		if (w == SVC || (w & 0x7c000000u) == 0x14000000u ||

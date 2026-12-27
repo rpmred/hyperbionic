@@ -14,16 +14,39 @@
  */
 
 #include <stddef.h>
+#include <stdint.h>
 #include "errno_neg.h"
 #include "io.h"
 
 #if !__STDC_HOSTED__
 
+/* Eight bytes at a time: a call copies its paths several times over.
+ * Forward, each load before the store that could reach it, so a copy
+ * down over itself is right, as it was byte by byte. */
+static inline uint64_t load8(const void *p)
+{
+	uint64_t v;
+	__builtin_memcpy(&v, p, 8);
+	return v;
+}
+
+static inline void store8(void *p, uint64_t v) { __builtin_memcpy(p, &v, 8); }
+
 void *memcpy(void *dst, const void *src, size_t n)
 {
 	unsigned char *d = (unsigned char *)dst;
 	const unsigned char *s = (const unsigned char *)src;
-	for (size_t i = 0; i < n; i++) d[i] = s[i];
+	for (; n >= 16; n -= 16, d += 16, s += 16) {
+		uint64_t a = load8(s), b = load8(s + 8);
+		store8(d, a);
+		store8(d + 8, b);
+	}
+	if (n & 8) {
+		store8(d, load8(s));
+		d += 8;
+		s += 8;
+	}
+	for (n &= 7; n; n--) *d++ = *s++;
 	return dst;
 }
 
@@ -31,7 +54,12 @@ void *memset(void *dst, int c, size_t n)
 {
 	unsigned char *d = (unsigned char *)dst;
 	unsigned char  v = (unsigned char)c;
-	for (size_t i = 0; i < n; i++) d[i] = v;
+	const uint64_t w = v * 0x0101010101010101ULL;
+	for (; n >= 16; n -= 16, d += 16) {
+		store8(d, w);
+		store8(d + 8, w);
+	}
+	for (; n; n--) *d++ = v;
 	return dst;
 }
 
@@ -39,12 +67,9 @@ void *memmove(void *dst, const void *src, size_t n)
 {
 	unsigned char *d = (unsigned char *)dst;
 	const unsigned char *s = (const unsigned char *)src;
-	if (d == s || n == 0) return dst;
-	if (d < s) {
-		for (size_t i = 0; i < n; i++) d[i] = s[i];
-	} else {
-		for (size_t i = n; i > 0; i--) d[i - 1] = s[i - 1];
-	}
+	if (d <= s) return memcpy(dst, src, n);
+	for (; n & 7; n--) d[n - 1] = s[n - 1];
+	for (; n; n -= 8) store8(d + n - 8, load8(s + n - 8));
 	return dst;
 }
 
@@ -52,6 +77,7 @@ int memcmp(const void *a, const void *b, size_t n)
 {
 	const unsigned char *p = (const unsigned char *)a;
 	const unsigned char *q = (const unsigned char *)b;
+	for (; n >= 8 && load8(p) == load8(q); n -= 8, p += 8, q += 8) { }
 	for (size_t i = 0; i < n; i++) {
 		if (p[i] != q[i]) return (int)p[i] - (int)q[i];
 	}
@@ -65,6 +91,12 @@ size_t strlen(const char *s) { return tawc_strlen(s); }
 size_t tawc_strlen(const char *s)
 {
 	const char *p = s;
+#if !__STDC_HOSTED__
+	/* An aligned word that has a byte of the string is all on its page. */
+	for (; (uintptr_t)p & 7; p++)
+		if (!*p) return (size_t)(p - s);
+	while (!TAWC_HAS_ZERO(*(const uint64_t *)(const void *)p)) p += 8;
+#endif
 	while (*p) p++;
 	return (size_t)(p - s);
 }
@@ -122,17 +154,16 @@ int tawc_long_to_str(char *buf, size_t buflen, long v)
 
 long tawc_str_append(char *dst, size_t cap, size_t *pos, const char *src)
 {
-	size_t i = *pos;
+	const size_t i = *pos;
 	if (i >= cap) return TAWC_ENAMETOOLONG;
-	for (; *src; src++) {
-		if (i + 1 >= cap) {
-			dst[*pos] = 0;
-			return TAWC_ENAMETOOLONG;
-		}
-		dst[i++] = *src;
+	const size_t n = tawc_strlen(src);
+	if (n >= cap - i) {
+		dst[i] = 0;
+		return TAWC_ENAMETOOLONG;
 	}
-	dst[i] = 0;
-	*pos = i;
+	memcpy(dst + i, src, n);
+	dst[i + n] = 0;
+	*pos = i + n;
 	return 0;
 }
 

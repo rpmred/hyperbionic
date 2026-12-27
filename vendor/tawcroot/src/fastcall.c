@@ -242,9 +242,19 @@ static int fetch(char *out, const char *g)
 	for (size_t n = 0; readable(g + n);) {
 		size_t end = n + TAWC_GUEST_PAGE -
 			     ((uintptr_t)(g + n) & (TAWC_GUEST_PAGE - 1));
-		for (; n < end; n++) {
-			if (n == CAP) return 0;
-			if (!(out[n] = ((const volatile char *)g)[n])) return 1;
+		while (n < end) {
+			if (n + 8 > CAP) return 0;
+			if (((uintptr_t)(g + n) & 7) == 0) {
+				uint64_t w = *(const volatile uint64_t *)
+						     (const void *)(g + n);
+				memcpy(out + n, &w, 8);
+				if (TAWC_HAS_ZERO(w)) return 1;
+				n += 8;
+			} else if (!(out[n] = ((const volatile char *)g)[n])) {
+				return 1;
+			} else {
+				n++;
+			}
 		}
 	}
 	return 0;
@@ -314,6 +324,34 @@ static int resolve_bound(struct fpath *p)
 	return p->bound;
 }
 
+/* The directory key[0..n), in one that is known: a look at it says all that a
+ * walk would. Its resolved form is in `out` then, and the cache. */
+static NOINLINE long learn_dir(struct fpath *p, size_t n)
+{
+	const size_t up = parent_end(p->key, n);
+	const char *name = p->key + (up ? up + 1 : 0);
+	const size_t len = n - (size_t)(name - p->key);
+	int fl;
+	long r = tawcroot_pathcache_get(p->key, up, p->out, CAP, &fl, &p->names);
+	size_t at = (size_t)r;
+	if (r < 0 || at + len + 2 > CAP ||
+	    (len == 2 && name[0] == '.' && name[1] == '.'))
+		return -1;
+	if (at) p->out[at++] = '/';
+	memcpy(p->out + at, name, len);
+	at += len;
+	p->out[at] = 0;
+	struct stat st;
+	if (special(p->out, at) ||
+	    TAWC_RAW(TAWC_SYS_fstatat, p->root_fd, (long)p->out, (long)&st,
+		     AT_SYMLINK_NOFOLLOW, 0, 0) != 0 ||
+	    !S_ISDIR(st.st_mode))
+		return -1;
+	tawcroot_pathcache_put(p->key, n, p->now, &p->names, p->out, at,
+			       TAWCROOT_PC_PLAIN);
+	return (long)at;
+}
+
 static NOINLINE int resolve_full(struct fpath *p, int dirfd, const char *g,
 				 int follow)
 {
@@ -366,6 +404,7 @@ static NOINLINE int resolve_full(struct fpath *p, int dirfd, const char *g,
 		return 1;
 	}
 	long r = tawcroot_pathcache_get(p->key, dir, p->out, CAP, &fl, &p->names);
+	if (r < 0) r = learn_dir(p, dir);
 	if (r < 0) return 0;
 	size_t ll = n - (size_t)(leaf - p->key), at = (size_t)r;
 	if (at + ll + 2 > CAP) return 0;
@@ -448,6 +487,15 @@ static NOINLINE void use_shim(int fd)
 	tawc_close(s);
 }
 
+/* The leaf's own st_mode, or -errno. */
+static NOINLINE long leaf_mode(const struct fpath *p)
+{
+	struct stat st;
+	long e = TAWC_RAW(TAWC_SYS_fstatat, p->root_fd, (long)p->res, (long)&st,
+			  AT_SYMLINK_NOFOLLOW, 0, 0);
+	return e ? e : (long)st.st_mode;
+}
+
 static NOINLINE struct tawc_fast_ret fast_open(int dirfd, const char *g, int flags,
 				      int mode)
 {
@@ -458,7 +506,7 @@ static NOINLINE struct tawc_fast_ret fast_open(int dirfd, const char *g, int fla
 	const int excl = (flags & O_CREAT) && (flags & O_EXCL);
 	const int follow = !excl && !(flags & O_NOFOLLOW);
 	const int waits = !excl && !(flags & (O_NONBLOCK | O_DIRECTORY));
-	if (!follow && waits) return BAIL;
+	if (!follow && waits && (flags & O_CREAT)) return BAIL;
 	if (tawcroot_root_ro &&
 	    ((flags & (O_CREAT | O_TRUNC)) || (flags & O_ACCMODE) != O_RDONLY))
 		return BAIL;
@@ -474,6 +522,11 @@ static NOINLINE struct tawc_fast_ret fast_open(int dirfd, const char *g, int fla
 		long e;
 		if (!probe_leaf(&p, &e)) return BAIL;
 		if (e && !(flags & O_CREAT)) return DONE(e);
+	}
+	if (!follow && waits) {
+		long m = leaf_mode(&p);
+		if (m < 0) return finish(m);
+		p.plain = S_ISREG(m) || S_ISDIR(m);
 	}
 	if ((waits && !p.plain && !p.dir) || !as_dir(&p) || !same_view(&p))
 		return BAIL;
@@ -561,21 +614,27 @@ static uint64_t root_dev(void)
 
 /* A name in a directory of the rootfs is what the kernel finds there,
  * unless it is a symlink or a bind is on it: no need to know where. */
+static int name_in(int fd, const char *g, char *name)
+{
+	if (fd < 0 || fd >= TAWCROOT_RESERVED_FD_BASE || !g || !fetch(name, g) ||
+	    !name[0] || tawc_streq(name, ".") || tawc_streq(name, "..") ||
+	    tawc_streq(name, "dev") || tawc_streq(name, "proc"))
+		return 0;
+	for (const char *c = name; *c; c++)
+		if (*c == '/') return 0;
+	for (size_t i = 0; i < tawcroot_n_binds; i++) {
+		const struct tawcroot_bind *b = &tawcroot_binds[i];
+		size_t at = parent_end(b->dst, b->dst_len);
+		if (tawc_streq(b->dst + (at ? at + 1 : 0), name)) return 0;
+	}
+	return 1;
+}
+
 static NOINLINE struct tawc_fast_ret stat_in(int fd, const char *g,
 					     struct stat *out, int flags)
 {
 	char name[CAP];
-	if (fd < 0 || fd >= TAWCROOT_RESERVED_FD_BASE || !g || !fetch(name, g) ||
-	    !name[0] || tawc_streq(name, ".") || tawc_streq(name, "..") ||
-	    tawc_streq(name, "dev") || tawc_streq(name, "proc"))
-		return BAIL;
-	for (const char *c = name; *c; c++)
-		if (*c == '/') return BAIL;
-	for (size_t i = 0; i < tawcroot_n_binds; i++) {
-		const struct tawcroot_bind *b = &tawcroot_binds[i];
-		size_t at = parent_end(b->dst, b->dst_len);
-		if (tawc_streq(b->dst + (at ? at + 1 : 0), name)) return BAIL;
-	}
+	if (!name_in(fd, g, name)) return BAIL;
 	const uint64_t dev = root_dev();
 	if (!dev || TAWC_RAW(TAWC_SYS_fstatat, fd, (long)name, (long)out,
 			     flags | AT_SYMLINK_NOFOLLOW, 0, 0) != 0 ||
@@ -658,28 +717,43 @@ static NOINLINE struct tawc_fast_ret fast_mkdir(int dirfd, const char *g, int mo
 			       0, 0, 0));
 }
 
-/* 1: a symlink. -errno. */
-static NOINLINE long is_link(const struct fpath *p)
+/* As stat_in(). A bind of the rootfs's own device may be read-only. */
+static NOINLINE struct tawc_fast_ret unlink_in(int fd, const char *g, int flags)
 {
+	char name[CAP];
 	struct stat st;
-	long e = TAWC_RAW(TAWC_SYS_fstatat, p->root_fd, (long)p->res, (long)&st,
-			  AT_SYMLINK_NOFOLLOW, 0, 0);
-	return e ? e : S_ISLNK(st.st_mode);
+	if (!name_in(fd, g, name)) return BAIL;
+	for (size_t i = 0; i < tawcroot_n_binds; i++)
+		if (tawcroot_binds[i].read_only) return BAIL;
+	const uint64_t dev = root_dev();
+	if (!dev || TAWC_RAW(TAWC_SYS_fstatat, fd, (long)name, (long)&st,
+			     AT_SYMLINK_NOFOLLOW, 0, 0) != 0 ||
+	    st.st_dev != dev || S_ISLNK(st.st_mode))
+		return BAIL;
+	if (flags) tawcroot_pathcache_bump(name);
+	long rv = TAWC_RAW(TAWC_SYS_unlinkat, fd, (long)name, flags, 0, 0, 0);
+	if (flags) tawcroot_pathcache_bump(name);
+	return finish(rv);
 }
 
 static NOINLINE struct tawc_fast_ret fast_unlink(int dirfd, const char *g, int flags)
 {
+	if (tawcroot_root_ro || (flags & ~AT_REMOVEDIR)) return BAIL;
+	if (dirfd != AT_FDCWD) {
+		struct tawc_fast_ret r = unlink_in(dirfd, g, flags);
+		if (r.done) return r;
+	}
 	struct fpath p;
-	if (tawcroot_root_ro || (flags & ~AT_REMOVEDIR) ||
-	    !resolve(&p, dirfd, g, 0) || p.bound || p.dir || !same_view(&p))
+	if (!resolve(&p, dirfd, g, 0) || p.bound || p.dir || !same_view(&p))
 		return BAIL;
 	if (flags & AT_REMOVEDIR) {
 		tawcroot_pathcache_bump(p.res);
 	} else {
 		/* An emulated hard link's name, or one that cached paths
 		 * went through. */
-		long l = is_link(&p);
-		if (l) return l < 0 ? finish(l) : BAIL;
+		long m = leaf_mode(&p);
+		if (m < 0) return finish(m);
+		if (S_ISLNK(m)) return BAIL;
 	}
 	long rv = TAWC_RAW(TAWC_SYS_unlinkat, p.root_fd, (long)p.res, flags,
 			   0, 0, 0);
@@ -733,7 +807,8 @@ const uint8_t tawcroot_fast_nr[TAWC_FAST_NRS] = {
 	[TAWC_SYS_renameat] = 2, [TAWC_SYS_renameat2] = 2,
 	[TAWC_SYS_fchmodat] = 2, [TAWC_SYS_utimensat] = 2,
 	[TAWC_SYS_chdir] = 2, [TAWC_SYS_statfs] = 2, [TAWC_SYS_statx] = 2,
-	[TAWC_SYS_uname] = 2,
+	[TAWC_SYS_uname] = 2, [TAWC_SYS_fchmod] = 2, [TAWC_SYS_fchown] = 2,
+	[TAWC_SYS_fchownat] = 2, [TAWC_SYS_dup] = 2,
 };
 
 static struct tawc_fast_ret quick(const long *r, long from_ld)

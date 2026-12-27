@@ -27,6 +27,9 @@ int  tawc_io_step(const char *label, int ok);
 
 /* Tiny string utilities (libc-free). */
 size_t tawc_strlen(const char *s);
+/* Whether one of the eight bytes of a uint64_t is 0. */
+#define TAWC_HAS_ZERO(w) \
+	(((w) - 0x0101010101010101ULL) & ~(w) & 0x8080808080808080ULL)
 int    tawc_streq(const char *a, const char *b);
 int    tawc_starts_with(const char *s, const char *prefix);
 long   tawc_parse_long(const char *s);
