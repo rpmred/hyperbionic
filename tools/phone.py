@@ -208,6 +208,7 @@ def device(args):
             ("crash", 0),
             ("recovery", 0),
             ("projects", 0),
+            ("tools", 0),
             ("saved", 0),
             ("profile", 0),
             *[(name, 0) for name in manifest["jobs"] if name.startswith("project.")],

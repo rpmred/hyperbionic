@@ -1,0 +1,59 @@
+diff -ru -x fast_stubs.c orig/tawcroot/tests/hosted/hosted.c mine/tawcroot/tests/hosted/hosted.c
+--- orig/tawcroot/tests/hosted/hosted.c	2026-12-26 22:41:31
++++ mine/tawcroot/tests/hosted/hosted.c	2026-12-26 22:45:48
+@@ -11,6 +11,7 @@
+ #include <sys/stat.h>
+ 
+ #include "hosted.h"
++#include "seqlock.h"
+ #include "../integration/rootfs_helpers.h"
+ 
+ #include "dispatch.h"
+@@ -101,7 +102,7 @@
+ 	struct stat rst;
+ 	test_int_eq(fstat((int)rfd, &rst), 0);
+ 	tawcroot_ipc_set_key(rst.st_dev, rst.st_ino);
+-	snprintf(tawcroot_self_host_path, sizeof tawcroot_self_host_path, "%s",
++	snprintf(tawcroot_self_host_path, TAWCROOT_HOST_PATH_MAX, "%s",
+ 		 TAWCROOT_PROD_BIN);
+ 	long resv = tawcroot_fd_reserve((int)rfd);
+ 	test_true(resv >= TAWCROOT_RESERVED_FD_BASE);
+@@ -109,13 +110,14 @@
+ 
+ 	long rl = tawcroot_proc_fd_to_host_path(tawcroot_rootfs_fd,
+ 						tawcroot_rootfs_host_path,
+-						sizeof tawcroot_rootfs_host_path);
++						TAWCROOT_HOST_PATH_MAX);
+ 	test_true(rl > 0);
+ 	tawcroot_rootfs_host_path_len = (size_t)rl;
+ 
+ 	th_usercopy_probe();
+ 	tawcroot_path_memoize_well_known();
+ 	tawcroot_dispatch_init();
++	tawc_seq_init();
+ }
+ 
+ const char *th_view_add_bind_impl(TestCtx *test_ctx, th_view *v,
+diff -ru -x fast_stubs.c orig/tawcroot/tests/hosted/test_fd_handlers.c mine/tawcroot/tests/hosted/test_fd_handlers.c
+--- orig/tawcroot/tests/hosted/test_fd_handlers.c	2026-12-26 22:41:31
++++ mine/tawcroot/tests/hosted/test_fd_handlers.c	2026-12-26 22:44:27
+@@ -280,7 +280,7 @@
+ 	th_view v;
+ 	th_setup(&v, "fd-dents");
+ 	th_add_bind(&v, "/mnt/host");  /* a second reserved fd */
+-	char saved_root[sizeof tawcroot_rootfs_host_path];
++	char saved_root[TAWCROOT_HOST_PATH_MAX];
+ 	size_t saved_len = tawcroot_rootfs_host_path_len;
+ 	memcpy(saved_root, tawcroot_rootfs_host_path, sizeof saved_root);
+ 	if (slash_root) {
+diff -ru -x fast_stubs.c orig/tawcroot/tests/hosted/test_ioctl_trap.c mine/tawcroot/tests/hosted/test_ioctl_trap.c
+--- orig/tawcroot/tests/hosted/test_ioctl_trap.c	2026-12-26 22:41:31
++++ mine/tawcroot/tests/hosted/test_ioctl_trap.c	2026-12-26 22:45:48
+@@ -29,6 +29,7 @@
+ 		g_same++;
+ 	else if (nr == TAWC_SYS_ioctl || nr == TAWC_SYS_socket ||
+ 		 nr == TAWC_SYS_process_vm_readv ||
++		 (nr == TAWC_SYS_rt_sigprocmask && args[0] == -1) ||
+ 		 nr == TAWC_SYS_process_vm_writev)
+ 		g_other++;
+ 	else
