@@ -596,21 +596,19 @@ static void prep_release(struct exec_prep *prep)
  * at 6 MiB. */
 #define TITLE_MAX_PIECES 48
 
-/* TITLE_PIECE - 1 spaces and a NUL: every title piece of n bytes is its
- * last n. Static, like the exec slots, so an exec maps nothing; filled
- * once per process with the same bytes by whichever thread gets there,
- * so threads and CLONE_VM children share it. */
+/* Room for TITLE_PIECE - 1 spaces and a NUL: every title piece of n
+ * bytes is its last n. Static, like the exec slots, so an exec maps
+ * nothing. Threads and CLONE_VM children share it, which is fine because
+ * they only ever store the same bytes. */
 static char g_title[TITLE_PIECE];
-static int g_title_ready;
 
+/* Only the bytes that are needed: a fork child that execs is a new
+ * process each time, so filling all of it would cost every guest exec 32
+ * page faults and 128 KiB of stores. */
 static char *title_buf(size_t n)
 {
-	if (!__atomic_load_n(&g_title_ready, __ATOMIC_ACQUIRE)) {
-		volatile char *v = g_title;
-		for (size_t i = 0; i + 1 < TITLE_PIECE; i++) v[i] = ' ';
-		v[TITLE_PIECE - 1] = 0;
-		__atomic_store_n(&g_title_ready, 1, __ATOMIC_RELEASE);
-	}
+	volatile char *v = g_title + TITLE_PIECE - n;
+	for (size_t i = 0; i + 1 < n; i++) v[i] = ' ';
 	return g_title + TITLE_PIECE - n;
 }
 
