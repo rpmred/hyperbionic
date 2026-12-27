@@ -6,18 +6,24 @@
  *
  *     LD arch; wrong arch            → KILL_PROCESS
  *     LD nr;   x86_64 nr ≥ 2^30      → ERRNO(ENOSYS)   (x32 ABI)
- *     binary search on nr; untrapped → ALLOW
+ *     binary search over runs of nrs that share a verdict
+ *     untrapped                      → ALLOW
  *     trapped: predicates (if any) hold, else → ALLOW
  *     tail: ip == one of ours        → ALLOW, else TRAP(tag)
  *
  * Untrapped numbers reach ALLOW having loaded only arch and nr, which
  * is what lets the kernel's seccomp action cache (5.11+) skip the
- * filter for them; older kernels walk the tree, about 2 log2(n)
- * instructions (19 at most for x86_64's 120 traps; test_filter.c
- * prints the current figures).
+ * filter for them; older kernels walk the tree (test_filter.c prints
+ * the current figures).
  *
- * Inner nodes and matches jump with BPF_JA (32-bit offset), so jt/jf
- * stay tiny constants however large the trap set grows. */
+ * To fill that cache the kernel runs the program once per syscall
+ * number when it is installed, so every start pays for its length and
+ * for its depth: hence runs, and shared RETs.
+ *
+ * Written from the last instruction to the first. BPF only jumps
+ * forward, so every target is there already and nothing is patched.
+ * jt/jf reach 255 instructions; near() puts a stepping stone where a
+ * target is further away than that. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -28,142 +34,151 @@
 
 #include "errno_neg.h"
 #include "filter_build.h"
+#include "string.h"
 
 #define X32_SYSCALL_BIT 0x40000000u
 #define ENOSYS_ERRNO    38
-#define LEAF            4               /* linear scan below this */
-#define TO_TAIL         0xffffffffu     /* JA placeholder, patched last */
+#define REACH           250             /* two stones short of 255 */
+
+/* A target: an index into prog, or one of these, wherever the nearest is. */
+enum { ALLOW = -1, TAIL = -2 };
 
 struct bld {
 	struct sock_filter *prog;
-	size_t cap, n;
+	long at;                /* the first instruction so far */
+	long allow, tail;       /* the nearest RET ALLOW, and way to the tail */
 	int overflow;
 };
 
-static size_t emit(struct bld *b, uint16_t code, uint32_t k, uint8_t jt,
-		   uint8_t jf)
+static long emit(struct bld *b, uint16_t code, uint32_t k, long jt, long jf)
 {
-	if (b->n >= b->cap) {
+	if (b->at == 0) {
 		b->overflow = 1;
-		return b->n;
+		return 0;
 	}
-	b->prog[b->n] = (struct sock_filter){ code, jt, jf, k };
-	return b->n++;
+	b->prog[--b->at] = (struct sock_filter){ code, (uint8_t)jt,
+						 (uint8_t)jf, k };
+	return b->at;
 }
 
-#define LD(b, off)   emit(b, BPF_LD | BPF_W | BPF_ABS, (off), 0, 0)
-#define RET(b, k)    emit(b, BPF_RET | BPF_K, (k), 0, 0)
-#define JA(b, k)     emit(b, BPF_JMP | BPF_JA, (k), 0, 0)
+static long ja(struct bld *b, long to)
+{
+	return emit(b, BPF_JMP | BPF_JA, (uint32_t)(to - b->at), 0, 0);
+}
+
+/* `to`, or a stepping stone to it, within reach of what comes next. */
+static long near(struct bld *b, long to)
+{
+	if (to == ALLOW) {
+		if (b->allow - b->at > REACH)
+			b->allow = emit(b, BPF_RET | BPF_K, SECCOMP_RET_ALLOW,
+					0, 0);
+		return b->allow;
+	}
+	if (to == TAIL) {
+		if (b->tail - b->at > REACH) b->tail = ja(b, b->tail);
+		return b->tail;
+	}
+	return to - b->at > REACH ? ja(b, to) : to;
+}
+
+static long cond(struct bld *b, uint16_t op, uint32_t k, long yes, long no)
+{
+	yes = near(b, yes);
+	no = near(b, no);
+	return emit(b, BPF_JMP | op | BPF_K, k, yes - b->at, no - b->at);
+}
+
+/* A = the word at `off`, then on to `next`. */
+static long load(struct bld *b, size_t off, long next)
+{
+	next = near(b, next);
+	if (next != b->at) ja(b, next);
+	return emit(b, BPF_LD | BPF_W | BPF_ABS, (uint32_t)off, 0, 0);
+}
 
 /* Low and high words of args[i] (both arches are little-endian). */
 #define ARG_LO(i)    (offsetof(struct seccomp_data, args) + 8 * (i))
 #define ARG_HI(i)    (ARG_LO(i) + 4)
 
-/* Jump offsets inside a predicate are patched once the predicate is
- * laid out; HOLD/NEXT name the two exits. */
-enum { J_HOLD = 0xfe, J_NEXT = 0xff };
-
-/* NONNULL_OUTSIDE: args[arg] != 0 and not in [lo, hi). lo != 0, so a
- * NULL is never inside; lo and hi share their high word (validated).
- *
- *     LD hi;  JEQ lo.hi ? in_h : not_in
- *  in_h:   LD lo;  JGE lo.lo ? +0 : below
- *          JGE hi.lo ? HOLD : NEXT
- *  below:  lo.hi != 0 ? HOLD : (JEQ 0 ? NEXT : HOLD)   (A = low word)
- *  not_in: lo.hi == 0 ? HOLD : (JEQ 0 ? +0 : HOLD; LD lo; JEQ 0 ? NEXT : HOLD)
- *  HOLD:   JA tail
- */
-static void emit_outside(struct bld *b, const tawcroot_trap_pred *p)
+/* args[arg] != 0 and not in [lo, hi). lo != 0, so a NULL is never inside;
+ * lo and hi share their high word (validated). */
+static long outside(struct bld *b, const tawcroot_trap_pred *p, long next)
 {
-	uint32_t lo_hi = (uint32_t)(p->lo >> 32), lo_lo = (uint32_t)p->lo;
-	uint32_t hi_lo = (uint32_t)p->hi;
-	size_t start = b->n;
-	LD(b, ARG_HI(p->arg));
-	size_t j_hi = emit(b, BPF_JMP | BPF_JEQ | BPF_K, lo_hi, 0, 0);
-	LD(b, ARG_LO(p->arg));
-	size_t j_below = emit(b, BPF_JMP | BPF_JGE | BPF_K, lo_lo, 0, 0);
-	emit(b, BPF_JMP | BPF_JGE | BPF_K, hi_lo, J_HOLD, J_NEXT);
-	size_t below = b->n;
-	if (lo_hi != 0)
-		JA(b, 0xffffffffu - 1);          /* → HOLD, patched below */
-	else
-		emit(b, BPF_JMP | BPF_JEQ | BPF_K, 0, J_NEXT, J_HOLD);
-	size_t not_in = b->n;
-	if (lo_hi == 0) {
-		JA(b, 0xffffffffu - 1);
+	const uint32_t lo_hi = (uint32_t)(p->lo >> 32);
+	long not_in = TAIL, below = TAIL;
+	if (lo_hi != 0) {
+		not_in = cond(b, BPF_JEQ, 0, next, TAIL);
+		not_in = load(b, ARG_LO(p->arg), not_in);
+		not_in = cond(b, BPF_JEQ, 0, not_in, TAIL);
 	} else {
-		emit(b, BPF_JMP | BPF_JEQ | BPF_K, 0, 0, J_HOLD);
-		LD(b, ARG_LO(p->arg));
-		emit(b, BPF_JMP | BPF_JEQ | BPF_K, 0, J_NEXT, J_HOLD);
+		below = cond(b, BPF_JEQ, 0, next, TAIL);
 	}
-	size_t hold = JA(b, TO_TAIL);
-	size_t next = b->n;
-	if (b->overflow) return;
-	b->prog[j_hi].jf = (uint8_t)(not_in - j_hi - 1);
-	b->prog[j_below].jf = (uint8_t)(below - j_below - 1);
-	for (size_t i = start; i < hold; i++) {
-		struct sock_filter *in = &b->prog[i];
-		if (in->code == (BPF_JMP | BPF_JA)) {
-			in->k = (uint32_t)(hold - i - 1);
-			continue;
-		}
-		if (BPF_CLASS(in->code) != BPF_JMP) continue;
-		if (in->jt == J_HOLD) in->jt = (uint8_t)(hold - i - 1);
-		if (in->jt == J_NEXT) in->jt = (uint8_t)(next - i - 1);
-		if (in->jf == J_HOLD) in->jf = (uint8_t)(hold - i - 1);
-		if (in->jf == J_NEXT) in->jf = (uint8_t)(next - i - 1);
-	}
+	long in = cond(b, BPF_JGE, (uint32_t)p->hi, TAIL, next);
+	in = cond(b, BPF_JGE, (uint32_t)p->lo, in, below);
+	in = load(b, ARG_LO(p->arg), in);
+	return load(b, ARG_HI(p->arg), cond(b, BPF_JEQ, lo_hi, in, not_in));
 }
 
-static void emit_match(struct bld *b, const struct tawcroot_trap *t)
+/* Where a trapped number goes. */
+static long trapped(struct bld *b, const struct tawcroot_trap *t)
 {
-	if (t->n_preds == 0) {
-		emit(b, BPF_JMP | BPF_JEQ | BPF_K, (uint32_t)t->nr, 0, 1);
-		JA(b, TO_TAIL);
-		return;
-	}
-	/* jf skips every predicate and the RET ALLOW; patched below. */
-	size_t jeq = emit(b, BPF_JMP | BPF_JEQ | BPF_K, (uint32_t)t->nr, 0, 0);
-	for (int i = 0; i < t->n_preds; i++) {
+	if (t->n_preds == 0) return TAIL;
+	long next = ALLOW;
+	for (int i = t->n_preds - 1; i >= 0; i--) {
 		const tawcroot_trap_pred *p = &t->preds[i];
-		if (p->op == TAWC_TRAP_ARG_NONNULL_OUTSIDE) {
-			emit_outside(b, p);
-			continue;
-		}
-		LD(b, ARG_LO(p->arg));
-		if (p->op == TAWC_TRAP_ARG_BITS_CLEAR) {
+		if (p->op == TAWC_TRAP_ARG_NONNULL_OUTSIDE)
+			next = outside(b, p, next);
+		else if (p->op == TAWC_TRAP_ARG_BITS_CLEAR)
 			/* Any bit set: next predicate; else trap. */
-			emit(b, BPF_JMP | BPF_JSET | BPF_K, p->k, 1, 0);
-		} else {
-			uint16_t op = p->op == TAWC_TRAP_ARG_GE ? BPF_JGE
-								: BPF_JEQ;
-			emit(b, BPF_JMP | op | BPF_K, p->k, 0, 1);
-		}
-		JA(b, TO_TAIL);
+			next = load(b, ARG_LO(p->arg),
+				    cond(b, BPF_JSET, p->k, next, TAIL));
+		else
+			next = load(b, ARG_LO(p->arg),
+				    cond(b, p->op == TAWC_TRAP_ARG_GE
+					    ? BPF_JGE : BPF_JEQ,
+					 p->k, TAIL, next));
 	}
-	RET(b, SECCOMP_RET_ALLOW);
-	if (b->overflow) return;
-	size_t skip = b->n - jeq - 1;
-	if (skip > 255) {
-		b->overflow = 1;
-		return;
-	}
-	b->prog[jeq].jf = (uint8_t)skip;
+	return next;
 }
 
-static void emit_tree(struct bld *b, const struct tawcroot_trap *t, size_t n)
+/* The numbers from `nr` up to the next run's. */
+struct run {
+	uint32_t nr;
+	int32_t  trap;          /* ALLOW, TAIL, or the index of a trap */
+};
+
+/* At most two per trap, and one. */
+static size_t find_runs(struct run *r, const struct tawcroot_trap *t, size_t n)
 {
-	if (n <= LEAF) {
-		for (size_t i = 0; i < n; i++) emit_match(b, &t[i]);
-		RET(b, SECCOMP_RET_ALLOW);
-		return;
+	size_t k = 0;
+	r[k++] = (struct run){ 0, ALLOW };
+	for (size_t i = 0; i < n; i++) {
+		const uint32_t nr = (uint32_t)t[i].nr;
+		const int32_t to = t[i].n_preds ? (int32_t)i : TAIL;
+		if (r[k - 1].nr == nr)
+			k--;            /* no gap before this one */
+		if (k == 0 || to != TAIL || r[k - 1].trap != TAIL)
+			r[k++] = (struct run){ nr, to };
+		r[k++] = (struct run){ nr + 1, ALLOW };
 	}
-	size_t mid = n / 2;
-	emit(b, BPF_JMP | BPF_JGE | BPF_K, (uint32_t)t[mid].nr, 0, 1);
-	size_t ja = JA(b, 0);
-	emit_tree(b, t, mid);
-	if (!b->overflow) b->prog[ja].k = (uint32_t)(b->n - ja - 1);
-	emit_tree(b, t + mid, n - mid);
+	return k;
+}
+
+static long search(struct bld *b, const struct run *r, size_t n,
+		   const struct tawcroot_trap *t)
+{
+	if (n == 1) return r->trap < 0 ? r->trap : trapped(b, &t[r->trap]);
+	/* One number among others that share a verdict. */
+	if (n == 3 && r[0].trap < 0 && r[0].trap == r[2].trap &&
+	    r[2].nr - r[1].nr == 1) {
+		long it = search(b, &r[1], 1, t);
+		return cond(b, BPF_JEQ, r[1].nr, it, r[0].trap);
+	}
+	const size_t mid = n / 2;
+	long from = search(b, r + mid, n - mid, t);
+	long below = search(b, r, mid, t);
+	return cond(b, BPF_JGE, r[mid].nr, from, below);
 }
 
 long tawcroot_build_filter(struct sock_filter *prog, size_t prog_cap,
@@ -188,35 +203,39 @@ long tawcroot_build_filter(struct sock_filter *prog, size_t prog_cap,
 		}
 	}
 
-	struct bld b = { prog, prog_cap > BPF_MAXINSNS ? BPF_MAXINSNS
-						       : prog_cap, 0, 0 };
-	LD(&b, offsetof(struct seccomp_data, arch));
-	emit(&b, BPF_JMP | BPF_JEQ | BPF_K, audit_arch, 1, 0);
-	RET(&b, SECCOMP_RET_KILL_PROCESS);
-	LD(&b, offsetof(struct seccomp_data, nr));
-	if (audit_arch == AUDIT_ARCH_X86_64) {
-		emit(&b, BPF_JMP | BPF_JGE | BPF_K, X32_SYSCALL_BIT, 0, 1);
-		RET(&b, SECCOMP_RET_ERRNO | ENOSYS_ERRNO);
-	}
-	emit_tree(&b, traps, n_traps);
+	if (n_traps > BPF_MAXINSNS) return TAWC_E2BIG;
+	struct run runs[2 * n_traps + 1];
+	const size_t n_runs = find_runs(runs, traps, n_traps);
 
-	/* Tail: one 4-instruction check per allowed IP, then TRAP. Each
-	 * check falls through to the next on a mismatch. */
-	size_t tail = b.n;
+	if (prog_cap > BPF_MAXINSNS) prog_cap = BPF_MAXINSNS;
+	struct bld b = { .prog = prog, .at = (long)prog_cap };
+
+	/* Tail: one check per allowed IP, then TRAP. */
+	long next = emit(&b, BPF_RET | BPF_K,
+			 SECCOMP_RET_TRAP | TAWCROOT_TRAP_DATA, 0, 0);
+	b.allow = emit(&b, BPF_RET | BPF_K, SECCOMP_RET_ALLOW, 0, 0);
 	const size_t ip = offsetof(struct seccomp_data, instruction_pointer);
-	for (size_t i = 0; i < n_ips; i++) {
-		uint64_t a = allow_ips[i];
-		LD(&b, ip);
-		emit(&b, BPF_JMP | BPF_JEQ | BPF_K, (uint32_t)a, 0, 3);
-		LD(&b, ip + 4);
-		emit(&b, BPF_JMP | BPF_JEQ | BPF_K, (uint32_t)(a >> 32), 0, 1);
-		RET(&b, SECCOMP_RET_ALLOW);
+	for (size_t i = n_ips; i-- > 0;) {
+		const uint64_t a = allow_ips[i];
+		long hi = cond(&b, BPF_JEQ, (uint32_t)(a >> 32), ALLOW, next);
+		hi = load(&b, ip + 4, hi);
+		next = load(&b, ip, cond(&b, BPF_JEQ, (uint32_t)a, hi, next));
 	}
-	RET(&b, SECCOMP_RET_TRAP | TAWCROOT_TRAP_DATA);
+	b.tail = next;
+
+	long to = search(&b, runs, n_runs, traps);
+	if (audit_arch == AUDIT_ARCH_X86_64)
+		to = cond(&b, BPF_JGE, X32_SYSCALL_BIT,
+			  emit(&b, BPF_RET | BPF_K,
+			       SECCOMP_RET_ERRNO | ENOSYS_ERRNO, 0, 0), to);
+	const long kill = emit(&b, BPF_RET | BPF_K, SECCOMP_RET_KILL_PROCESS,
+			       0, 0);
+	to = load(&b, offsetof(struct seccomp_data, nr), to);
+	load(&b, offsetof(struct seccomp_data, arch),
+	     cond(&b, BPF_JEQ, audit_arch, to, kill));
 	if (b.overflow) return TAWC_E2BIG;
 
-	for (size_t i = 0; i < tail; i++)
-		if (prog[i].code == (BPF_JMP | BPF_JA) && prog[i].k == TO_TAIL)
-			prog[i].k = (uint32_t)(tail - i - 1);
-	return (long)b.n;
+	const long len = (long)prog_cap - b.at;
+	memmove(prog, prog + b.at, (size_t)len * sizeof *prog);
+	return len;
 }
