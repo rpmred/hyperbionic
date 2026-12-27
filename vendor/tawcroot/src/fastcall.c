@@ -496,6 +496,60 @@ static NOINLINE long leaf_mode(const struct fpath *p)
 	return e ? e : (long)st.st_mode;
 }
 
+/* The rootfs's device. */
+static uint64_t root_dev(void)
+{
+	static uint64_t dev;
+	static uint32_t dev_view = 1;     /* odd: never a view's */
+	const uint32_t s = tawcroot_view_seq();
+	if (__atomic_load_n(&dev_view, __ATOMIC_ACQUIRE) == s) return dev;
+	struct stat st;
+	if ((s & 1) || TAWC_RAW(TAWC_SYS_fstat, tawcroot_rootfs_fd, (long)&st,
+				0, 0, 0, 0) != 0)
+		return 0;
+	__atomic_store_n(&dev, st.st_dev, __ATOMIC_RELAXED);
+	if (tawcroot_view_seq() != s) return 0;
+	__atomic_store_n(&dev_view, s, __ATOMIC_RELEASE);
+	return st.st_dev;
+}
+
+/* A name in a directory of the rootfs is what the kernel finds there,
+ * unless it is a symlink or a bind is on it: no need to know where. */
+static int name_in(int fd, const char *g, char *name)
+{
+	if (fd < 0 || fd >= TAWCROOT_RESERVED_FD_BASE || !g || !fetch(name, g) ||
+	    !name[0] || tawc_streq(name, ".") || tawc_streq(name, "..") ||
+	    tawc_streq(name, "dev") || tawc_streq(name, "proc"))
+		return 0;
+	for (const char *c = name; *c; c++)
+		if (*c == '/') return 0;
+	for (size_t i = 0; i < tawcroot_n_binds; i++) {
+		const struct tawcroot_bind *b = &tawcroot_binds[i];
+		size_t at = parent_end(b->dst, b->dst_len);
+		if (tawc_streq(b->dst + (at ? at + 1 : 0), name)) return 0;
+	}
+	return 1;
+}
+
+/* An open of such a name: one look says all that must be known first. The
+ * shared table has nothing to add, and an entry for every file of a folder
+ * costs page faults. A bind of the rootfs's own device may be read-only. */
+static NOINLINE struct tawc_fast_ret open_in(int fd, const char *g, int flags)
+{
+	char name[CAP];
+	struct stat st;
+	if ((flags & O_CREAT) || !name_in(fd, g, name)) return BAIL;
+	if ((flags & O_TRUNC) || (flags & O_ACCMODE) != O_RDONLY)
+		for (size_t i = 0; i < tawcroot_n_binds; i++)
+			if (tawcroot_binds[i].read_only) return BAIL;
+	const uint64_t dev = root_dev();
+	if (!dev || TAWC_RAW(TAWC_SYS_fstatat, fd, (long)name, (long)&st,
+			     AT_SYMLINK_NOFOLLOW, 0, 0) != 0 ||
+	    st.st_dev != dev || !(S_ISREG(st.st_mode) || S_ISDIR(st.st_mode)))
+		return BAIL;
+	return finish(tawc_openat(fd, name, flags, 0));
+}
+
 static NOINLINE struct tawc_fast_ret fast_open(int dirfd, const char *g, int flags,
 				      int mode)
 {
@@ -510,6 +564,10 @@ static NOINLINE struct tawc_fast_ret fast_open(int dirfd, const char *g, int fla
 	if (tawcroot_root_ro &&
 	    ((flags & (O_CREAT | O_TRUNC)) || (flags & O_ACCMODE) != O_RDONLY))
 		return BAIL;
+	if (dirfd != AT_FDCWD) {
+		struct tawc_fast_ret r = open_in(dirfd, g, flags);
+		if (r.done) return r;
+	}
 	struct fpath p;
 	if (!resolve(&p, dirfd, g, follow)) return BAIL;
 	if (p.dir && (!follow || (flags & O_CREAT))) return BAIL;
@@ -593,41 +651,6 @@ static struct tawc_fast_ret ld_open(int dirfd, const char *g, int flags, int mod
 	    tawcroot_shim_is_libc(g))
 		use_shim((int)r.rv);
 	return r;
-}
-
-/* The rootfs's device. */
-static uint64_t root_dev(void)
-{
-	static uint64_t dev;
-	static uint32_t dev_view = 1;     /* odd: never a view's */
-	const uint32_t s = tawcroot_view_seq();
-	if (__atomic_load_n(&dev_view, __ATOMIC_ACQUIRE) == s) return dev;
-	struct stat st;
-	if ((s & 1) || TAWC_RAW(TAWC_SYS_fstat, tawcroot_rootfs_fd, (long)&st,
-				0, 0, 0, 0) != 0)
-		return 0;
-	__atomic_store_n(&dev, st.st_dev, __ATOMIC_RELAXED);
-	if (tawcroot_view_seq() != s) return 0;
-	__atomic_store_n(&dev_view, s, __ATOMIC_RELEASE);
-	return st.st_dev;
-}
-
-/* A name in a directory of the rootfs is what the kernel finds there,
- * unless it is a symlink or a bind is on it: no need to know where. */
-static int name_in(int fd, const char *g, char *name)
-{
-	if (fd < 0 || fd >= TAWCROOT_RESERVED_FD_BASE || !g || !fetch(name, g) ||
-	    !name[0] || tawc_streq(name, ".") || tawc_streq(name, "..") ||
-	    tawc_streq(name, "dev") || tawc_streq(name, "proc"))
-		return 0;
-	for (const char *c = name; *c; c++)
-		if (*c == '/') return 0;
-	for (size_t i = 0; i < tawcroot_n_binds; i++) {
-		const struct tawcroot_bind *b = &tawcroot_binds[i];
-		size_t at = parent_end(b->dst, b->dst_len);
-		if (tawc_streq(b->dst + (at ? at + 1 : 0), name)) return 0;
-	}
-	return 1;
 }
 
 static NOINLINE struct tawc_fast_ret stat_in(int fd, const char *g,
