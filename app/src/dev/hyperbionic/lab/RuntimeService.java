@@ -22,6 +22,11 @@ public final class RuntimeService extends Service {
     private Workspace workspace;
     private String libs;
     static final int RUN = 1, STOP = 2;
+    static final long SETTLE_MS = 250;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    // These two are the queue's.
+    private long lastEnd;
+    private boolean settling;
 
     static JSONObject load(android.content.Context c) throws Exception {
         try (InputStream in = c.getAssets().open("manifest.json");
@@ -116,6 +121,37 @@ public final class RuntimeService extends Service {
         }
     }
 
+    // A sync before each of many short jobs costs more than the jobs may.
+    private void settleLater() {
+        lastEnd = SystemClock.uptimeMillis();
+        if (!settling)
+            main.postDelayed(this::settle, SETTLE_MS);
+        settling = true;
+    }
+
+    private void settle() {
+        try {
+            queue.execute(() -> {
+                long left = lastEnd + SETTLE_MS - SystemClock.uptimeMillis();
+                if (left > 0) {
+                    main.postDelayed(this::settle, left);
+                    return;
+                }
+                settling = false;
+                try {
+                    workspace.settle();
+                } catch (IOException e) {
+                    // The next job finds the record as it is, and stops if that's damaged.
+                    android.util.Log.w("Hyperbionic", "job record", e);
+                }
+            });
+        } catch (RejectedExecutionException e) {
+            // Too many jobs are waiting, or the service has ended, which settles it too.
+            if (!queue.isShutdown())
+                main.postDelayed(this::settle, SETTLE_MS);
+        }
+    }
+
     private final Messenger port = new Messenger(new Handler(Looper.getMainLooper(), m -> {
         long token = m.getData().getLong("token");
         if (m.what == STOP) {
@@ -136,6 +172,8 @@ public final class RuntimeService extends Service {
                     result.putString("failure", e.toString());
                 }
                 respond(reply, token, result);
+                if (workspace != null)
+                    settleLater();
             });
         } catch (RejectedExecutionException e) {
             Bundle busy = new Bundle();

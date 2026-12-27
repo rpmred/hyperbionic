@@ -32,7 +32,7 @@ The VM runs on an Apple laptop with Linux 6.8, 4 KiB pages and ext4. It says how
 | Cost before | Now |
 | --- | --- |
 | Job start copied the whole app process, 50 to 150 ms | Started without the copy, as in the [experiment below](#1-starting-a-process-from-the-android-worker-is-expensive) |
-| Three syncs per job for a marker file, about 8 ms at the median | One sync, in a [checksummed record](../app/src/dev/hyperbionic/lab/Journal.java) |
+| Three syncs per job for a marker file, about 8 ms at the median | One sync for the first of several jobs, in a [checksummed record](../app/src/dev/hyperbionic/lab/Journal.java) |
 | Each path, open and stat stopped the program and walked the path again | Most need no stop and no walk. [How](engine.md) |
 | Each program start rebuilt the engine's state | The state is handed on |
 | One emulated hard link per Git object | Git renames instead |

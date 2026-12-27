@@ -17,7 +17,7 @@ final class Workspace implements AutoCloseable {
     private final Path base;
     private final FileChannel lease;
     private final FileLock lock;
-    private final String image;
+    private final String image, boot;
     private boolean linuxReady;
     // The job records of the workspaces in use, but for the one with a job in it. If that job
     // never comes to its end, the next one finds its record still open and stops.
@@ -32,6 +32,7 @@ final class Workspace implements AutoCloseable {
         imageBytes = bytes;
         if (!image.matches("[a-f0-9]{64}"))
             throw new IOException("invalid image digest");
+        boot = read(Path.of("/proc/sys/kernel/random/boot_id")).trim();
         base = context.getFilesDir().toPath();
         lease = FileChannel.open(
             base.resolve("lease"), StandardOpenOption.WRITE, StandardOpenOption.CREATE);
@@ -156,7 +157,7 @@ final class Workspace implements AutoCloseable {
             sync(dir);
         }
         try {
-            journals.put(dir, Journal.open(path));
+            journals.put(dir, Journal.open(path, boot));
         } catch (Journal.Interrupted e) {
             if (!Files.exists(dir.resolve("quarantine")))
                 quarantine(dir, "interrupted " + e.getMessage());
@@ -180,7 +181,12 @@ final class Workspace implements AutoCloseable {
         journals.put(dir, running);
         running = null;
     }
+    /** Call it once no job has come for a while. The next one then has to wait for storage. */
+    void settle() throws IOException {
+        for (Journal journal : journals.values()) journal.settle();
+    }
     public void close() throws IOException {
+        settle();
         for (Journal journal : journals.values()) journal.close();
         if (running != null)
             running.close();

@@ -18,7 +18,17 @@ At p95 the walk went from +10.58 to +1.81 and the children from +21.16 to +14.76
 
 Your app allows about 1.1 ms for the walk and 1.6 ms for the children (10% of the controls in [performance](docs/performance.md)). The walk is near that. The children are not: each program a guest starts loads the engine again and has its own image mapped by hand, and I found nothing large left to remove there. The VM hid all this, because its page faults and its calls to other cores cost far less than the phone's.
 
-**What only you can settle:** the qualification inside the app, and whether real builds are within 10% on the phone as they are in the VM.
+**In the app** the branch passed 45 of 45 jobs on 27 December and still missed the target: the Linux walk was 3.7 ms over (+40%) and the children 10.7 ms (+89%). But the direct walk, which has no engine, was already 2.3 ms over (+27%). That is the sync of the job record, which every job waited for.
+
+## Branch `review/job-record`: jobs in quick succession don't wait for storage
+
+It adds one change to this branch. Only the first of several jobs waits for the sync. Between jobs the record names the current boot of the phone, so it survives the death of the app and still counts as cut short after a power loss. After 250 ms without a job it goes back to idle.
+
+- **What it doesn't help:** the first job after a pause still pays about 2.5 ms.
+- **What it costs:** if the app is killed within those 250 ms and the phone restarts before the app is used again, the workspace is quarantined although its files are fine.
+- **Checked:** `JournalTest` tries every mix of pages that a power loss can leave during 200 jobs, and three deliberate mistakes make it fail. In the app on the phone the `smoke`, `host`, `reopen`, `guest`, `faults`, `crash` and `recovery` suites pass. **No real power loss or restart was tried.**
+- **Times:** not measured properly yet, because the phone was building Node.js.
+- **An older gap, unchanged:** an idle record can reach storage before the files of the last job do. Only a `syncfs` before it would rule that out.
 
 ## What changed
 

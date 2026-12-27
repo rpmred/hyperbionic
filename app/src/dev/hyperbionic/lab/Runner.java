@@ -117,6 +117,8 @@ public final class Runner extends Instrumentation implements ServiceConnection {
                     for (int i = 0; i < list.length(); i++) job(list.getString(i), -2);
             }
         } finally {
+            // finish() kills the worker, which would leave its job record open.
+            SystemClock.sleep(2 * RuntimeService.SETTLE_MS);
             c.unbindService(this);
         }
     }
