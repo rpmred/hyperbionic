@@ -1182,3 +1182,78 @@
  
  /* memo_one (path.c) must store relative well-known-symlink targets
   * root-anchored: a relative symlink target is relative to the
+--- orig/tawcroot/tests/unit/test_filter.c
++++ mine/tawcroot/tests/unit/test_filter.c
+@@ -332,7 +332,9 @@
+ 	bad_range[0].preds[0].hi = 0x1000;
+ 	test_int_eq(build(bad_range, 1, AUDIT_ARCH_X86_64), -22);
+ 	static struct tawcroot_trap many[3000];
+-	for (int i = 0; i < 3000; i++) many[i] = (struct tawcroot_trap){ .nr = i };
++	/* Apart: neighbours are one run. */
++	for (int i = 0; i < 3000; i++)
++		many[i] = (struct tawcroot_trap){ .nr = 3 * i };
+ 	test_int_eq(build(many, 3000, AUDIT_ARCH_X86_64), -7);
+ }
+ 
+@@ -454,4 +456,61 @@
+ 			}
+ 		}
+ 	}
++}
++
++/* Sets of any shape: runs, gaps of one, the first number, predicates in the
++ * middle of a run, programs long enough to need stepping stones. */
++test(filter_random_sets_match_policy)
++{
++	static const uint64_t VALUES[] = {
++		0, 1, 0x7f, 0x80, 0xffffffffu, 0x100000000ULL,
++		0x7000001000ULL, 0x7000001fffULL, 0x7000002000ULL,
++		0x7000000fffULL, 0x6f00001800ULL, 0x1800, 0x2000,
++	};
++	static struct tawcroot_trap t[600];
++	uint32_t seed = 1;
++#define RND(n) ((seed = seed * 1103515245u + 12345u) >> 8) % (n)
++	long wrong = 0, longest = 0;
++	for (int round = 0; round < 400; round++) {
++		const size_t n = round < 380 ? RND(60) : 600;
++		const unsigned gap = 1 + RND(4), preds = RND(4);
++		int nr = (int)RND(2);
++		for (size_t i = 0; i < n; i++, nr += 1 + (int)RND(gap)) {
++			t[i] = (struct tawcroot_trap){ .nr = nr };
++			if (RND(4) >= preds) continue;
++			t[i].n_preds = 1 + (int)RND(TAWCROOT_TRAP_PREDS);
++			for (int j = 0; j < t[i].n_preds; j++) {
++				const int low = RND(2);
++				t[i].preds[j] = (tawcroot_trap_pred){
++					.op = (uint8_t)(1 + RND(4)),
++					.arg = (uint8_t)RND(6),
++					.k = (uint32_t)VALUES[RND(5)],
++					.lo = low ? 0x1000 : 0x7000001000ULL,
++					.hi = low ? 0x2000 : 0x7000002000ULL,
++				};
++			}
++		}
++		const uint32_t arch = RND(2) ? AUDIT_ARCH_X86_64
++					     : AUDIT_ARCH_AARCH64;
++		const long len = build(t, n, arch);
++		if (len == -7 && n == 600) continue;    /* no room */
++		test_true(len > 0);
++		if (len > longest) longest = len;
++		for (int at = -1; at < nr + 2; at++)
++			for (int k = 0; k < 12; k++) {
++				struct seccomp_data d = {
++					.nr = at, .arch = arch,
++					.instruction_pointer =
++						IPS[RND(sizeof IPS / 8)],
++				};
++				for (int j = 0; j < 6; j++)
++					d.args[j] = VALUES[RND(sizeof VALUES / 8)];
++				wrong += run(g_prog, (size_t)len, &d, 0, 0) !=
++					 reference(t, n, STUB, arch, &d);
++			}
++	}
++#undef RND
++	printf("    longest program %ld insns\n", longest);
++	test_int_eq(wrong, 0);
++	test_true(longest > 1000);
+ }
