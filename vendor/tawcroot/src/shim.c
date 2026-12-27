@@ -57,7 +57,7 @@ int tawcroot_shim_open(int fd, const struct stat *st, enum tawc_shim kind)
 
 #else
 
-#define FORMAT 8          /* of the patching below; part of the name */
+#define FORMAT 9          /* of the patching below; part of the name */
 #define MAX_SIZE (16u << 20)
 #define MAX_COPIES 256
 #define SVC 0xd4000001u
@@ -163,39 +163,53 @@ static int plain_fork(const uint32_t *code, size_t i)
 	return flags && !other_hi && stack;
 }
 
-/* Is this the site of a call tawcroot_fast answers? Its number is loaded
- * into x8 a few instructions before. A wrong guess is harmless, since the
- * stub makes any call correctly, but the sites that must stay as they are
- * (sigreturn, thread exit, the cancellable one that glibc recognises by
- * address, whose number comes in a register, and a clone that is no plain
- * fork) never match. */
-static int wanted(const uint32_t *code, size_t i)
+/* The number of the call made at code[i], loaded into x8 a few instructions
+ * before, or -1. */
+static int number(const uint32_t *code, size_t i)
 {
 	for (size_t back = 1; back <= 16 && back <= i; back++) {
 		uint32_t w = code[i - back];
 		/* mov w8/x8, #imm */
-		if ((w & 0x7fe0001fu) == 0x52800008u) {
-			const uint32_t nr = (w >> 5) & 0xffff;
-			switch (nr) {
-			case TAWC_SYS_munmap:
-				/* Not musl's __unmapself: it is the stack that
-				 * goes, and `mov x8, #SYS_exit` comes next. */
-				return code[i + 1] != 0xd2800ba8u &&
-				       code[i + 1] != 0x52800ba8u;
-			case TAWC_SYS_clone:
-				return plain_fork(code, i);
-			}
-			return nr < TAWC_FAST_NRS && tawcroot_fast_nr[nr];
-		}
+		if ((w & 0x7fe0001fu) == 0x52800008u) return (w >> 5) & 0xffff;
 		/* Any branch, or another svc: another path or call. */
 		if (w == SVC || (w & 0x7c000000u) == 0x14000000u ||
 		    (w & 0xfe000000u) == 0x54000000u ||
 		    (w & 0x7c000000u) == 0x34000000u ||
 		    (w & 0xfe000000u) == 0xd6000000u ||
 		    (w & 0x1fu) == 8)
+			return -1;
+	}
+	return -1;
+}
+
+/* Is it a thread's munmap of its own stack, with exit(2) next? So it is in
+ * musl's __unmapself, bionic's _exit_with_stack_teardown and Zig. */
+static int unmaps_stack(const uint32_t *code, size_t i, size_t n)
+{
+	if (number(code, i) != TAWC_SYS_munmap) return 0;
+	for (size_t k = i + 1; k < n && k <= i + 3; k++) {
+		/* mov w8/x8, #93 */
+		if ((code[k] & 0x7fffffffu) == 0x52800ba8u) return 1;
+		/* At most exit's argument comes first: a mov. */
+		if ((code[k] & 0x7f800000u) != 0x52800000u &&
+		    (code[k] & 0x7fe0ffe0u) != 0x2a0003e0u)
 			return 0;
 	}
 	return 0;
+}
+
+/* Is this the site of a call tawcroot_fast answers? A wrong guess is
+ * harmless, since the stub makes any call correctly, but the sites that must
+ * stay as they are (sigreturn, thread exit, the cancellable one that glibc
+ * recognises by address, whose number comes in a register, and a clone that
+ * is no plain fork) never match. */
+static int wanted(const uint32_t *code, size_t i, size_t n)
+{
+	const int nr = number(code, i);
+	if (nr < 0 || nr >= TAWC_FAST_NRS) return 0;
+	if (nr == TAWC_SYS_munmap) return !unmaps_stack(code, i, n);
+	if (nr == TAWC_SYS_clone) return plain_fork(code, i);
+	return tawcroot_fast_nr[nr] != 0;
 }
 
 /* musl's sccp(), which makes the cancellable calls of a program without
@@ -394,8 +408,31 @@ static int build(const uint8_t *f, size_t size, enum tawc_shim kind, int out)
 			n += 2;
 			break;
 		}
+		/* The trap of an exit(2) with the stack gone needs the spare one
+		 * of sigalt.h, which a thread gets at its first trap. That may
+		 * be this one now, so have one while there is a stack. */
 		for (size_t k = 0; k < nw; k++) {
-			if (w[k] != SVC || !(wanted(w, k) || (single && k == single) ||
+			if (w[k] != SVC || !unmaps_stack(w, k, nw)) continue;
+			uint64_t stub = start + 32 + 16 * n;
+			if (stub + 32 > limit) return 0;
+			uint64_t site = sh[i].offset + 4 * k;
+			const uint32_t s[8] = {
+				0xf81f0fe0u,       /* str x0, [sp, #-16]! */
+				0xd28015c8u,       /* mov x8, #174 (getuid) */
+				SVC,
+				0xf84107e0u,       /* ldr x0, [sp], #16 */
+				0xd2801ae8u,       /* mov x8, #215 (munmap) */
+				SVC,
+				branch(0x14000000u, stub + 24, site + 4),
+			};
+			const uint32_t b = branch(0x14000000u, site, stub);
+			if (write_at(out, s, sizeof s, stub + moved) != 0 ||
+			    write_at(out, &b, sizeof b, site + moved) != 0)
+				return -1;
+			n += 2;
+		}
+		for (size_t k = 0; k < nw; k++) {
+			if (w[k] != SVC || !(wanted(w, k, nw) || (single && k == single) ||
 					  (program && musl_sccp(w, k, nw))))
 				continue;
 			uint64_t stub = start + 32 + 16 * n;
