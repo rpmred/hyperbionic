@@ -1,0 +1,12 @@
+{"step": "status", "code": 0, "awake": 19961, "wall": 19969, "user": 2954, "system": 14831, "minor": 455, "major": 0}
+{"step": "search", "code": 0, "awake": 30357, "wall": 30362, "user": 8588, "system": 50801, "minor": 677, "major": 0}
+{"step": "install", "code": 0, "awake": 1177312, "wall": 1177316, "user": 760831, "system": 664531, "minor": 20512, "major": 0}
+{"step": "build", "code": 0, "awake": 934434, "wall": 934439, "user": 2076283, "system": 231066, "minor": 52380, "major": 0}
+{"step": "red", "code": 1, "awake": 139922, "wall": 139927, "user": 110281, "system": 65269, "minor": 9560, "major": 0}
+{"step": "incremental", "code": 0, "awake": 412890, "wall": 412897, "user": 837596, "system": 139644, "minor": 33498, "major": 0}
+{"step": "green", "code": 0, "awake": 131700, "wall": 131707, "user": 112421, "system": 54569, "minor": 9455, "major": 0}
+{"step": "noop", "code": 0, "awake": 375560, "wall": 375570, "user": 798426, "system": 136048, "minor": 32989, "major": 0}
+{"step": "diff", "code": 0, "awake": 8915, "wall": 8920, "user": 3464, "system": 6947, "minor": 469, "major": 0}
+{"step": "changed", "code": 0, "awake": 27080, "wall": 27086, "user": 6043, "system": 20937, "minor": 420, "major": 0}
+{"step": "rebuild", "code": 0, "awake": 857650, "wall": 857656, "user": 2067633, "system": 206266, "minor": 49315, "major": 0}
+{"files": 1933, "original": "075aeef3e4e52c146ccd785d62323c1cdea0661763d1733f455e22cd4af57ab7", "fixed": "37f29a13e07da9015258cf12f3e516252644fb4175745bc5d4d2a4399503cfb8", "matches": 3}

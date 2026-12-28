@@ -1,0 +1,156 @@
+unchanged 1
+Files:                         64
+Lines of Library:           51126
+Lines of Definitions:           0
+Lines of TypeScript:            4
+Lines of JavaScript:            0
+Lines of JSON:                  0
+Lines of Other:                 0
+Identifiers:                45621
+Symbols:                    29797
+Types:                         85
+Instantiations:                 0
+Memory used:               51474K
+Assignability cache size:       0
+Identity cache size:            0
+Subtype cache size:             0
+Strict subtype cache size:      0
+I/O Read time:              0.01s
+Parse time:                 0.15s
+ResolveLibrary time:        0.01s
+Program time:               0.19s
+Bind time:                  0.06s
+Total time:                 0.25s
+comment 1
+Files:                         64
+Lines of Library:           51126
+Lines of Definitions:           0
+Lines of TypeScript:            6
+Lines of JavaScript:            0
+Lines of JSON:                  0
+Lines of Other:                 0
+Identifiers:                45621
+Symbols:                    29798
+Types:                         88
+Instantiations:                 0
+Memory used:               53304K
+Assignability cache size:       0
+Identity cache size:            0
+Subtype cache size:             0
+Strict subtype cache size:      0
+I/O Read time:              0.01s
+Parse time:                 0.16s
+ResolveLibrary time:        0.02s
+Program time:               0.20s
+Bind time:                  0.06s
+transformTime time:         0.01s
+commentTime time:           0.00s
+printTime time:             0.02s
+Emit time:                  0.02s
+Check time:                 0.01s
+I/O Write time:             0.00s
+Total time:                 0.29s
+unchanged 2
+Files:                         64
+Lines of Library:           51126
+Lines of Definitions:           0
+Lines of TypeScript:            6
+Lines of JavaScript:            0
+Lines of JSON:                  0
+Lines of Other:                 0
+Identifiers:                45621
+Symbols:                    29797
+Types:                         85
+Instantiations:                 0
+Memory used:               51659K
+Assignability cache size:       0
+Identity cache size:            0
+Subtype cache size:             0
+Strict subtype cache size:      0
+I/O Read time:              0.01s
+Parse time:                 0.16s
+ResolveLibrary time:        0.02s
+Program time:               0.21s
+Bind time:                  0.06s
+Total time:                 0.27s
+comment 2
+Files:                         64
+Lines of Library:           51126
+Lines of Definitions:           0
+Lines of TypeScript:            8
+Lines of JavaScript:            0
+Lines of JSON:                  0
+Lines of Other:                 0
+Identifiers:                45621
+Symbols:                    29798
+Types:                         88
+Instantiations:                 0
+Memory used:               53421K
+Assignability cache size:       0
+Identity cache size:            0
+Subtype cache size:             0
+Strict subtype cache size:      0
+I/O Read time:              0.01s
+Parse time:                 0.16s
+ResolveLibrary time:        0.01s
+Program time:               0.20s
+Bind time:                  0.06s
+transformTime time:         0.01s
+commentTime time:           0.00s
+printTime time:             0.02s
+Emit time:                  0.02s
+Check time:                 0.01s
+I/O Write time:             0.00s
+Total time:                 0.29s
+unchanged 3
+Files:                         64
+Lines of Library:           51126
+Lines of Definitions:           0
+Lines of TypeScript:            8
+Lines of JavaScript:            0
+Lines of JSON:                  0
+Lines of Other:                 0
+Identifiers:                45621
+Symbols:                    29797
+Types:                         85
+Instantiations:                 0
+Memory used:               51568K
+Assignability cache size:       0
+Identity cache size:            0
+Subtype cache size:             0
+Strict subtype cache size:      0
+I/O Read time:              0.01s
+Parse time:                 0.15s
+ResolveLibrary time:        0.02s
+Program time:               0.19s
+Bind time:                  0.06s
+Total time:                 0.26s
+comment 3
+Files:                         64
+Lines of Library:           51126
+Lines of Definitions:           0
+Lines of TypeScript:           10
+Lines of JavaScript:            0
+Lines of JSON:                  0
+Lines of Other:                 0
+Identifiers:                45621
+Symbols:                    29798
+Types:                         88
+Instantiations:                 0
+Memory used:               53388K
+Assignability cache size:       0
+Identity cache size:            0
+Subtype cache size:             0
+Strict subtype cache size:      0
+I/O Read time:              0.01s
+Parse time:                 0.16s
+ResolveLibrary time:        0.02s
+Program time:               0.20s
+Bind time:                  0.07s
+transformTime time:         0.01s
+commentTime time:           0.00s
+printTime time:             0.02s
+Emit time:                  0.02s
+Check time:                 0.01s
+I/O Write time:             0.00s
+Total time:                 0.29s

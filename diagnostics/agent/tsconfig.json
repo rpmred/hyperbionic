@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "incremental": true,
+    "target": "ES2022",
+    "module": "commonjs",
+    "strict": true,
+    "outDir": "dist"
+  },
+  "files": ["version.ts"]
+}

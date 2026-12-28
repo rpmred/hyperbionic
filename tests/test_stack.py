@@ -94,3 +94,25 @@ class StackCalls(unittest.TestCase):
                 )
                 with self.assertRaisesRegex(ValueError, "unconfirmed paired routes"):
                     report.report(tmp)
+
+    def test_phone_rounds(self):
+        data = ROOT / "results/soak-20261228/pixel"
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            tempfile.TemporaryDirectory() as work,
+        ):
+            report.soak(data)
+            tmp = Path(work)
+            shutil.copytree(data, tmp, dirs_exist_ok=True)
+            shutil.copyfile(data / "1.txt", tmp / "2.txt")
+            with self.assertRaisesRegex(ValueError, "unexpected worker"):
+                report.soak(tmp)
+            (tmp / "2.txt").write_text(
+                (data / "2.txt").read_text().split("INSTRUMENTATION_RESULT:")[0]
+            )
+            with self.assertRaisesRegex(ValueError, "incomplete run"):
+                report.soak(tmp)
+            shutil.copyfile(data / "2.txt", tmp / "2.txt")
+            shutil.copyfile(DATA / "old1.sha", tmp / "4.sha")
+            with self.assertRaisesRegex(ValueError, "installed APK or engine changed"):
+                report.soak(tmp)

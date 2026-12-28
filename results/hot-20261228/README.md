@@ -4,6 +4,10 @@
 
 **Two things dwarf the measured syscall opportunities.** The Pixel spent 294 seconds suspended during a 572-second production bundle. The Xiaomi took 5.78 seconds to build Go with an empty build cache and 0.33 seconds after editing one file with build state intact. The first is a measurement of lost availability. The second compares different amounts of compiler work. Neither measures Hyperbionic overhead.
 
+## Follow-up for coding agents
+
+[Agent workload priorities and measurements](../agent-20261228/README.md) cover Git, offline npm ci, a failing Node test, an incremental TypeScript fix and a clean rebuild on Xiaomi. Repeat the commands that follow an edit before prioritizing full runtime builds. [Four Pixel rounds](../soak-20261228/README.md) exercise the private stack proposed below.
+
 ## Work in priority order
 
 1. **Track useful execution time across Android sleep and restarts.** Retain elapsed, awake, CPU and scheduler counters per attempt alongside the existing job identity and output hashes. Compare a background build and a user-active build on the same phone, holding the engine, power source, cache and inputs fixed. Verify across suspend and process death separately. This trial observed suspend. It did not kill and restore a running compiler. Avoid a blanket wake lock.

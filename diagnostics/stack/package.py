@@ -11,6 +11,19 @@ from inputs import digest
 here = Path(__file__).parent
 trial = build.ASSETS
 target = build.OUT / "stack/fixed"
+SOAK = [
+    "stack.setup",
+    "early.compile",
+    "stack.prepare",
+    "stack.0",
+    "stack.stress",
+    "stack.guard",
+    "stack.cost",
+    "go.std",
+    "node",
+    "stack.1",
+    "stack.link",
+]
 
 
 def package(engine):
@@ -108,6 +121,7 @@ def package(engine):
         "stack.trace",
         "stack.link",
     ]
+    manifest["suites"]["stack.soak"] = SOAK
     (assets / "manifest.json").write_text(json.dumps(manifest))
     build.package(target, app="dev.hyperbionic.stacktrial")
 

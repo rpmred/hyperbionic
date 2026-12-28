@@ -1,0 +1,9 @@
+  AC powered: false
+  USB powered: false
+  Wireless powered: false
+  Dock powered: false
+  level: 72
+  Capacity level: 2
+  mWakefulness=Dozing
+mWakefulness=3
+4096

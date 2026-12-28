@@ -10,7 +10,7 @@ from phone import PREFIX, parse, require
 FILES = ("old1", "new1", "new2", "old2")
 
 
-def load(folder, name, expected):
+def records(folder, name, expected):
     head, jobs = parse((folder / f"{name}.txt").read_text())
     require([j["case"] for j in jobs] == expected, "missing or reordered jobs")
     require(
@@ -25,6 +25,11 @@ def load(folder, name, expected):
         ),
         "failed or clipped job",
     )
+    return head, jobs
+
+
+def load(folder, name, expected):
+    head, jobs = records(folder, name, expected)
     return (head["image"], head["fingerprint"], head["uid"]), [j["out"] for j in jobs]
 
 
@@ -116,6 +121,43 @@ def library(folder, env):
     compare(scan["pairs"], 12)
 
 
+def check_guard(guard, cost):
+    require(
+        guard.startswith("guard=ok\nguard=ok\n")
+        and json.loads(guard.splitlines()[-1])["exit"] == 0,
+        "guard failure",
+    )
+    *raw, ok = cost.splitlines()
+    require(ok == "guard=ok" and len(raw) == 24, "incomplete cost probe")
+    for op in (80, 56, 79):
+        samples = [(a, b, a - b) for nr, a, b in map(json.loads, raw) if nr == op]
+        require(len(samples) == 8, "wrong pair count")
+        print("CPU ns", op, [median(col) for col in zip(*samples, strict=True)])
+
+
+def paired(ident, prep, groups):
+    (control, old), (subject, new) = json.loads(prep)["prepare"]
+    require(
+        control != subject == ident
+        and signals(old)[0] >= 1024
+        and signals(old)[1] >= 1024
+        and max(signals(new)) < 32,
+        "unconfirmed paired routes",
+    )
+    print("paired signals", signals(old), signals(new))
+    blocks = [json.loads(g)[str(i % 2)] for i, g in enumerate(groups)]
+    require(all(len(b) == 16 for b in blocks), "incomplete block")
+    return [p for block in blocks for p in block]
+
+
+def check_stress(stress):
+    require(
+        stress.splitlines()
+        == ["links rename errors reuse signals=8 reads=2048 fifo=ok"] * 3,
+        "stress failure",
+    )
+
+
 def report(folder):
     env, (setup,) = load(folder, "setup", ["stack.setup"])
     ident = json.loads(setup)["hash"]
@@ -157,43 +199,92 @@ def report(folder):
     phone, (_, guard, cost) = load(
         folder, "control", ["early.compile", "stack.guard", "stack.cost"]
     )
-    require(
-        phone == env
-        and guard.startswith("guard=ok\nguard=ok\n")
-        and json.loads(guard.splitlines()[-1])["exit"] == 0,
-        "guard failure",
-    )
-    *raw, ok = cost.splitlines()
-    require(ok == "guard=ok" and len(raw) == 24, "incomplete cost probe")
-    for op in (80, 56, 79):
-        samples = [(a, b, a - b) for nr, a, b in map(json.loads, raw) if nr == op]
-        require(len(samples) == 8, "wrong pair count")
-        print("CPU ns", op, [median(col) for col in zip(*samples, strict=True)])
+    require(phone == env, "different guard workspace")
+    check_guard(guard, cost)
     phone, (_, prep, *groups) = load(
         folder, "pairs", ["early.compile", "stack.prepare"] + ["stack.0", "stack.1"] * 2
     )
     require(phone == env, "different paired workspace")
-    (control, old), (subject, new) = json.loads(prep)["prepare"]
-    require(
-        control != subject == ident
-        and signals(old)[0] >= 1024
-        and signals(old)[1] >= 1024
-        and max(signals(new)) < 32,
-        "unconfirmed paired routes",
-    )
-    print("paired signals", signals(old), signals(new))
-    blocks = [json.loads(g)[str(i % 2)] for i, g in enumerate(groups)]
-    require(all(len(b) == 16 for b in blocks), "incomplete block")
-    compare([p for block in blocks for p in block], 64)
+    compare(paired(ident, prep, groups), 64)
     phone, (stress,) = load(folder, "stress", ["stack.stress"])
-    require(
-        phone == env
-        and stress.splitlines()
-        == ["links rename errors reuse signals=8 reads=2048 fifo=ok"] * 3,
-        "stress failure",
-    )
+    require(phone == env, "different stress workspace")
+    check_stress(stress)
     library(folder, env)
 
 
+def soak(folder):
+    expected = (folder / "expected.sha").read_text().splitlines()
+    require(
+        len(expected) == 2 and all(len(bytes.fromhex(h)) == 32 for h in expected),
+        "missing APK or engine identity",
+    )
+    for name in ("initial", "1", "2", "3", "4"):
+        require(
+            (folder / f"{name}.sha").read_text().splitlines() == expected,
+            "installed APK or engine changed",
+        )
+    identity = None
+    workers, readers, links = set(), [], []
+    for name in ("1", "2", "3", "4"):
+        head, jobs = records(
+            folder,
+            name,
+            [
+                "stack.setup",
+                "early.compile",
+                "stack.prepare",
+                "stack.0",
+                "stack.stress",
+                "stack.guard",
+                "stack.cost",
+                "go.std",
+                "node",
+                "stack.1",
+                "stack.link",
+            ],
+        )
+        setup, _, prep, first, stress, guard, cost, std, node, second, link = [
+            job["out"] for job in jobs
+        ]
+        warmup = json.loads(setup)
+        ident = warmup["hash"]
+        require(
+            warmup["mode"] == "setup" and len(warmup["start"]) == 3, "missing warmup"
+        )
+        key = (head["image"], head["fingerprint"], head["uid"], ident)
+        if identity is None:
+            identity = key
+        require(head["suite"] == "stack.soak" and key == identity, "mixed trial")
+        pids = {j["pid"] for j in jobs}
+        require(len(pids) == 1 and not workers.intersection(pids), "unexpected worker")
+        workers.update(pids)
+        print(head["model"], "round", name, "worker", jobs[0]["pid"])
+        check_guard(guard, cost)
+        check_stress(stress)
+        require(
+            std == "go std=ok"
+            and node == "node=26.15.1 addon+package=42 child=42 link=ok localhost=ok",
+            "failed package check",
+        )
+        pairs = paired(ident, prep, [first, second])
+        readers.extend(pairs)
+        link_times = timings(json.loads(link), "link", ident, 7)
+        links.extend(link_times)
+        print("relink medians", medians(link_times))
+        compare(pairs, 32)
+    print("four rounds, milliseconds, CPU / awake / elapsed")
+    print("relinks", len(links), medians(links))
+    compare(readers, 128)
+    # Nearest rank, including any time the device spent asleep.
+    rank = (95 * len(readers) + 99) // 100
+    print(
+        "elapsed p95, control and subject",
+        [sorted(pair[i][2] for pair in readers)[rank - 1] / 1000 for i in (0, 1)],
+    )
+
+
 if __name__ == "__main__":
-    report(Path(sys.argv[1]))
+    if sys.argv[1] == "--soak":
+        soak(Path(sys.argv[2]))
+    else:
+        report(Path(sys.argv[1]))

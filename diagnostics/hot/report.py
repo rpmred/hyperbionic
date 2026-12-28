@@ -32,9 +32,9 @@ TRACES = ["npm.trace", "pip.trace", "http.trace", "go.trace", "cpp.trace"]
 RESIDUAL = ["npm.trace", "pip.trace", "cpp.trace", "go.trace", "go.relink.trace"]
 
 
-def workbench(folder, job):
+def workbench_log(folder, job, suffix):
     status = json.loads((folder / f"{job}.json").read_bytes())
-    raw = (folder / f"{job}.jsonl").read_bytes()
+    raw = (folder / f"{job}.{suffix}").read_bytes()
     stage = status["progress"]
     require(
         status["id"] == job
@@ -53,11 +53,12 @@ def workbench(folder, job):
         and stage["logEnd"] == len(raw),
         f"partial log {job}",
     )
-    return (
-        status["image"],
-        stage["revision"],
-        [json.loads(line) for line in raw.splitlines()],
-    )
+    return status["image"], stage["revision"], raw
+
+
+def workbench(folder, job):
+    image, revision, raw = workbench_log(folder, job, "jsonl")
+    return image, revision, [json.loads(line) for line in raw.splitlines()]
 
 
 def cases(rows, expected):
@@ -237,5 +238,100 @@ def main(folder):
             )
 
 
+EDIT_STEPS = [
+    "status",
+    "search",
+    "install",
+    "build",
+    "red",
+    "incremental",
+    "green",
+    "noop",
+    "diff",
+    "changed",
+    "rebuild",
+]
+TRACED_STEPS = {"status", "search", "install", "incremental", "green", "noop"}
+
+
+def edits(folder):
+    identity = None
+    samples = []
+    for job in ("edit1", "edit2", "edit3", "edit4", "edit5", "edittrace"):
+        image, revision, rows = workbench(folder, job)
+        result = rows.pop()
+        require(
+            result["files"] >= 1000
+            and result["original"] != result["fixed"]
+            and result["matches"] >= 2,
+            "invalid edit",
+        )
+        if identity is None:
+            identity = (image, revision, result)
+        require(identity == (image, revision, result), "mixed edit runs")
+        require([r["step"] for r in rows] == EDIT_STEPS, "missing edit step")
+        for r in rows:
+            step = r["step"]
+            if job == "edittrace" and step in TRACED_STEPS:
+                trace = r["trace"]
+                require(
+                    trace["exit"] == 0
+                    and trace["entries"]["221"] > 0
+                    and "wall" not in r,
+                    "bad edit trace",
+                )
+                traps = trace["sigsys"]
+                print(step, "SIGSYS", sum(traps.values()), "statx", traps.get("291", 0))
+            else:
+                require(
+                    r["code"] == int(step == "red")
+                    and r["wall"] >= r["awake"] > 0
+                    and r["user"] + r["system"] > 0,
+                    "bad edit timing",
+                )
+        if job != "edittrace":
+            samples.append({r["step"]: r for r in rows})
+    image, revision, raw = workbench_log(folder, "editphases", "txt")
+    require((image, revision) == identity[:2], "different compiler input")
+    phases = {}
+    for line in raw.decode().splitlines():
+        if line.startswith(("unchanged ", "comment ")):
+            phases[line] = current = {}
+        elif line.startswith(
+            ("Parse time:", "Bind time:", "Total time:", "I/O Read time:")
+        ):
+            label, seconds = line.split(":")
+            current[label] = float(seconds.strip().removesuffix("s"))
+    for kind in ("unchanged", "comment"):
+        runs = [phases[f"{kind} {i}"] for i in (1, 2, 3)]
+        for label in ("Parse time", "Bind time", "I/O Read time", "Total time"):
+            print(kind, label, median(p[label] for p in runs))
+    print("median ms, elapsed / awake / CPU / system CPU")
+    for step in [*EDIT_STEPS, "edit-check"]:
+        names = (
+            ["incremental", "green", "diff", "changed"]
+            if step == "edit-check"
+            else [step]
+        )
+
+        def totals(run, names=names):
+            wall, awake, user, system = [
+                sum(run[name][field] for name in names)
+                for field in ("wall", "awake", "user", "system")
+            ]
+            return wall, awake, user + system, system
+
+        print(
+            step,
+            [
+                round(median(col) / 1000, 3)
+                for col in zip(*map(totals, samples), strict=True)
+            ],
+        )
+
+
 if __name__ == "__main__":
-    main(Path(sys.argv[1]))
+    if sys.argv[1] == "--edits":
+        edits(Path(sys.argv[2]))
+    else:
+        main(Path(sys.argv[1]))

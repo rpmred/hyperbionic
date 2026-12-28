@@ -1,0 +1,7 @@
+{
+  "name": "hyperbionic-edit-test",
+  "private": true,
+  "dependencies": {
+    "typescript": "file:typescript-5.9.3.tgz"
+  }
+}

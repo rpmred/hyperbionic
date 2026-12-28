@@ -111,3 +111,25 @@ class Hotspots(unittest.TestCase):
     def test_records(self):
         with contextlib.redirect_stdout(io.StringIO()):
             report.main(DATA)
+
+    def test_edit_loop(self):
+        data = ROOT / "results/agent-20261228"
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            tempfile.TemporaryDirectory() as work,
+        ):
+            folder = Path(work)
+            for path in data.glob("edit*"):
+                (folder / path.name).write_bytes(path.read_bytes())
+            report.edits(folder)
+            log = folder / "edit1.jsonl"
+            text = log.read_text()
+            self.assertIn('"code": 1,', text)
+            log.write_text(text.replace('"code": 1,', '"code": 0,'))
+            with self.assertRaisesRegex(ValueError, "bad edit timing"):
+                report.edits(folder)
+            log.write_text(text)
+            log = folder / "edittrace.jsonl"
+            log.write_bytes(log.read_bytes()[:-1])
+            with self.assertRaisesRegex(ValueError, "partial log"):
+                report.edits(folder)
