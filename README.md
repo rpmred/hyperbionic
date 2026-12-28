@@ -91,7 +91,20 @@ Built and run on a physical Pixel 11 Pro XL. Single observations, no speed ratin
 
 ## Unified Developer Runtime (`./hb exec`, `./hb tty`, `./hb work`)
 
-The [unified runtime](docs/ultra.md) ships Node, TypeScript, pnpm, Python, pytest, uv, Go, Rust, Cargo, Git, ripgrep, SQLite, GCC/G++, CMake, Ninja, `xdg-open` (Browser OAuth redirect bridge to Android Chrome), full interactive PTY terminals (`./hb tty`), and `hb-apt` / `apt-get` (on-demand Debian 13 `trixie` ARM64 package installs) inside one non-debuggable Android Foreground Service APK (`dev.hyperbionic.lab`) with host-assisted guest DNS. See the [phone measurements](results/ultra-20261228/README.md) for historical registry, agent, build, edit-loop, and recovery benchmarks.
+The [unified runtime](docs/ultra.md) ships Node, TypeScript, pnpm, Python, pytest, uv, Go, Rust, Cargo, Git, ripgrep, SQLite, GCC/G++, CMake, Ninja, `xdg-open` (Browser OAuth redirect bridge to Android Chrome), full interactive PTY terminals (`./hb tty`), and `hb-apt` / `apt-get` (on-demand Debian 13 `trixie` ARM64 package installs) inside one non-debuggable Android Foreground Service APK (`dev.hyperbionic.lab`) with host-assisted guest DNS. Projects share the app UID; use trusted code only. See the [earlier Ultra measurements](results/ultra-20261228/README.md) for registry installation, coding agents, builds, edit loops, and recovery tests.
+
+## First developer preview
+
+[0.1.0-alpha.1](docs/preview.md) is a locally signed ARM64 build for testing on a phone. It installs alongside the lab app under `dev.hyperbionic.preview` with its own data. [Pixel checks](results/preview-20261228/README.md) cover an image upgrade, offline package reuse, native builds, the encrypted HTTP server and syscall traces.
+
+```sh
+./hb fetch
+./hb preview
+./hb work --preview --serial "$SERIAL" install
+./hb exec --preview --serial "$SERIAL" -- node --version
+```
+
+Set `SERIAL` to an entry from `adb devices`. Use the same local signing key for upgrades. This build is for private evaluation.
 
 ## Where it stands
 

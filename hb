@@ -7,8 +7,9 @@ case "${1:-}" in
   tty) shift; exec python3 tools/work.py tty "$@" ;;
   fetch) python3 tools/inputs.py; ./gradlew --quiet help ;;
   build) shift; if [[ ${1:-} == --offline ]]; then shift; fi; exec ./gradlew --offline --quiet assemble "$@" ;;
+  preview) ./hb build --offline; ./hb verify; exec python3 tools/preview.py ;;
   verify) exec python3 tools/verify.py ;;
   beside) exec python3 tools/build.py --beside ;;
   run|qualify|report) exec python3 tools/phone.py "$@" ;;
-  *) echo 'Usage: ./hb work --help | exec [--tty] --serial DEVICE -- CMD | tty --serial DEVICE -- CMD | fetch | build --offline | verify | beside | run SUITE --serial DEVICE | qualify --serial DEVICE | report LOG'; exit 2 ;;
+  *) echo 'Usage: ./hb work --help | exec [--tty] --serial DEVICE -- CMD | tty --serial DEVICE -- CMD | fetch | build --offline | verify | preview | beside | run SUITE --serial DEVICE | qualify --serial DEVICE | report LOG'; exit 2 ;;
 esac

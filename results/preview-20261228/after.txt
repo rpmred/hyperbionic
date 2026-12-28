@@ -1,0 +1,9 @@
+link identity retained
+npm warn deprecated eslint@9.39.5: This version is no longer supported. Please see https://eslint.org/version-support for other options.
+
+added 86 packages in 2s
+v9.39.5
+ok  	preview.test/demo	(cached)
+    main_test.go:1: stale
+ok  	preview.test/demo	(cached)
+upgrade verified

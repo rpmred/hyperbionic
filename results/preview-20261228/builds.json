@@ -1,0 +1,33 @@
+{
+  "baseline": {
+    "sha256": "ecc1d1ed9597aaac309c50efdcb3df8c89229944dd07a95cf18371df978fc06f",
+    "versionCode": 1,
+    "image": "0940eafe038e9a2d7f16d777a8927f8b194e6be38b04c428fb7be040e3b21b1a",
+    "inputs": "e21ce5318c685d6c0f7838d9efb93aa28561674f1343c563742ee1e80e11e9d5",
+    "engine": "e2dbc0a671d32e5865f26c28ba7c2787e5aa5d22f565aba90060c271f6db5b06"
+  },
+  "alpha": {
+    "package": "dev.hyperbionic.preview",
+    "version": "0.1.0-alpha.1",
+    "versionCode": 2,
+    "signing": "local research key",
+    "sha256": "86c7aaacffc5289a203f1ff979d3a79618cf8202edacf83c9ffc81026c1264f3",
+    "bytes": 557917118,
+    "image": "991aa36081bec46662e5ebc04fb94c11353640133d74766c1bb8cd00a8f3dec6",
+    "unpackedBytes": 1557721753,
+    "inputs": "6ac6ce2f0694e0973354611aa7a8730d8a0758775796308d90e754375d5a3040",
+    "engine": "d22edc690f5a4540d9d9efafb00f8ea5501f5c2ca4515a9fa7c26387541e004e"
+  },
+  "one-level": {
+    "package": "dev.hyperbionic.preview",
+    "version": "0.1.0-alpha.1",
+    "versionCode": 2,
+    "signing": "local research key",
+    "sha256": "649f20ac4f9f3c834218a08fd465ff146e6b8d4a86dcdb12386bf2a0d1b0d0ca",
+    "bytes": 557917118,
+    "image": "991aa36081bec46662e5ebc04fb94c11353640133d74766c1bb8cd00a8f3dec6",
+    "unpackedBytes": 1557721753,
+    "inputs": "a117f860cbbbd21e23d022d955c76478f51d0915d26778b4aba719a6e351d73b",
+    "engine": "a3dd51259be1e530ca2acbf8f26f6e9fc6ffa80e51c057495f76782888be4a43"
+  }
+}

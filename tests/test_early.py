@@ -187,6 +187,21 @@ int main(void)
     e->seq = saved;
     CHECK(tawcroot_pathcache_lookup(key, n, out, sizeof out, &flags, 0, &same) == (long)n);
 
+    /* Short snapshots must bound lengths before copying, even if a writer
+       changed the lengths during the read. Include the last partial word. */
+    union pc_entry_words tmp;
+    struct pc_entry test = { .seq = 2, .klen = 7, .rlen = TAWCROOT_PC_DATA - 7 };
+    memset(test.data, 'x', sizeof test.data);
+    CHECK(pc_read_entry(&tmp, &test) && !memcmp(tmp.e.data, test.data, sizeof test.data));
+    test.rlen++;
+    CHECK(!pc_read_entry(&tmp, &test));
+    test.rlen = SAME;
+    test.klen = TAWCROOT_PC_DATA + 1;
+    CHECK(!pc_read_entry(&tmp, &test));
+    test.klen = 7;
+    memset(&tmp, 0, sizeof tmp);
+    CHECK(pc_read_entry(&tmp, &test) && tmp.e.data[6] == 'x' && tmp.e.data[8] == 0);
+
     /* Corrupted checksum must miss. */
     e->sum ^= 1;
     CHECK(tawcroot_pathcache_lookup(key, n, out, sizeof out, &flags, 0, &same) == -1);

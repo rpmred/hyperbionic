@@ -117,14 +117,20 @@ final class Workspace implements AutoCloseable {
         String digest = String.format("%064x", new java.math.BigInteger(1, sha.digest()));
         if (child.exitValue() != 0)
             throw new IOException("extraction failed " + read(log));
-        publish(stage, generation, digest);
+        try {
+            publish(stage, generation, digest);
+        } catch (Exception failed) {
+            ProjectStore.deleteTree(stage);
+            throw failed;
+        }
     }
 
     void publish(Path stage, Path generation, String digest) throws Exception {
         Path root = stage.resolve("rootfs");
         if (!digest.equals(image) || !Files.isRegularFile(root.resolve("usr/bin/probe")))
             throw new IOException("invalid image " + digest);
-        Files.createDirectory(stage.resolve("tawcroot"));
+        WorkspaceUpgrade.inherit(base, stage, boot);
+        Files.createDirectories(stage.resolve("tawcroot"));
         sync(root);
         write(stage.resolve("complete"), image);
         if (Files.exists(generation))

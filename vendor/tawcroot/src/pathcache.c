@@ -31,6 +31,7 @@ struct pc_entry {
 };
 _Static_assert(sizeof(struct pc_entry) == 256, "entry size");
 _Static_assert(offsetof(struct pc_entry, seq) == 8, "seq word offset");
+_Static_assert(offsetof(struct pc_entry, data) % 4 == 0, "aligned string data");
 
 union pc_entry_words {
 	struct pc_entry e;
@@ -46,8 +47,18 @@ static int pc_read_entry(union pc_entry_words *dst, const struct pc_entry *src)
 	uint32_t s1 = __atomic_load_n(&src->seq, __ATOMIC_ACQUIRE);
 	if (s1 == 0 || (s1 & 1u)) return 0;
 	const uint32_t *sw = (const uint32_t *)(const void *)src;
-	for (size_t i = 0; i < sizeof(dst->w) / sizeof(dst->w[0]); i++)
+	/* Package installation probes many short paths. Copy the header and
+	 * only the words that hold these strings. Bound even torn lengths
+	 * before using them, then verify the sequence as for a full copy. */
+	const size_t header_words = offsetof(struct pc_entry, data) / sizeof(uint32_t);
+	for (size_t i = 0; i < header_words; i++)
 		dst->w[i] = __atomic_load_n(&sw[i], __ATOMIC_RELAXED);
+	size_t bytes = dst->e.klen;
+	if (dst->e.rlen != SAME) bytes += dst->e.rlen;
+	if (bytes > TAWCROOT_PC_DATA) return 0;
+	for (size_t i = 0; i < (bytes + 3) / 4; i++)
+		dst->w[header_words + i] = __atomic_load_n(&sw[header_words + i],
+							    __ATOMIC_RELAXED);
 	__atomic_thread_fence(__ATOMIC_ACQUIRE);
 	uint32_t s2 = __atomic_load_n(&src->seq, __ATOMIC_RELAXED);
 	return s2 == s1;

@@ -32,6 +32,7 @@ import zlib
 from pathlib import Path
 
 import build
+import preview
 from phone import BESIDE, PACKAGE
 
 
@@ -169,7 +170,8 @@ class Client:
                     "start-foreground-service",
                     "-n",
                     f"{self.pkg}/dev.hyperbionic.lab.WorkService",
-                ]
+                ],
+                stdout=sys.stderr,
             )
             for _ in range(20):
                 time.sleep(0.5)
@@ -580,6 +582,7 @@ class Client:
 
     def wait(self, job, follow=False, offset=0):
         last_stage = None
+        delay = 0.1
         next_update = 0
         while True:
             status = self.observe(job, lambda: self.status(job))
@@ -608,13 +611,16 @@ class Client:
                     )
                     last_stage = stage
                     next_update = time.monotonic() + 30
-            time.sleep(2)
+            time.sleep(delay)
+            delay = min(2, delay * 2)
 
 
 def run_exec(argv, force_tty=False):
     parser = argparse.ArgumentParser(prog="hb tty" if force_tty else "hb exec")
     parser.add_argument("--serial", required=True)
-    parser.add_argument("--beside", action="store_true")
+    targets = parser.add_mutually_exclusive_group()
+    targets.add_argument("--preview", action="store_true")
+    targets.add_argument("--beside", action="store_true")
     parser.add_argument("--session", default="")
     parser.add_argument("--project", default="_exec")
     parser.add_argument("--timeout", type=int, default=600)
@@ -632,7 +638,7 @@ def run_exec(argv, force_tty=False):
             cmd = ["/usr/bin/bash", "-i"]
         else:
             parser.error("command required (use -- CMD...)")
-    pkg = BESIDE if args.beside else PACKAGE
+    pkg = preview.PACKAGE if args.preview else BESIDE if args.beside else PACKAGE
     c = Client(args.serial, None, args.session, pkg=pkg)
     try:
         if force_tty or args.tty:
@@ -680,7 +686,9 @@ def main():
         return run_exec(sys.argv[2:], force_tty=True)
     parser = argparse.ArgumentParser()
     parser.add_argument("--serial")
-    parser.add_argument(
+    targets = parser.add_mutually_exclusive_group()
+    targets.add_argument("--preview", action="store_true")
+    targets.add_argument(
         "--beside",
         action="store_true",
         help="target the parallel dev.hyperbionic.beside install",
@@ -724,11 +732,15 @@ def main():
     parser.add_argument("args", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     action = args.action
-    pkg = BESIDE if args.beside else PACKAGE
+    pkg = preview.PACKAGE if args.preview else BESIDE if args.beside else PACKAGE
     apk = (build.OUT / "beside/hyperbionic.apk") if args.beside else build.apk
 
+    if args.preview:
+        apk = preview.APK
     if action == "build":
-        if args.beside:
+        if args.preview:
+            sp.run([str(build.ROOT / "hb"), "preview"], check=True)
+        elif args.beside:
             build.beside()
         else:
             sp.run([str(build.ROOT / "hb"), "build", "--offline"], check=True)
@@ -739,6 +751,18 @@ def main():
     c = Client(args.serial, args.reconnect, args.session, pkg=pkg)
     try:
         if action == "install":
+            if args.preview:
+                preview.check_install(apk)
+                installed = sp.check_output(
+                    c.adb + ["shell", "pm", "list", "packages", pkg], text=True
+                ).splitlines()
+                if f"package:{pkg}" in installed:
+                    endpoint = c._content_call("endpoint")
+                    if endpoint.get("running") is not False:
+                        sys.exit("Stop the preview after its jobs finish before upgrading.")
+                sp.check_call(c.adb + ["install", "-r", "--no-incremental", str(apk)])
+                preview.check_device(c.adb, apk)
+                return
             if (
                 sp.run(
                     c.adb + ["shell", "pidof", f"{pkg}:worker"],

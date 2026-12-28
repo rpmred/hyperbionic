@@ -468,6 +468,7 @@ final class WorkEngine {
         boolean adHocExec = "exec".equals(action);
         Path build = Files.createDirectories(projectDir.resolve("build"));
         Path home = Files.createDirectories(projectDir.resolve("home"));
+        ProjectDefaults.seed(rootfs, home);
         String sourceRev;
         if (adHocExec) {
             sourceRev = "exec";

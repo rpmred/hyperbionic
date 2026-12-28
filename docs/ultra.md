@@ -17,7 +17,7 @@ export SERIAL='your-device-serial'
 ./hb exec --serial "$SERIAL" -- sh -ec 'apt-get update && apt-get install -y zlib1g-dev'
 ```
 
-* Runs inside `WorkService` (`FOREGROUND_SERVICE_TYPE_SPECIAL_USE`) so Android does not suspend long builds in Doze.
+* Runs inside `WorkService` (`FOREGROUND_SERVICE_TYPE_SPECIAL_USE`) to supervise long builds. Android may still suspend execution or kill the process. See the [developer preview](preview.md) for upgrade and recovery limits.
 * Streams stdout/stderr live via `SegmentedLog` and `hb_start_fd` (no 16 KiB truncation cap), with up to 24 h deadlines, detached recovery (`RecoveryService`), bounded `SIGKILL` retry limits, and automatic `project/versions/` pruning.
 * Supports full-duplex interactive PTY sessions (`POST /v1/pty`, `hb_start_pty`, `POSIX_SPAWN_SETSID` controlling `/dev/tty`, `TIOCSWINSZ` resize, password echo-off) for interactive shells and login prompts (`npm login`, etc.).
 * Provides a scoped Browser OAuth bridge: guest `BROWSER=/usr/bin/xdg-open` posts validated `http://`/`https://` URLs to `WorkService` (`POST /v1/open-url`) using a narrow guest token isolated from admin endpoints; `OpenUrlActivity` (when visible) launches Android Chrome immediately while headless calls post a high-priority 1-tap `PendingIntent` notification.
