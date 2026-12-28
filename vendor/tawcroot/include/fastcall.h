@@ -67,3 +67,6 @@ long tawcroot_quick_open_exec(const char *path, struct stat *st, char *exe,
 
 /* A page of the guest's may become unreadable, or did: before and after. */
 void tawcroot_mm_changes(void);
+
+/* Configure the file-operation control before entering a guest. */
+void tawcroot_configure_paths(char *const *env);

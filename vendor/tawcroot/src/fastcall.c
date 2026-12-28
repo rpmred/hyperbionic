@@ -1018,9 +1018,60 @@ static struct tawc_fast_ret quick(const long *r, long from_ld)
 	return BAIL;
 }
 
+/* Exec-local controls. Only the diagnostic builds of a workload request
+ * markers. Never emit path names, touch guest fds or take a lock here. */
+enum { GENERAL = 1, PROFILE = 2 };
+static unsigned path_mode;
+
+void tawcroot_configure_paths(char *const *env)
+{
+	for (; *env; env++) {
+		const char *v = *env;
+		if (!tawc_starts_with(v, "HB_PATH_MODE=")) continue;
+		v += sizeof("HB_PATH_MODE=") - 1;
+		size_t n = strlen(v) + 1;
+#define IS(s) (n == sizeof(s) && !memcmp(v, s, sizeof(s)))
+		if (IS("general")) path_mode = GENERAL;
+		else if (IS("profile")) path_mode = PROFILE;
+		else if (IS("profile-general")) path_mode = PROFILE | GENERAL;
+#undef IS
+		return;
+	}
+}
+
+static int file_call(long nr)
+{
+	switch (nr) {
+	case TAWC_SYS_openat: case TAWC_SYS_statx: case TAWC_SYS_fstatat:
+	case TAWC_SYS_fstat: case TAWC_SYS_faccessat: case TAWC_SYS_faccessat2:
+	case TAWC_SYS_readlinkat: case TAWC_SYS_getcwd: case TAWC_SYS_getdents64:
+	case TAWC_SYS_mkdirat: case TAWC_SYS_unlinkat:
+		return 1;
+	}
+	return 0;
+}
+
+/* A tagged getpid carries only the call number and route to the optional
+ * ptrace observer in diagnostics/early/calls.c. Exclude it from timings. */
+static NOINLINE struct tawc_fast_ret diagnostic_file_call(const long *r)
+{
+	struct tawc_fast_ret v = BAIL;
+	if (!(path_mode & GENERAL)) v = quick(r, 0);
+	int route = 0;
+	if (!v.done) {
+		v = by_handler(r);
+		route = v.done ? 1 : 2;
+	}
+	if (path_mode & PROFILE)
+		(void)TAWC_RAW(TAWC_SYS_getpid, 0x484250415448L, r[8], route, 0, 0, 0);
+	return v;
+}
+
 struct tawc_fast_ret tawcroot_fast_call(const long *r, long from_ld)
 {
 	struct tawc_fast_ret v = BAIL;
+	/* ld_open also installs the libc shim. Leave the loader alone. */
+	if (path_mode && !from_ld && file_call(r[8])) return diagnostic_file_call(r);
 	if (tawcroot_fast_nr[r[8]] == 1) v = quick(r, from_ld);
 	/* These need the trap for more than its stack. */
 	if (v.done || r[8] == TAWC_SYS_clone || r[8] == TAWC_SYS_execve ||

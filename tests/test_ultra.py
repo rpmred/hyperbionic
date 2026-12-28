@@ -30,6 +30,10 @@ class Developer(unittest.TestCase):
         manifest = json.loads((TREE / "usr/share/hyperbionic/tools.json").read_bytes())
         self.assertEqual(preload.describe(TREE), manifest)
         for cmd in ("rustc", "cargo", "uv", "pytest", "rg", "pnpm", "tsc", "curl", "openssl"):
+            if preload.PROFILE == "compact" and cmd in ("cargo", "rustc"):
+                self.assertNotIn(cmd, manifest["commands"])
+                self.assertFalse((TREE / "usr/bin" / cmd).exists())
+                continue
             self.assertIn(cmd, manifest["commands"])
         self.assertTrue((TREE / "etc/ssl/certs/ca-certificates.crt").is_file())
         self.assertTrue((TREE / "opt/pnpm/bin/pnpm.cjs").is_file())

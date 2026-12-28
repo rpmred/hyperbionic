@@ -127,6 +127,8 @@ def base():
         + digest(Path(preload.__file__))
         + digest(ROOT / "linux/bin/xdg-open")
         + digest(ROOT / "linux/bin/hb-apt")
+        + digest(ROOT / "linux/bin/hb-host")
+        + preload.PROFILE
     )
     stamp = OUT / "base.id"
     if stamp.exists() and stamp.read_text() == key and TREE.is_dir() and SQL.is_dir():
@@ -148,7 +150,7 @@ def base():
     ):
         (TREE / name).mkdir(parents=True, exist_ok=True)
     SQL.mkdir(exist_ok=True)
-    debs = [CACHE / name for name in LOCK["artifacts"] if name.endswith(".deb")]
+    debs = [CACHE / name for name in LOCK["artifacts"] if name.endswith(".deb") and name not in preload.OMIT]
     clashes(debs)
     for path in debs:
         deb(path)

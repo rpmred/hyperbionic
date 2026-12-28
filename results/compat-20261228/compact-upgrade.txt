@@ -1,0 +1,12 @@
+/usr/bin/hello: OK
+/usr/include/wayland-client.h: OK
+/usr/share/wayland-protocols/stable/xdg-shell/xdg-shell.xml: OK
+/usr/bin/wayland-info: OK
+/usr/bin/wayland-scanner: OK
+/usr/lib/aarch64-linux-gnu/libwayland-client.so.0: OK
+{"packages": 11, "files": 154}
+wayland-scanner 1.23.1
+{"battery": true, "clipboard": false, "graphics": true, "notify": false, "open": true, "pick": false, "present": false, "share": false, "thermal": true, "version": 1}
+{"status": 0}
+{"charging": false, "percent": 42}
+{"gles": "3.2", "hardwareCanvas": false, "present": false}

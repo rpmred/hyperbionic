@@ -1,10 +1,10 @@
-# Hyperbionic 0.1.0-alpha.1
+# Hyperbionic 0.1.0-alpha.2
 
-This is a private developer preview for trusted projects on stock ARM64 Android. Use a developer machine with ADB. There is no launcher UI. The APK includes the 29-tool [Linux image](ultra.md), the foreground job service and the test runner. It can access the network. Every project in the app shares its Android UID and private files. Guest sandbox features can be incomplete. Keep credentials and untrusted code out of the installation.
+This is a private developer preview for trusted projects on stock ARM64 Android. Use a developer machine with ADB. The launcher activity shows service status, browser requests and an optional Linux display. The APK includes the [Linux image](ultra.md), the foreground job service and the test runner. It can access the network. Every project in the app shares its Android UID and private files. Guest sandbox features can be incomplete. Keep credentials and untrusted code out of the installation.
 
 ## Build and try it
 
-Use the [Mac toolchain](implementation.md#build-and-run) and an authorized phone. The manifest requires API 34 or later. [Release evidence](../results/preview-20261228/README.md) covers a Pixel with 4 KiB pages. Budget at least 558 MB for the APK and 1.56 GB for image contents, plus filesystem overhead, app installation space, caches, build outputs and any previous generations.
+Use the [Mac toolchain](implementation.md#build-and-run) and an authorized phone. The manifest requires API 34 or later. [Release evidence](../results/compat-20261228/README.md) covers a Pixel with 4 KiB pages. Budget at least 558 MB for the APK and 1.56 GB for image contents, plus filesystem overhead, app installation space, caches, build outputs and any previous generations.
 
 ```sh
 export SERIAL='your-adb-serial'
@@ -23,12 +23,26 @@ sh diagnostics/preview/check.sh smoke
 
 Use `--preview` on every work and exec command. It selects `dev.hyperbionic.preview` with its own storage. Omitting it selects the lab app. For a detached job, use the [project workflow](../experiments/README.md) with the same flag. Losing the ADB connection can interrupt observation. Android can suspend or terminate the worker. Recovery can repeat unfinished commands including external writes and requests.
 
+## Compact build
+
+Use `./hb preview --compact` for the smaller image. It omits the Rust compiler, Cargo, the packaged Rust standard library and LLVM 19. The default retains them. The build host still verifies the full input cache. Both APKs have the same package name and use the same signing key. Choose one per installation. Each image digest has its own generation. Switching back to a previously used image reopens its older data.
+
+```sh
+./hb preview --compact
+(cd .build/preview-compact && shasum -a 256 -c SHA256SUMS)
+HB_IMAGE_PROFILE=compact ./hb work --preview --serial "$SERIAL" install
+./hb exec --preview --serial "$SERIAL" -- hb-host capabilities
+```
+
+The compact profile uses the same guest commands. Check the installed tools in `/usr/share/hyperbionic/tools.json`. To add Rust later use `hb-apt install rustc cargo` in Linux. Repository versions can differ from the full image. Rebuild the default with `./hb preview` to restore the full local build tree. The [compatibility guide](compatibility.md) covers the test controls, Android bridge and optional Wayland probe.
+
 ## Upgrade contract
 
 1. Check all sessions for unfinished work with `./hb work --preview --serial "$SERIAL" list` and `status JOB`. Include `--session NAME` before the action for named sessions. Finish jobs, export important outputs and stop the worker. The installer refuses a running preview.
 2. Install the next preview in place with the same key. Start it and allow extra time and space for a changed image. An unchanged image reuses its generation.
 3. On a new image digest, the worker copies idle session data into a staging directory before publishing it. It keeps project versions, build outputs, homes, ordinary files in `/work`, guest symlinks and the emulated link store. The previous generation remains on disk. A changed tool inventory drops the managed Go cache. Tools still own their normal dependency and source invalidation.
-4. The queue, job history, patched binaries, path cache, bundled fixtures under `/work/{projects,tests,sqlite}` and files elsewhere in the Linux image stay with the old generation. Keep all names of a hard-linked file inside the migrated workspace. A downgrade can reopen an older snapshot. There is no merge or automatic garbage collection of old generations.
+4. For packages installed by `hb-apt`, the worker reads the old receipts, copies their regular files and symlinks under `/usr`, `/etc`, `/opt` and `/var`, and recreates the installed inventory offline. Packages promoted to the signed base use that version. A missing file, symlink in a parent directory, reserved path or conflicting file blocks the upgrade. This preserves current guest file contents, including edits. It does not resolve dependencies again or validate ABI compatibility with the new base.
+5. The queue, job history, patched binaries, path cache, package downloads, bundled fixtures under `/work/{projects,tests,sqlite}` and unlisted system files stay with the old generation. Keep all names of a hard-linked file inside the migrated workspace. A downgrade can reopen an older snapshot. There is no merge or automatic garbage collection of old generations.
 
 An interrupted journal, outstanding claim, pending submission, special file such as a socket, or insufficient space can block migration. The old generation remains intact. Resolve pending work on the original build before updating. Keep independent backups. Do not clear app data to resolve an upgrade error.
 

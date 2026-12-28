@@ -22,7 +22,7 @@ import org.json.*;
  * host-assisted guest DNS, and an authenticated loopback HTTP/1.1 control API.
  *
  * Eliminates the separate `android:debuggable="true"` Workbench APK, `adb run-as`,
- * `am instrument` worker hack, duplicate 974 MiB rootfs, and 51.5% Doze suspend stalls.
+ * `am instrument` worker hack, and duplicate Linux installation. Android may still suspend an active job.
  */
 public final class WorkService extends Service {
     private static final String CHANNEL_ID = "hyperbionic_work";
@@ -373,8 +373,9 @@ public final class WorkService extends Service {
             }
 
             String authHeader = headers.get("authorization");
-            boolean isOpenUrlPost = "POST".equals(method) && "/v1/open-url".equals(path);
-            if (!(authorized(authHeader) || (isOpenUrlPost && authorizedOpenUrl(authHeader)))) {
+            boolean guestPost = "POST".equals(method) && ("/v1/open-url".equals(path)
+                || "/v1/host".equals(path) || "/v1/present".equals(path) || "/v1/gpu-check".equals(path));
+            if (!(authorized(authHeader) || (guestPost && authorizedOpenUrl(authHeader)))) {
                 sendJson(out, 401, Map.of("error", "unauthorized"));
                 return;
             }
@@ -424,6 +425,57 @@ public final class WorkService extends Service {
                 resp.put("openUrlCount", (long) openUrlSeq.get());
                 resp.put("foregroundActivity", FOREGROUND_ACTIVITY != null);
                 sendJson(out, 200, resp);
+                return;
+            }
+            if ("POST".equals(method) && "/v1/host".equals(path)) {
+                if (contentLength < 1 || contentLength > MAX_CONTROL_JSON_BYTES) {
+                    sendJson(out, 400, Map.of("error", "invalid host payload length"));
+                    return;
+                }
+                try {
+                    JSONObject req = new JSONObject(new String(readExact(body, (int)contentLength),
+                        StandardCharsets.UTF_8));
+                    Object result = GuestHost.call(this, FOREGROUND_ACTIVITY, req);
+                    if (result instanceof byte[]) {
+                        sendBytes(out, 200, "application/octet-stream", (byte[])result, Map.of());
+                    } else {
+                        sendBytes(out, 200, "application/json", CanonicalJson.encodeBytes(result), Map.of());
+                    }
+                } catch (SecurityException | CancellationException | TimeoutException denied) {
+                    sendJson(out, 403, Map.of("error", "capability unavailable or declined"));
+                } catch (IllegalArgumentException | JSONException invalid) {
+                    sendJson(out, 400, Map.of("error", "invalid host command"));
+                } catch (ExecutionException unavailable) {
+                    sendJson(out, 409, Map.of("error", "request failed or file exceeds 8 MiB"));
+                }
+                return;
+            }
+            if ("POST".equals(method) && ("/v1/present".equals(path) || "/v1/gpu-check".equals(path))) {
+                boolean check = "/v1/gpu-check".equals(path);
+                OpenUrlActivity activity = FOREGROUND_ACTIVITY;
+                if (!check && (activity == null || !activity.displayEnabled)) {
+                    sendJson(out, 403, Map.of("error", "enable Linux display in the foreground"));
+                    return;
+                }
+                if (contentLength < 12 || contentLength > 8 + 4 * 1920 * 1080) {
+                    sendJson(out, 400, Map.of("error", "invalid frame size"));
+                    return;
+                }
+                byte[] frame = readExact(body, (int)contentLength);
+                if (!GuestGraphics.valid(frame)) {
+                    sendJson(out, 400, Map.of("error", "invalid dimensions"));
+                    return;
+                }
+                if (check) {
+                    try {
+                        sendJson(out, 200, GuestGraphics.probe(frame));
+                    } catch (IllegalStateException unavailable) {
+                        sendJson(out, 409, Map.of("error", "GLES round trip failed"));
+                    }
+                    return;
+                }
+                boolean shown = activity.present(frame);
+                sendJson(out, shown ? 200 : 409, Map.of("presented", shown));
                 return;
             }
             if ("POST".equals(method) && "/v1/open-url".equals(path)) {
@@ -929,6 +981,7 @@ public final class WorkService extends Service {
             case 200: return "OK";
             case 400: return "Bad Request";
             case 401: return "Unauthorized";
+            case 403: return "Forbidden";
             case 404: return "Not Found";
             case 409: return "Conflict";
             case 413: return "Payload Too Large";

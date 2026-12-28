@@ -1,0 +1,72 @@
+#!/opt/python/bin/python3
+"""Use the Android capabilities made available to this guest session."""
+
+import argparse
+import http.client
+import json
+import os
+import sys
+import urllib.parse
+from pathlib import Path
+
+
+def request(command, data, timeout=15):
+    url = urllib.parse.urlsplit(os.environ.get("HB_OPEN_URL_ENDPOINT", ""))
+    token = os.environ.get("HB_OPEN_URL_TOKEN")
+    if url.hostname != "127.0.0.1" or not url.port or not token or url.scheme != "http":
+        raise RuntimeError("no live Android bridge")
+    # Never use proxy settings or follow redirects with the guest capability.
+    connection = http.client.HTTPConnection("127.0.0.1", url.port, timeout=timeout)
+    try:
+        path = "/v1/open-url" if command == "open" else "/v1/host"
+        connection.request(
+            "POST",
+            path,
+            json.dumps(dict(data, command=command)).encode(),
+            {"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+        )
+        response = connection.getresponse()
+        if response.status == 200 and command == "pick":
+            return response.read()
+        result = json.loads(response.read())
+        if response.status == 403:
+            raise PermissionError(result.get("error", "denied"))
+        if response.status != 200:
+            raise RuntimeError(result.get("error", response.status))
+        return result
+    finally:
+        connection.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="hb-host")
+    commands = parser.add_subparsers(dest="command", required=True)
+    for name in ("capabilities", "thermal", "battery", "graphics", "clipboard"):
+        commands.add_parser(name)
+    commands.add_parser("open").add_argument("url")
+    commands.add_parser("share").add_argument("text")
+    commands.add_parser("pick").add_argument("destination", type=Path)
+    notify = commands.add_parser("notify")
+    notify.add_argument("title")
+    notify.add_argument("text", nargs="?", default="")
+    args = vars(parser.parse_args())
+    command = args.pop("command")
+    dest = args.pop("destination", None)
+    try:
+        result = request(command, args, 105 if command in ("pick", "clipboard") else 15)
+        if dest:
+            with dest.open("xb") as stream:
+                stream.write(result)
+            result = {"path": str(dest), "bytes": len(result)}
+        print(json.dumps(result, ensure_ascii=False))
+        return 0
+    except PermissionError as exc:
+        print(str(exc), file=sys.stderr)
+        return 3
+    except (OSError, RuntimeError, ValueError, http.client.HTTPException) as exc:
+        print(str(exc), file=sys.stderr)
+        return 4
+
+
+if __name__ == "__main__":
+    sys.exit(main())

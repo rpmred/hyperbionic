@@ -57,6 +57,7 @@ final class WorkspaceUpgrade {
         idle(old, boot);
         Path next = stage.resolve("rootfs/work");
         directory(next);
+        PackageUpgrade.restore(old.resolve("rootfs"), stage.resolve("rootfs"));
         // Link tokens in guest directories reference the store next to the root.
         // Leave the original intact. Never import cached host paths or patched code.
         copy(old.resolve("tawcroot"), stage.resolve("tawcroot"), false);

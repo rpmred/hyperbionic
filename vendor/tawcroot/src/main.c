@@ -36,6 +36,7 @@
 #include "errno_neg.h"
 #include "exec_direct.h"
 #include "exec_handler.h"
+#include "fastcall.h"
 #include "io.h"
 #include "ipc.h"
 #include "keep.h"
@@ -251,6 +252,7 @@ void tawcroot_main(int argc, char **argv)
 	char **envp = derive_envp(argc, argv);
 	size_t envc = 0;
 	while (envp[envc]) envc++;
+	tawcroot_configure_paths(envp);
 	if (tawcroot_exec_direct_is_child(envp, envc)) {
 		tawcroot_loader_set_host_auxv(envp + envc + 1);
 		tawcroot_exec_direct_child(argc, argv, envp, envc,

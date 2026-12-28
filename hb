@@ -7,7 +7,10 @@ case "${1:-}" in
   tty) shift; exec python3 tools/work.py tty "$@" ;;
   fetch) python3 tools/inputs.py; ./gradlew --quiet help ;;
   build) shift; if [[ ${1:-} == --offline ]]; then shift; fi; exec ./gradlew --offline --quiet assemble "$@" ;;
-  preview) ./hb build --offline; ./hb verify; exec python3 tools/preview.py ;;
+  preview)
+    if [[ ${2:-} == --compact ]]; then export HB_IMAGE_PROFILE=compact
+    elif [[ $# != 1 ]]; then echo "Usage: ./hb preview [--compact]" >&2; exit 2; fi
+    ./hb build --offline; ./hb verify; exec python3 tools/preview.py ;;
   verify) exec python3 tools/verify.py ;;
   beside) exec python3 tools/build.py --beside ;;
   run|qualify|report) exec python3 tools/phone.py "$@" ;;

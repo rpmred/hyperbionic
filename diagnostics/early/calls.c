@@ -23,7 +23,8 @@ static long trace(int op, pid_t pid, long arg, long data) {
     return result;
 }
 
-static unsigned long count[512], traps[512];
+static unsigned long count[512], traps[512], routes[3][512];
+static int marked;
 
 static void print_counts(const unsigned long *values) {
     int first = 1;
@@ -73,7 +74,13 @@ int main(int argc, char **argv) {
             struct ptrace_syscall_info sc = {0};
             if (trace(PTRACE_GET_SYSCALL_INFO,pid,sizeof(sc),(long)&sc) > 0 &&
                 sc.op == PTRACE_SYSCALL_INFO_ENTRY && sc.entry.nr < 512) {
-                count[sc.entry.nr]++;
+                if (sc.entry.nr == SYS_getpid && sc.entry.args[0] == 0x484250415448UL &&
+                    sc.entry.args[1] < 512 && sc.entry.args[2] < 3) {
+                    marked = 1;
+                    routes[sc.entry.args[2]][sc.entry.args[1]]++;
+                } else {
+                    count[sc.entry.nr]++;
+                }
                 if (sc.entry.nr == SYS_statx && (sc.entry.args[2] & AT_EMPTY_PATH))
                     empty_flag++;
             }
@@ -91,6 +98,11 @@ int main(int argc, char **argv) {
     print_counts(count);
     printf(",\"sigsys\":");
     print_counts(traps);
+    if (marked) {
+        printf(",\"quick\":"); print_counts(routes[0]);
+        printf(",\"handler\":"); print_counts(routes[1]);
+        printf(",\"trapFallback\":"); print_counts(routes[2]);
+    }
     puts("}");
     return result;
 }

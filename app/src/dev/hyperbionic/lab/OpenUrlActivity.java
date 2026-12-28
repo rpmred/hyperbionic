@@ -1,6 +1,16 @@
 package dev.hyperbionic.lab;
 
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipboardManager;
+import android.content.ClipData;
+import android.graphics.Bitmap;
+import android.widget.ImageView;
+import android.widget.Switch;
+import java.io.*;
+import java.nio.*;
+import java.util.Map;
+import java.util.concurrent.*;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Insets;
@@ -26,6 +36,91 @@ public final class OpenUrlActivity extends Activity {
     private TextView urlView;
     private Button openButton;
     private String currentUrl;
+    private CompletableFuture<Object> pending;
+    private int pickerCode = 100;
+    private ImageView display;
+    volatile boolean displayEnabled, hardwareCanvas;
+
+    // UI thread only. A timeout must not deliver an earlier selection to a later request.
+    void request(String cmd, String text, CompletableFuture<Object> reply) {
+        if (reply.isDone() || !hasWindowFocus() || (pending != null && !pending.isDone())) {
+            reply.cancel(false);
+            return;
+        }
+        pending = reply;
+        try {
+            if ("pick".equals(cmd)) {
+                startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), ++pickerCode);
+            } else if ("share".equals(cmd)) {
+                startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND)
+                    .setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share Linux text"));
+                reply.complete(Map.of("chooser", true));
+            } else {
+                AlertDialog dialog = new AlertDialog.Builder(this)
+                    .setMessage("Allow this Linux command to read the current clipboard text?")
+                    .setNegativeButton("Cancel", (d, w) -> reply.cancel(false))
+                    .setPositiveButton("Allow once", (d, w) -> {
+                        if (reply.isDone()) return;
+                        ClipData clip = getSystemService(ClipboardManager.class).getPrimaryClip();
+                        CharSequence value = clip == null || clip.getItemCount() == 0 ? null
+                            : clip.getItemAt(0).getText();
+                        if (value == null || value.length() > 65536) reply.cancel(false);
+                        else reply.complete(Map.of("text", value.toString()));
+                    }).setOnCancelListener(d -> reply.cancel(false)).show();
+                reply.whenComplete((v, e) -> runOnUiThread(dialog::dismiss));
+            }
+        } catch (RuntimeException error) {
+            reply.completeExceptionally(error);
+        }
+    }
+
+    @Override protected void onActivityResult(int code, int result, Intent data) {
+        super.onActivityResult(code, result, data);
+        CompletableFuture<Object> reply = pending;
+        if (code != pickerCode || reply == null || reply.isDone()) return;
+        if (result != RESULT_OK || data == null || data.getData() == null
+                || !"content".equals(data.getData().getScheme())) {
+            reply.cancel(false);
+            return;
+        }
+        new Thread(() -> {
+            try (InputStream input = getContentResolver().openInputStream(data.getData())) {
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                byte[] buffer = new byte[16384];
+                for (int n; !reply.isDone() && (n = input.read(buffer)) != -1;) {
+                    if (bytes.size() + n > (8 << 20)) throw new IOException("file too large");
+                    bytes.write(buffer, 0, n);
+                }
+                reply.complete(bytes.toByteArray());
+            } catch (Exception e) {
+                reply.completeExceptionally(e);
+            }
+        }, "hb-picked-file").start();
+    }
+
+    @Override protected void onDestroy() {
+        if (pending != null) pending.cancel(false);
+        displayEnabled = false;
+        super.onDestroy();
+    }
+
+    synchronized boolean present(byte[] frame) throws Exception {
+        ByteBuffer pixels = ByteBuffer.wrap(frame).order(ByteOrder.LITTLE_ENDIAN);
+        int width = pixels.getInt(), height = pixels.getInt();
+        int[] colors = new int[width * height];
+        for (int i = 0; i < colors.length; i++) colors[i] = pixels.getInt() | 0xff000000;
+        Bitmap image = Bitmap.createBitmap(colors, width, height, Bitmap.Config.ARGB_8888);
+        FutureTask<Boolean> update = new FutureTask<>(() -> {
+            if (!displayEnabled || !hasWindowFocus()) return false;
+            display.setImageBitmap(image);
+            hardwareCanvas = display.isHardwareAccelerated();
+            return true;
+        });
+        runOnUiThread(update);
+        return update.get(5, TimeUnit.SECONDS);
+    }
+
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -72,7 +167,19 @@ public final class OpenUrlActivity extends Activity {
             }
         });
         root.addView(openButton);
+        Switch enable = new Switch(this);
+        enable.setText("Show Linux display");
+        enable.setTextColor(Color.WHITE);
+        display = new ImageView(this);
+        display.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        enable.setOnCheckedChangeListener((button, on) -> {
+            displayEnabled = on;
+            if (!on) display.setImageDrawable(null);
+        });
+        root.addView(enable);
+        root.addView(display, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
+        display.post(() -> hardwareCanvas = display.isHardwareAccelerated());
     }
 
     @Override protected void onResume() {

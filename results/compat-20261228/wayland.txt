@@ -1,0 +1,8 @@
+Installing 1 package(s) (122.2 KiB download): wayland-protocols
+  Fetch wayland-protocols (1.44-1)
+  Unpacked wayland-protocols (111 files)
+Done: installed 1 package(s).
+/usr/bin/wayland-scanner
+xdg-shell.xml
+11 154
+Cleaned 11 cached archive(s).

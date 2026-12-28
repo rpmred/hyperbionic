@@ -6,13 +6,14 @@ import subprocess as sp
 import zipfile
 
 import build
+import preload
 from inputs import ROOT, digest
 from phone import require
 
 PACKAGE = "dev.hyperbionic.preview"
-VERSION = "0.1.0-alpha.1"
-CODE = 2
-OUT = build.OUT / "preview"
+VERSION = "0.1.0-alpha.2"
+CODE = 3
+OUT = build.OUT / ("preview-compact" if preload.PROFILE == "compact" else "preview")
 APK = OUT / "hyperbionic.apk"
 
 
@@ -51,6 +52,7 @@ def verify():
         "version": VERSION,
         "versionCode": CODE,
         "signing": "local research key",
+        "profile": preload.PROFILE,
         "sha256": digest(APK),
         "bytes": APK.stat().st_size,
         "image": spec["image"],
@@ -66,6 +68,7 @@ def check_install(apk):
     record = json.loads((apk.parent / "preview.json").read_bytes())
     require(
         record["package"] == PACKAGE
+        and record["profile"] == preload.PROFILE
         and record["version"] == VERSION
         and record["versionCode"] == CODE
         and record["sha256"] == digest(apk),

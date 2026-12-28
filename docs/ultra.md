@@ -2,6 +2,8 @@
 
 Hyperbionic ships one unified, non-debuggable (`android:debuggable="false"`) Android Foreground Service APK (`dev.hyperbionic.lab`) that includes persistent workspaces (`./hb work`), non-interactive command execution (`./hb exec`), full interactive PTY terminals (`./hb tty` / `./hb exec --tty`), a Browser OAuth redirect bridge (`xdg-open` → Android Chrome → `127.0.0.1` callback), and an on-demand Debian 13 (`trixie`) ARM64 package manager (`hb-apt` / `apt-get` / `apt` / `dpkg`). No separate `dev.hyperbionic.ultra` or debuggable `dev.hyperbionic.workbench` APK is needed.
 
+See the [Android bridge and compatibility diagnostics](compatibility.md) and [full and compact builds](preview.md).
+
 ## Build, install, and run
 
 ```sh
@@ -21,7 +23,7 @@ export SERIAL='your-device-serial'
 * Streams stdout/stderr live via `SegmentedLog` and `hb_start_fd` (no 16 KiB truncation cap), with up to 24 h deadlines, detached recovery (`RecoveryService`), bounded `SIGKILL` retry limits, and automatic `project/versions/` pruning.
 * Supports full-duplex interactive PTY sessions (`POST /v1/pty`, `hb_start_pty`, `POSIX_SPAWN_SETSID` controlling `/dev/tty`, `TIOCSWINSZ` resize, password echo-off) for interactive shells and login prompts (`npm login`, etc.).
 * Provides a scoped Browser OAuth bridge: guest `BROWSER=/usr/bin/xdg-open` posts validated `http://`/`https://` URLs to `WorkService` (`POST /v1/open-url`) using a narrow guest token isolated from admin endpoints; `OpenUrlActivity` (when visible) launches Android Chrome immediately while headless calls post a high-priority 1-tap `PendingIntent` notification.
-* Installs additional Debian 13 (`trixie`) ARM64 libraries and tools on demand via `hb-apt` / `apt-get` / `apt` / `dpkg`, verifying `InRelease` + `.deb` SHA-256 checksums over HTTPS without root, maintainer scripts, or hardlinks.
+* Installs additional Debian 13 (`trixie`) ARM64 libraries and tools on demand via `hb-apt` / `apt-get` / `apt` / `dpkg`, checking index and archive SHA-256 digests over HTTPS. The helper does not validate Debian release signatures or run maintainer scripts.
 * Resolves DNS across Node, Python, `curl`, `cargo`, and pure Go via host-assisted `DnsProxy` (`127.0.0.53:53` -> Android `DnsResolver`) and bundles TLS root certificates at `/etc/ssl/certs/ca-certificates.crt`.
 * Supports both `linux` (`HB_LINUX`) and `direct` (`HB_DIRECT`) routes natively in Java (`WorkEngine`), with no guest Python supervisor.
 * Historical workflow measurements from the earlier standalone Ultra prototype are preserved in [results/ultra-20261228](../results/ultra-20261228/README.md).

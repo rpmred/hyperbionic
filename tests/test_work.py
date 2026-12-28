@@ -33,6 +33,10 @@ class PreloadedTools(unittest.TestCase):
             "pnpm", "tsc", "python3", "pytest", "uv", "go", "rustc", "cargo",
             "xdg-open", "hb-apt", "apt-get", "apt", "dpkg",
         ):
+            if preload.PROFILE == "compact" and cmd in ("cargo", "rustc"):
+                self.assertNotIn(cmd, manifest["commands"])
+                self.assertFalse((TREE / "usr/bin" / cmd).exists())
+                continue
             self.assertIn(cmd, manifest["commands"], cmd)
         self.assertTrue((TREE / "etc/ssl/certs/ca-certificates.crt").is_file())
         self.assertEqual((TREE / "etc/nsswitch.conf").read_text(), "hosts: files dns\n")

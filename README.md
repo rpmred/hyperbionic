@@ -93,9 +93,9 @@ Built and run on a physical Pixel 11 Pro XL. Single observations, no speed ratin
 
 The [unified runtime](docs/ultra.md) ships Node, TypeScript, pnpm, Python, pytest, uv, Go, Rust, Cargo, Git, ripgrep, SQLite, GCC/G++, CMake, Ninja, `xdg-open` (Browser OAuth redirect bridge to Android Chrome), full interactive PTY terminals (`./hb tty`), and `hb-apt` / `apt-get` (on-demand Debian 13 `trixie` ARM64 package installs) inside one non-debuggable Android Foreground Service APK (`dev.hyperbionic.lab`) with host-assisted guest DNS. Projects share the app UID; use trusted code only. See the [earlier Ultra measurements](results/ultra-20261228/README.md) for registry installation, coding agents, builds, edit loops, and recovery tests.
 
-## First developer preview
+## Developer preview
 
-[0.1.0-alpha.1](docs/preview.md) is a locally signed ARM64 build for testing on a phone. It installs alongside the lab app under `dev.hyperbionic.preview` with its own data. [Pixel checks](results/preview-20261228/README.md) cover an image upgrade, offline package reuse, native builds, the encrypted HTTP server and syscall traces.
+[0.1.0-alpha.2](docs/preview.md) is a locally signed ARM64 build for testing on a phone. It installs alongside the lab app under `dev.hyperbionic.preview` with its own data. The [Pixel checks](results/compat-20261228/README.md) cover system package migration, filesystem comparisons, a GPU texture round trip and real developer workloads. Use `hb-host capabilities` inside Linux to discover the Android bridge.
 
 ```sh
 ./hb fetch

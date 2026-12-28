@@ -1,0 +1,7 @@
+rustc 1.85.1 (4eb161250 2025-03-15) (built from a source tarball)
+cargo 1.85.1 (d73d2caf9 2024-12-31)
+git version 2.47.3
+go version go1.27.5 linux/arm64
+v26.15.1
+Python 3.15.3
+{"gles": "3.2", "hardwareCanvas": false, "present": false}

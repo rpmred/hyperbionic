@@ -11,6 +11,12 @@ import urllib.parse
 
 from inputs import CACHE, LOCK, ROOT, digest
 
+RUST_PACKAGES = {"rustc.deb", "cargo.deb", "libstd-rust-dev.deb", "libstd-rust-1.85.deb", "libllvm19.deb"}
+PROFILE = os.environ.get("HB_IMAGE_PROFILE", "full")
+if PROFILE not in {"compact", "full"}:
+    raise ValueError(f"unknown HB_IMAGE_PROFILE {PROFILE}")
+OMIT = RUST_PACKAGES if PROFILE == "compact" else set()
+
 COMMANDS = (
     "bash",
     "git",
@@ -43,6 +49,7 @@ COMMANDS = (
     "cargo",
     "xdg-open",
     "hb-apt",
+    "hb-host",
     "apt-get",
     "apt",
     "dpkg",
@@ -110,7 +117,7 @@ def install(tree, site):
     pytest = bins / "pytest"
     pytest.write_text('#!/bin/sh\nexec /opt/python/bin/python3 -m pytest "$@"\n')
     pytest.chmod(0o755)
-    for helper in ("xdg-open", "hb-apt"):
+    for helper in ("xdg-open", "hb-apt", "hb-host"):
         dst = bins / helper
         shutil.copyfile(ROOT / "linux/bin" / helper, dst)
         dst.chmod(0o755)
@@ -120,7 +127,7 @@ def install(tree, site):
     state_dir.mkdir(parents=True, exist_ok=True)
     base_pkgs = {}
     for artifact, spec in LOCK["artifacts"].items():
-        if not artifact.endswith(".deb"):
+        if not artifact.endswith(".deb") or artifact in OMIT:
             continue
         fname = urllib.parse.unquote(spec["url"].rsplit("/", 1)[-1])
         parts = fname[:-4].split("_")
@@ -159,6 +166,8 @@ def install(tree, site):
 def describe(tree):
     files = {}
     for command in COMMANDS:
+        if PROFILE == "compact" and command in {"cargo", "rustc", "rustdoc"}:
+            continue
         path = (tree / "usr/bin" / command).resolve(strict=True)
         if (
             not path.is_relative_to(tree)
@@ -170,4 +179,4 @@ def describe(tree):
             "path": "/" + str(path.relative_to(tree)),
             "sha256": digest(path),
         }
-    return {"format": 1, "commands": files}
+    return {"format": 1, "profile": PROFILE, "commands": files}

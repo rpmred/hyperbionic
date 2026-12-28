@@ -25,14 +25,22 @@ class Preview(unittest.TestCase):
                     "-d",
                     temp,
                     src / "WorkspaceUpgrade.java",
+                    src / "PackageUpgrade.java",
+                    src / "CanonicalJson.java",
                     src / "Journal.java",
                     src / "ProjectDefaults.java",
                     ROOT / "tests/host/UpgradeTest.java",
+                    ROOT / "tests/host/PackageUpgradeTest.java",
                 ],
                 check=True,
             )
             sp.run(
                 ["java", "-ea", "-cp", temp, "dev.hyperbionic.lab.UpgradeTest", temp],
+                check=True,
+            )
+
+            sp.run(
+                ["java", "-ea", "-cp", temp, "dev.hyperbionic.lab.PackageUpgradeTest", temp],
                 check=True,
             )
 
