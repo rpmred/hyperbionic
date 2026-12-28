@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="Hyperbionic — android runtime, linux syscalls, run anything">
+  <defs>
+    <linearGradient id="gold" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#fff6df"/>
+      <stop offset="38%" stop-color="#e9d3a0"/>
+      <stop offset="62%" stop-color="#c8a24a"/>
+      <stop offset="100%" stop-color="#8b6a25"/>
+    </linearGradient>
+    <linearGradient id="fade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#c8a24a" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#c8a24a" stop-opacity="1"/>
+      <stop offset="100%" stop-color="#c8a24a" stop-opacity="0"/>
+    </linearGradient>
+    <pattern id="board" width="64" height="64" patternUnits="userSpaceOnUse">
+      <rect width="32" height="32" fill="#c8a24a" fill-opacity="0.05"/>
+      <rect x="32" y="32" width="32" height="32" fill="#c8a24a" fill-opacity="0.05"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="320" fill="#08080a"/>
+  <rect x="0" y="0" width="1200" height="320" fill="url(#board)"/>
+  <rect x="0" y="0" width="1200" height="320" fill="#08080a" fill-opacity="0.72"/>
+  <rect x="14" y="14" width="1172" height="292" fill="none" stroke="#c8a24a" stroke-opacity="0.32"/>
+  <text x="600" y="168" text-anchor="middle" font-family="Didot, 'Bodoni 72', 'Bodoni Moda', 'Playfair Display', Georgia, 'Times New Roman', serif" font-size="92" font-weight="700" letter-spacing="20" fill="url(#gold)">HYPERBIONIC</text>
+  <rect x="380" y="196" width="440" height="1" fill="url(#fade)"/>
+  <text x="600" y="236" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, 'JetBrains Mono', monospace" font-size="15" letter-spacing="6" fill="#efe9dc">ANDROID RUNTIME · LINUX SYSCALLS · RUN ANYTHING</text>
+  <text x="600" y="272" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, 'JetBrains Mono', monospace" font-size="12" letter-spacing="5" fill="#9a9287">STOCK ARM64 · NO ROOT · NO VM · NO EMULATOR · 8% OVERHEAD OR BUST</text>
+</svg>

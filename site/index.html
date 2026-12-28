@@ -1,0 +1,601 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hyperbionic — a heist in one process</title>
+<meta name="description" content="Hyperbionic runs Linux programs on a stock ARM64 Android phone with no root, no virtual machine and no emulator. The architecture, the engine, and the measurements.">
+<meta property="og:title" content="Hyperbionic — a heist in one process">
+<meta property="og:description" content="Linux syscalls answered from inside an ordinary Android app. No root, no VM, no emulator.">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#08080a">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2308080a'/%3E%3Cpath d='M6 8h4v7h12V8h4v16h-4v-7H10v7H6z' fill='%23c8a24a'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400..900;1,6..96,400..700&family=JetBrains+Mono:wght@400;500&family=Spectral:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&display=swap" rel="stylesheet">
+<style>
+:root{
+  --ink:#08080a; --ink2:#0d0d11; --panel:#121217; --panel2:#17171d;
+  --gold:#c8a24a; --gold-hi:#e9d3a0; --gold-dim:rgba(200,162,74,.30); --gold-faint:rgba(200,162,74,.14);
+  --amber:#b8792a; --ember:#c9524a; --bone:#efe9dc; --mute:#9a9287;
+  --serif:'Spectral',Georgia,'Times New Roman',serif;
+  --display:'Bodoni Moda','Didot','Bodoni 72',Georgia,serif;
+  --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+  --bar:clamp(44px,8vh,104px);
+  --pad:clamp(20px,5vw,72px);
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0;background:var(--ink);color:var(--bone);
+  font-family:var(--serif);font-size:clamp(16px,1.05vw,18px);line-height:1.68;
+  -webkit-font-smoothing:antialiased;overflow-x:hidden;
+}
+::selection{background:var(--gold);color:#0a0a0c}
+a{color:var(--gold-hi);text-decoration:none;border-bottom:1px solid var(--gold-dim)}
+a:hover{color:#fff;border-bottom-color:var(--gold)}
+.grain{position:fixed;inset:0;z-index:60;pointer-events:none;opacity:.05;mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='180' height='180'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='2' stitchTiles='stitch'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>")}
+.progress{position:fixed;top:0;left:0;height:2px;width:0;background:linear-gradient(90deg,var(--amber),var(--gold-hi));z-index:70}
+
+/* masthead */
+.masthead{position:fixed;top:0;left:0;right:0;z-index:55;display:flex;align-items:center;gap:24px;
+  padding:14px var(--pad);background:linear-gradient(180deg,rgba(8,8,10,.92),rgba(8,8,10,0));
+  backdrop-filter:blur(6px)}
+.mark{font-family:var(--display);font-weight:900;letter-spacing:.34em;font-size:13px;color:var(--gold);white-space:nowrap}
+.masthead nav{margin-left:auto;display:flex;gap:22px;flex-wrap:wrap}
+.masthead nav a{font-family:var(--mono);font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--mute);border:0}
+.masthead nav a:hover{color:var(--gold-hi)}
+.tc{font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:var(--gold-dim);white-space:nowrap}
+
+/* hero */
+.hero{position:relative;min-height:100vh;display:flex;flex-direction:column;justify-content:center;
+  padding:calc(var(--bar) + 60px) var(--pad) calc(var(--bar) + 40px);overflow:hidden}
+.hero::before,.hero::after{content:"";position:absolute;left:0;right:0;height:var(--bar);background:#000;z-index:3}
+.hero::before{top:0;border-bottom:1px solid var(--gold-faint)}
+.hero::after{bottom:0;border-top:1px solid var(--gold-faint)}
+.art{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:1;opacity:.26;
+  -webkit-mask-image:radial-gradient(ellipse at center,#000 30%,transparent 78%);
+  mask-image:radial-gradient(ellipse at center,#000 30%,transparent 78%)}
+.art pre{margin:0;font-family:var(--mono);font-size:clamp(5px,0.72vw,11px);line-height:1.12;color:var(--gold);
+  white-space:pre;transform:translateY(2vh)}
+.hero-in{position:relative;z-index:2;text-align:center;max-width:1100px;margin:0 auto;
+  background:radial-gradient(ellipse at center,rgba(8,8,10,.86) 0%,rgba(8,8,10,.55) 55%,rgba(8,8,10,0) 78%)}
+.eyebrow{font-family:var(--mono);font-size:11px;letter-spacing:.42em;text-transform:uppercase;color:var(--gold);margin:0 0 22px}
+h1.wordmark{font-family:var(--display);font-weight:900;font-size:clamp(34px,10.5vw,148px);line-height:.92;
+  letter-spacing:.04em;margin:0;text-transform:uppercase;
+  background:linear-gradient(180deg,#fff6df 0%,var(--gold-hi) 38%,var(--gold) 62%,#8b6a25 100%);
+  -webkit-background-clip:text;background-clip:text;color:transparent;
+  filter:drop-shadow(0 2px 30px rgba(200,162,74,.22))}
+.rule{width:min(420px,60vw);height:1px;margin:26px auto;background:linear-gradient(90deg,transparent,var(--gold),transparent)}
+.sub{font-family:var(--display);font-style:italic;font-size:clamp(18px,2.3vw,30px);color:var(--bone);margin:0 0 6px}
+.strip{margin:26px auto 0;display:flex;flex-wrap:wrap;justify-content:center;gap:10px 18px;
+  font-family:var(--mono);font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--mute)}
+.strip b{color:var(--gold);font-weight:500}
+.cue{position:absolute;bottom:calc(var(--bar) + 14px);left:50%;transform:translateX(-50%);z-index:4;
+  font-family:var(--mono);font-size:10px;letter-spacing:.3em;color:var(--gold-dim);text-transform:uppercase}
+
+/* chapters */
+section{padding:clamp(64px,11vh,140px) var(--pad);position:relative}
+.chapter{border-top:1px solid var(--gold-faint)}
+.chapter-head{max-width:1180px;margin:0 auto clamp(28px,5vh,56px)}
+.numeral{font-family:var(--display);font-weight:400;font-size:clamp(15px,1.5vw,20px);letter-spacing:.5em;color:var(--gold);text-transform:uppercase}
+.chapter h2{font-family:var(--display);font-weight:700;font-size:clamp(30px,5vw,68px);line-height:1.02;margin:.18em 0 .3em;letter-spacing:.01em}
+.placard{font-family:var(--mono);font-size:11px;letter-spacing:.24em;text-transform:uppercase;color:var(--mute)}
+.lede{max-width:1180px;margin:0 auto clamp(24px,4vh,44px);font-size:clamp(18px,1.5vw,23px);color:#d9d2c4;max-width:62ch;margin-left:0}
+.wrap{max-width:1180px;margin:0 auto}
+
+/* sermon */
+.sermon{background:linear-gradient(180deg,var(--ink) 0%,#0b0b0f 50%,var(--ink) 100%)}
+.sermon-in{max-width:760px;margin:0 auto}
+.sermon h2{font-family:var(--display);font-weight:700;font-size:clamp(30px,5.4vw,72px);line-height:1.02;margin:0 0 .5em;text-align:center}
+.sermon .lede{text-align:center;margin:0 auto 44px;color:var(--mute);font-style:italic}
+.verse{display:grid;grid-template-columns:56px 1fr;gap:20px;padding:22px 0;border-top:1px solid var(--gold-faint)}
+.verse:first-of-type{border-top:1px solid var(--gold-dim)}
+.verse .n{font-family:var(--display);font-style:italic;color:var(--gold);font-size:20px;line-height:1.5}
+.verse p{margin:0 0 14px}
+.verse p:last-child{margin-bottom:0}
+.verse em{color:var(--gold-hi);font-style:italic}
+.amen{text-align:center;margin-top:40px;font-family:var(--display);font-style:italic;font-size:clamp(20px,2.4vw,32px);color:var(--gold-hi)}
+.amen span{display:block;font-family:var(--mono);font-style:normal;font-size:11px;letter-spacing:.3em;color:var(--mute);text-transform:uppercase;margin-top:14px}
+
+/* diptych */
+.diptych{display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid var(--gold-faint);background:var(--panel)}
+.diptych>div{padding:clamp(22px,3vw,40px)}
+.diptych>div+div{border-left:1px solid var(--gold-faint)}
+.diptych h3{font-family:var(--display);font-size:clamp(20px,2.2vw,28px);margin:0 0 12px;font-weight:700}
+.diptych p{margin:0 0 12px;color:#d2cbbe}
+.diptych p:last-child{margin:0}
+
+/* tables */
+.table-wrap{overflow-x:auto;border:1px solid var(--gold-faint);background:var(--panel);margin:0 0 18px}
+table{border-collapse:collapse;width:100%;min-width:640px;font-size:15px}
+caption{caption-side:top;text-align:left;padding:16px 20px 6px;font-family:var(--mono);font-size:11px;
+  letter-spacing:.22em;text-transform:uppercase;color:var(--gold)}
+th,td{padding:11px 16px;text-align:left;border-bottom:1px solid rgba(200,162,74,.10)}
+thead th{font-family:var(--mono);font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--mute);
+  border-bottom:1px solid var(--gold-dim);font-weight:400}
+tbody tr:last-child td{border-bottom:0}
+tbody tr:hover{background:rgba(200,162,74,.045)}
+td.num,th.num{text-align:right;font-family:var(--mono);font-size:13.5px;white-space:nowrap}
+td.k{color:var(--bone)}
+.yes{color:var(--gold-hi);font-family:var(--mono);font-size:12px;letter-spacing:.1em}
+.no{color:var(--ember);font-family:var(--mono);font-size:12px;letter-spacing:.1em}
+.note{font-size:14px;color:var(--mute);margin:0 0 30px;max-width:78ch}
+
+/* plates */
+.plates{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:1px;background:var(--gold-faint);border:1px solid var(--gold-faint)}
+.plate{background:var(--ink2);padding:26px 26px 30px;transition:background .4s ease}
+.plate:hover{background:var(--panel2)}
+.plate .pn{font-family:var(--display);font-style:italic;color:var(--gold);font-size:19px}
+.plate h3{font-family:var(--display);font-size:22px;margin:6px 0 12px;font-weight:700;line-height:1.2}
+.plate p{margin:0;color:#cfc8ba;font-size:15.5px}
+.plate code,.verse code,td code{font-family:var(--mono);font-size:.88em;color:var(--gold-hi)}
+
+/* diagram */
+.figure{border:1px solid var(--gold-faint);background:
+  linear-gradient(180deg,rgba(200,162,74,.04),rgba(200,162,74,0)),var(--panel);padding:clamp(14px,2.4vw,30px)}
+.figure svg{width:100%;height:auto;display:block}
+.figure figcaption{padding:16px 6px 2px;font-family:var(--mono);font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--mute)}
+.steps{counter-reset:s;list-style:none;padding:0;margin:0;display:grid;gap:1px;background:var(--gold-faint);border:1px solid var(--gold-faint)}
+.steps li{counter-increment:s;background:var(--ink2);padding:18px 22px;display:grid;grid-template-columns:44px 1fr;gap:14px;align-items:start}
+.steps li::before{content:counter(s,upper-roman);font-family:var(--display);font-style:italic;color:var(--gold);font-size:19px}
+.steps b{font-weight:600;color:var(--bone)}
+.steps span{color:#cfc8ba}
+
+/* limits */
+.limits{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:1px;
+  background:var(--gold-faint);border:1px solid var(--gold-faint)}
+.limits li{background:var(--ink2);padding:20px 22px;color:#cfc8ba;font-size:15.5px}
+.limits li b{display:block;font-family:var(--mono);font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--gold);margin-bottom:8px;font-weight:400}
+
+/* chess */
+.chess{background-image:
+  linear-gradient(45deg,rgba(200,162,74,.045) 25%,transparent 25%,transparent 75%,rgba(200,162,74,.045) 75%),
+  linear-gradient(45deg,rgba(200,162,74,.045) 25%,transparent 25%,transparent 75%,rgba(200,162,74,.045) 75%);
+  background-size:64px 64px;background-position:0 0,32px 32px}
+
+/* colophon */
+.colophon{background:#050507;border-top:1px solid var(--gold-faint)}
+.swatches{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin:0 0 34px}
+.sw{border:1px solid var(--gold-faint);padding:12px}
+.sw i{display:block;height:46px;margin-bottom:10px}
+.sw b{font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:var(--bone);font-weight:500;display:block}
+.sw span{font-family:var(--mono);font-size:10.5px;color:var(--mute);letter-spacing:.1em}
+.specimens{display:grid;gap:18px;margin:0 0 34px;border-top:1px solid var(--gold-faint);padding-top:22px}
+.spec{display:grid;grid-template-columns:150px 1fr;gap:18px;align-items:baseline}
+.spec small{font-family:var(--mono);font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--mute)}
+.s1{font-family:var(--display);font-weight:900;font-size:34px;letter-spacing:.06em;color:var(--gold-hi)}
+.s2{font-family:var(--serif);font-size:19px;color:var(--bone)}
+.s3{font-family:var(--mono);font-size:13px;color:var(--gold);letter-spacing:.08em}
+.links{display:flex;flex-wrap:wrap;gap:10px 26px;margin:0 0 26px;padding:0;list-style:none}
+.links a{font-family:var(--mono);font-size:11.5px;letter-spacing:.16em;text-transform:uppercase}
+.fine{color:var(--mute);font-size:13.5px;max-width:76ch;margin:0}
+
+.reveal{opacity:0;transform:translateY(20px);transition:opacity .9s cubic-bezier(.2,.7,.2,1),transform .9s cubic-bezier(.2,.7,.2,1)}
+.reveal.in{opacity:1;transform:none}
+
+@media (max-width:900px){
+  .diptych{grid-template-columns:1fr}
+  .diptych>div+div{border-left:0;border-top:1px solid var(--gold-faint)}
+  .masthead nav{display:none}
+  .spec{grid-template-columns:1fr;gap:4px}
+}
+@media (max-width:560px){ .verse{grid-template-columns:34px 1fr;gap:12px} .tc{display:none} }
+@media (prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto}
+  .reveal{opacity:1;transform:none;transition:none}
+}
+</style>
+</head>
+<body>
+<div class="grain" aria-hidden="true"></div>
+<div class="progress" id="progress" aria-hidden="true"></div>
+
+<header class="masthead">
+  <span class="mark">HYPERBIONIC</span>
+  <nav>
+    <a href="#sermon">Sermon</a>
+    <a href="#refusals">I · Refusals</a>
+    <a href="#symbiosis">II · Symbiosis</a>
+    <a href="#engine">III · Engine</a>
+    <a href="#evidence">IV · Evidence</a>
+    <a href="#limits">V · Limits</a>
+  </nav>
+  <span class="tc" id="tc">TC 00:00:00:00</span>
+</header>
+
+<div class="hero">
+  <div class="art" aria-hidden="true"><pre>
+
+
+                 _________    \
+            /   /         \    \
+           /   /    __\__  \    \____             ______ _______  ____
+          /   /   \ \    \  \               /\
+         /   /      /    /   \_________/\  /  \  _________________     \
+        /   /      /    /                \/    \/                 \     \
+       /   /      /    /\______   _ ___/\\____ ___/\\____ ___/\\___\     \
+          /      /      \\_    / / \\_        \\_        \\_      \ \     \
+     /   /     /          /   / /    /          /    __    /      / /\       'execve
+    /   /     /    __    /   / /    /    __    /    __/   /    __/ / /      'openat2
+   /   /     /      //  /   /      /      //  /   _____  /    /     /      'faccessat2
+  /   /     /      //  /          /    _ /   /   ____   /    /     /      'linkat
+ /   /     /      //  /          /          /        \ /    /     /      'io_uring
+/   /    _/      /  _/          /         _/         _/    /     /      'shmget
+\  /     \  __   \_ \  ____    /    _____ \  _______ \  __ \    /
+   \      \/    \/   \/ ___   /      /     \/\_____   \/       /    ______ _____
+    \                  /     /      /                         /                 \
+   \ \           |     \____ \_____/        |                /                   \
+    \ \          |                          |               /_____________
+     \ \         :                          :                             \
+      \ \        .          __\__     ____  .                      ____    \        \
+         \                \ \    \  /    /                       /    /     \        \
+        \ \                 /    /  \___/                        \___/       \        \
+         \ \__________     /    /                                             \        \
+          \          /    /    /\______ ___/\\____ ___/\\____ ______ ____/\\___\
+           \____    /    /      \\_    \\_        \\_        \\_    \\_        \\\       \
+                   /   /          /      /          /          /      /    ____/ \       /
+                  /   /    __    /      /    __    /    __    /      /    /    _//      /
+                 /   /      //  /      /      //  /      //  /      /    /      /      /
+                /   /    _ /   /      /    _ /   /      //  /      /    /__    /      /
+               /   /          /      /          /      //  /      /         / //     /
+              /  _/         _/     _/         _/      /  _/     _/         / //     /
+              \  \  _______ \  ___ \  _______ \  __   \_ \  ___ \  ________ //     /
+               \  \/\_____   \/\_   \/\_____   \/    \/   \/\_   \/\______ /
+                \__________________/\__________________/\_________________/      /
+                  ____ ____  _______ ________ ____  _______ ________ ____  _____/
+                          |                    |                      :
+                          :                    |                      .
+                          .                    :
+                                               .
+</pre></div>
+  <div class="hero-in">
+    <p class="eyebrow">A heist in one process</p>
+    <h1 class="wordmark">Hyperbionic</h1>
+    <div class="rule"></div>
+    <p class="sub">Android runtime. Linux syscalls. Run anything.</p>
+    <p class="strip"><span><b>stock arm64</b></span><span>no root</span><span>no vm</span><span>no emulator</span><span><b>8% overhead or bust</b></span></p>
+  </div>
+  <span class="cue">Scroll</span>
+</div>
+
+<section class="sermon" id="sermon">
+  <div class="sermon-in">
+    <p class="numeral" style="text-align:center">Prologue</p>
+    <h2>A sermon for the phone in your pocket</h2>
+    <p class="lede">On why anyone would spend a year making an ordinary Android app answer Linux system calls.</p>
+
+    <div class="verse reveal"><span class="n">i</span><div>
+      <p>In the beginning there was the machine, and it was yours. You paid for it. You carry it. It holds more memory than the computers that put people on the moon, and it is, by a wide margin, the most capable computer you will ever own.</p>
+    </div></div>
+
+    <div class="verse reveal"><span class="n">ii</span><div>
+      <p><em>And it will not run what you choose.</em></p>
+    </div></div>
+
+    <div class="verse reveal"><span class="n">iii</span><div>
+      <p>It will not give you a shell. It will not give you <code>/bin</code>. It will not let you link two files together — Android refuses hard links to apps. It will not let you install a compiler, or a package manager, or a language runtime that was not written for it. The phone is a museum and you are a visitor. You may look. You may not touch.</p>
+    </div></div>
+
+    <div class="verse reveal"><span class="n">iv</span><div>
+      <p>Every door out of the garden is guarded. <em>Root</em>, and the sandbox, the verified boot and the warranty leave together. <em>A virtual machine</em>, and you pay for a second kernel and a second scheduler before your program says hello. <em>An emulator</em>, and you pay to translate instructions for a processor the phone already has.</p>
+    </div></div>
+
+    <div class="verse reveal"><span class="n">v</span><div>
+      <p>There is a fourth way, and it is quiet. <em>Stop asking permission.</em></p>
+    </div></div>
+
+    <div class="verse reveal"><span class="n">vi</span><div>
+      <p>The kernel of that phone will execute any ARM64 instruction you hand it. Its one rule is that a program may not see what it is not. Hyperbionic does not break the rule. It makes the guest and the host one organism: the Linux program believes it is on Linux, the Android process believes it is an ordinary app, and both are telling the truth. Nothing is emulated. Nothing is virtualised. Two bodies, one process, one CPU.</p>
+    </div></div>
+
+    <div class="verse reveal"><span class="n">vii</span><div>
+      <p>It is not finished, and it does not pretend to be. Compute is inside the budget. File walks and child launches are not, on either route. The numbers are in chapter four, and so are the failures.</p>
+    </div></div>
+
+    <p class="amen reveal">Amen, and then the work.<span>Chapter one</span></p>
+  </div>
+</section>
+
+<section class="chapter chess" id="refusals">
+  <div class="chapter-head reveal">
+    <p class="numeral">Chapter I</p>
+    <h2>The refusals</h2>
+    <p class="placard">Plate I — what the phone withholds, and what each workaround costs</p>
+  </div>
+  <div class="wrap">
+    <div class="table-wrap reveal">
+      <table>
+        <caption>The four doors and the one that is not a door</caption>
+        <thead><tr><th>What is withheld</th><th>What the workaround costs</th></tr></thead>
+        <tbody>
+          <tr><td class="k">Root</td><td>Every door opens, including the ones that were protecting you. The sandbox, the verified boot and the warranty leave together.</td></tr>
+          <tr><td class="k">A virtual machine</td><td>A second kernel, a second memory, a second scheduler. The budget here is 8% overhead; a VM spends more than that before your program prints its first line.</td></tr>
+          <tr><td class="k">A CPU emulator</td><td>Translation for instructions the phone already executes natively.</td></tr>
+          <tr><td class="k">Hard links</td><td>Android refuses them to apps. Git writes its objects by linking; emulating one link per object made a 2,404-file commit 41% slower than native. Renaming instead took 5%.</td></tr>
+          <tr><td class="k">A Linux userspace</td><td>No interpreter, no distribution libraries, no Linux paths. A program that needs them does not start at all.</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note reveal">Hyperbionic takes none of the four doors. It is an ordinary app on a stock phone: no special grants, no root, no privileged VM, no instruction translation, no remote execution.</p>
+  </div>
+</section>
+
+<section class="chapter" id="symbiosis">
+  <div class="chapter-head reveal">
+    <p class="numeral">Chapter II</p>
+    <h2>The symbiosis</h2>
+    <p class="placard">Plate II — one Android body, one Linux guest, one process</p>
+  </div>
+  <div class="wrap">
+    <figure class="figure reveal">
+      <svg viewBox="0 0 1000 470" role="img" aria-label="Architecture: an Android app service calls a C job API, which routes a job either directly or through the Linux engine to a guest process tree, with a workspace generation and a job journal beneath.">
+        <defs>
+          <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0 0 L10 5 L0 10 z" fill="#c8a24a"/>
+          </marker>
+        </defs>
+        <g font-family="JetBrains Mono, monospace" font-size="12" fill="#9a9287" letter-spacing="1.6">
+          <text x="40" y="42">THE HOST BODY</text>
+          <text x="330" y="42">THE NERVE</text>
+          <text x="620" y="42">THE TWO ROUTES</text>
+          <text x="840" y="42">THE GUEST</text>
+        </g>
+        <g fill="none" stroke="#c8a24a" stroke-width="1.1">
+          <rect x="40" y="70" width="220" height="150"/>
+          <rect x="330" y="70" width="220" height="150"/>
+          <rect x="620" y="70" width="180" height="66"/>
+          <rect x="620" y="154" width="180" height="66"/>
+          <rect x="830" y="70" width="140" height="150"/>
+          <rect x="40" y="290" width="460" height="130"/>
+          <rect x="560" y="290" width="410" height="130"/>
+        </g>
+        <g font-family="Bodoni Moda, Georgia, serif" font-size="19" fill="#efe9dc" font-weight="700">
+          <text x="60" y="106">Android app</text>
+          <text x="350" y="106">Host · C job API</text>
+          <text x="638" y="106">HB_DIRECT</text>
+          <text x="638" y="190">HB_LINUX</text>
+          <text x="848" y="106">Process</text>
+          <text x="848" y="130">tree</text>
+          <text x="60" y="326">Workspace generation</text>
+          <text x="580" y="326">Job journal</text>
+        </g>
+        <g font-family="Spectral, Georgia, serif" font-size="14.5" fill="#cfc8ba">
+          <text x="60" y="132">private service, app UID,</text>
+          <text x="60" y="154">no exported component,</text>
+          <text x="60" y="176">no permissions</text>
+          <text x="350" y="132">hb_start · hb_poll</text>
+          <text x="350" y="154">hb_cancel · hb_wait</text>
+          <text x="350" y="176">hb_close</text>
+          <text x="638" y="128">packaged Android</text>
+          <text x="638" y="212">one TAWC workspace</text>
+          <text x="848" y="160">ARM64 on the</text>
+          <text x="848" y="182">phone CPU</text>
+          <text x="60" y="352">rootfs/ and its sibling tawcroot/</text>
+          <text x="60" y="376">link store · staged, published by rename</text>
+          <text x="60" y="400">never bound to two generations</text>
+          <text x="580" y="352">two checksummed 4 KiB pages</text>
+          <text x="580" y="376">a torn write leaves the other readable</text>
+          <text x="580" y="400">uncertain state quarantines the workspace</text>
+        </g>
+        <g stroke="#c8a24a" stroke-width="1.2" fill="none" marker-end="url(#arrow)">
+          <path d="M260 145 L326 145"/>
+          <path d="M550 110 L616 104"/>
+          <path d="M550 180 L616 188"/>
+          <path d="M800 104 L826 130"/>
+          <path d="M800 188 L826 160"/>
+        </g>
+        <g stroke="#c8a24a" stroke-width="1" stroke-dasharray="3 5" fill="none">
+          <path d="M150 220 L150 286"/>
+          <path d="M440 220 L440 286"/>
+          <path d="M765 220 L765 286"/>
+        </g>
+        <g font-family="JetBrains Mono, monospace" font-size="11" fill="#c8a24a" letter-spacing="1.4">
+          <text x="150" y="258" text-anchor="middle">lease</text>
+          <text x="440" y="258" text-anchor="middle">route</text>
+          <text x="765" y="258" text-anchor="middle">records</text>
+        </g>
+      </svg>
+      <figcaption>Plate II — the host never becomes a guest, and the guest never leaves the process</figcaption>
+    </figure>
+
+    <div class="diptych reveal" style="margin-top:28px">
+      <div>
+        <h3>Two routes, chosen once</h3>
+        <p>An Android-compatible program is launched directly. A program that needs a Linux interpreter, distribution libraries, Linux paths or emulated links gets one workspace for its whole process tree. The route is selected once, before anything is mutated, and never retried under a different engine after side effects.</p>
+        <p>Nothing from a guest libc enters the Android process, and the app asks for no permissions at all.</p>
+      </div>
+      <div>
+        <h3>One job, start to finish</h3>
+        <ol class="steps" style="border:0;background:none;gap:0">
+          <li><span><b>Validate</b> the manifest against measured device capability.</span></li>
+          <li><span><b>Lease</b> the workspace generation.</span></li>
+          <li><span><b>Start</b> the process group and take the capture pipes.</span></li>
+          <li><span><b>Supervise</b> with a deadline; cancellation escalates after a bounded grace.</span></li>
+          <li><span><b>Reap</b> with a single owner, then <b>release</b>.</span></li>
+        </ol>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="chapter" id="engine">
+  <div class="chapter-head reveal">
+    <p class="numeral">Chapter III</p>
+    <h2>The engine</h2>
+    <p class="placard">Plate III — five ways to answer one system call</p>
+  </div>
+  <div class="wrap">
+    <p class="lede reveal">A Linux program asks the kernel for something it cannot be given. Upstream stops the program at every such call. The engine here answers most of them without stopping at all.</p>
+    <div class="plates reveal">
+      <article class="plate"><p class="pn">i</p><h3>Without a stop</h3><p>The engine keeps a patched copy of the dynamic loader, libc and each static program beside the image, in <code>&lt;store&gt;.shim/</code>. In the copy, the instructions that enter the kernel for the calls the engine answers jump to the engine instead. The originals are never written to.</p></article>
+      <article class="plate"><p class="pn">ii</p><h3>From memory</h3><p>A table shared by every process of a session maps a guest directory to the real one, so a path is walked once. Renaming, linking or removing a name drops the entries that contain it.</p></article>
+      <article class="plate"><p class="pn">iii</p><h3>In fewer steps</h3><p>Paths go to the kernel relative to the working directory or the open directory where that is shorter. A new program starts by handing the engine's state on through inherited files and memory, instead of building it again.</p></article>
+      <article class="plate"><p class="pn">iv</p><h3>Emulated hard links, only where there are any</h3><p>Android refuses hard links to apps, so the engine keeps linked files in a store and puts special symlinks in their place. A bitmap of the store's files tells it which open files need their link count corrected. Before, it asked the kernel about every ordinary file.</p></article>
+      <article class="plate"><p class="pn">v</p><h3>With a stop</h3><p>Anything unusual still takes upstream's route, and every shortcut falls back to it when it is unsure. The fallback is the reason the fast paths are allowed to exist.</p></article>
+    </div>
+    <p class="note reveal" style="margin-top:26px">1,104 tests run against the engine in a Linux VM — upstream's, some adapted, and new ones for the parts above. All pass. On the Pixel, 1,093 of 1,102 upstream tests pass; the other nine check shared memory and fail there with the unchanged engine too.</p>
+  </div>
+</section>
+
+<section class="chapter" id="evidence">
+  <div class="chapter-head reveal">
+    <p class="numeral">Chapter IV</p>
+    <h2>The evidence</h2>
+    <p class="placard">Plate IV — a physical Pixel 11 Pro XL, Android 17, 60 alternating pairs per workload</p>
+  </div>
+  <div class="wrap">
+    <p class="lede reveal">The gate is strict and applied twice: both the median and the nearest-rank p95 must stay within 8% to hit the target and within 10% to pass. A workflow that misses either fails.</p>
+
+    <div class="table-wrap reveal">
+      <table>
+        <caption>In the app on the phone · 27 December build, and its repeat</caption>
+        <thead><tr><th>Route and workload</th><th class="num">Median ms, native → managed</th><th class="num">Overhead</th><th class="num">Repeat</th><th>Within 10%</th></tr></thead>
+        <tbody>
+          <tr><td class="k">Direct, 256 files</td><td class="num">8.45 → 10.77</td><td class="num">+27.4%</td><td class="num">+24.1%</td><td class="no">No</td></tr>
+          <tr><td class="k">Direct, eight children</td><td class="num">13.09 → 14.87</td><td class="num">+13.5%</td><td class="num">+16.1%</td><td class="no">No</td></tr>
+          <tr><td class="k">Direct, compute</td><td class="num">123.80 → 126.03</td><td class="num">+1.8%</td><td class="num">+0.9%</td><td class="yes">Yes</td></tr>
+          <tr><td class="k">Linux, 256 files</td><td class="num">9.29 → 12.97</td><td class="num">+39.6%</td><td class="num">+37.8%</td><td class="no">No</td></tr>
+          <tr><td class="k">Linux, eight children</td><td class="num">12.00 → 22.71</td><td class="num">+89.4%</td><td class="num">+96.5%</td><td class="no">No</td></tr>
+          <tr><td class="k">Linux, compute</td><td class="num">123.32 → 126.93</td><td class="num">+2.9%</td><td class="num">+1.3%</td><td class="yes">Yes</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note reveal">About 2 ms of every managed job was the wait for its record to reach storage. Since then only the first of several jobs waits for that; the change has run in the app but has not been timed. It should bring the direct jobs near the limit. It cannot bring the Linux children there.</p>
+
+    <div class="table-wrap reveal">
+      <table>
+        <caption>In a Linux VM · the engine against a plain chroot into the same files</caption>
+        <thead><tr><th>Job</th><th class="num">Median ms, native → engine</th><th class="num">Overhead</th><th class="num">p95</th><th>Within 10%</th></tr></thead>
+        <tbody>
+          <tr><td class="k">configure of GNU hello</td><td class="num">3,690 → 3,957</td><td class="num">+7.2%</td><td class="num">+1.6%</td><td class="yes">Yes</td></tr>
+          <tr><td class="k">cJSON with CMake and Ninja</td><td class="num">1,879 → 1,939</td><td class="num">+3.2%</td><td class="num">+1.8%</td><td class="yes">Yes</td></tr>
+          <tr><td class="k">zlib, configure and make</td><td class="num">2,520 → 2,559</td><td class="num">+1.6%</td><td class="num">−1.8%</td><td class="yes">Yes</td></tr>
+          <tr><td class="k">Lua with make</td><td class="num">2,604 → 2,636</td><td class="num">+1.2%</td><td class="num">−4.1%</td><td class="yes">Yes</td></tr>
+          <tr><td class="k">Copy 2,404 files, git add, commit</td><td class="num">283 → 303</td><td class="num">+6.8%</td><td class="num">+6.1%</td><td class="yes">Yes</td></tr>
+          <tr><td class="k">Python importing five large modules</td><td class="num">30.5 → 32.1</td><td class="num">+5.4%</td><td class="num">+8.7%</td><td class="yes">Yes</td></tr>
+          <tr><td class="k">git status on that repository</td><td class="num">2.0 → 2.9</td><td class="num">+41.3%</td><td class="num">+42.6%</td><td class="no">No</td></tr>
+          <tr><td class="k">200 mkdir from a shell loop</td><td class="num">34.3 → 42.8</td><td class="num">+24.7%</td><td class="num">+22.7%</td><td class="no">No</td></tr>
+          <tr><td class="k">200 true from a shell loop</td><td class="num">19.1 → 23.7</td><td class="num">+24.3%</td><td class="num">+24.8%</td><td class="no">No</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note reveal">Real builds are inside the cap. Work made only of tiny commands is not: a program that does nothing costs about 23 µs more to start than its native 95 µs, and that is the cost of loading the engine again in every new program.</p>
+
+    <div class="table-wrap reveal">
+      <table>
+        <caption>Real programs, built and run on the phone · single observations, no speed rating</caption>
+        <thead><tr><th>Input</th><th>What it did on the Pixel</th><th class="num">Elapsed</th></tr></thead>
+        <tbody>
+          <tr><td class="k">Node.js 26.15.1</td><td>Compiled and loaded a native addon, installed an offline npm package, launched itself, checked hard-link identity</td><td class="num">4.22 s</td></tr>
+          <tr><td class="k">CPython 3.15.3</td><td>Compiled a native extension, assembled and installed its wheel offline, imported it in isolated mode</td><td class="num">8.46 s</td></tr>
+          <tr><td class="k">Go 1.27.5</td><td>Built and ran a pure Go program across eight goroutines, then a cgo program with a SQLite transaction</td><td class="num">14.38 s · 3.14 s</td></tr>
+          <tr><td class="k">SQLite 3.55.0</td><td>Built the amalgamation, CLI and loadable extension, relinked one object and reopened the stored query</td><td class="num">6.18 s · 1.63 s</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="note reveal">A stock phone cannot run the same Linux programs without the engine, so there is nothing to compare these builds against. They are correctness results, not speed results.</p>
+  </div>
+</section>
+
+<section class="chapter" id="limits">
+  <div class="chapter-head reveal">
+    <p class="numeral">Chapter V</p>
+    <h2>The limits</h2>
+    <p class="placard">Plate V — where the symbiosis is not exact</p>
+  </div>
+  <div class="wrap">
+    <ul class="limits reveal">
+      <li><b>Outside edits</b>A session does not see that something other than its own processes replaced a directory with a link. Start a new session after editing the image from outside.</li>
+      <li><b>Crossed directories</b><code>a/../b</code> works even if <code>a</code> was made unreadable after it was first used.</li>
+      <li><b>Names in /proc</b><code>/proc/self/maps</code> names the patched copy of libc and the loader.</li>
+      <li><b>Backtraces</b>Traces through the engine's entry code stop there; it has no unwind records.</li>
+      <li><b>Static programs</b>They are patched from their second start on. Go programs are left alone, so their calls still stop.</li>
+      <li><b>Bad pointers</b>A program that unmaps memory without libc and passes that address as a path gets SIGSEGV where Linux reports EFAULT.</li>
+      <li><b>Working directory</b>If one thread changes it at the very moment another starts a program with vfork, the child may resolve a relative path against the old one.</li>
+      <li><b>Live sessions</b>Do not delete <code>&lt;store&gt;.cache</code> or <code>&lt;store&gt;.shim</code> while a session runs.</li>
+      <li><b>Durability</b>Power-loss durability is open. A restart inside the 250 ms sync window can quarantine a workspace whose files are fine, and there is no automatic repair, migration, export or garbage collection.</li>
+      <li><b>The Linux route</b>It stays experimental and outside the performance-qualified set. The 8% target and 10% ceiling are not met for file walks and child launches.</li>
+      <li><b>Shared device</b>A second benchmark session reported using the same Pixel during the final runs. An exclusive repeat is required before attributing the misses to the app alone.</li>
+      <li><b>Scope</b>Only trusted programs are in scope. Workloads share the app UID and can modify its private data; the Linux environment is compatibility, not a security boundary.</li>
+    </ul>
+  </div>
+</section>
+
+<footer class="colophon">
+  <div class="wrap" style="padding:clamp(48px,8vh,96px) 0">
+    <p class="numeral">Colophon</p>
+    <h2 style="font-family:var(--display);font-size:clamp(24px,3vw,40px);margin:.3em 0 1.2em">The design system</h2>
+
+    <div class="swatches">
+      <div class="sw"><i style="background:#08080a;border:1px solid #1b1b22"></i><b>Ink</b><span>#08080a</span></div>
+      <div class="sw"><i style="background:#c8a24a"></i><b>Gold</b><span>#c8a24a</span></div>
+      <div class="sw"><i style="background:#e9d3a0"></i><b>Champagne</b><span>#e9d3a0</span></div>
+      <div class="sw"><i style="background:#b8792a"></i><b>Amber</b><span>#b8792a</span></div>
+      <div class="sw"><i style="background:#c9524a"></i><b>Ember</b><span>#c9524a</span></div>
+      <div class="sw"><i style="background:#efe9dc"></i><b>Bone</b><span>#efe9dc</span></div>
+    </div>
+
+    <div class="specimens">
+      <div class="spec"><small>Display</small><div class="s1">Bodoni Moda</div></div>
+      <div class="spec"><small>Text</small><div class="s2">Spectral — a serif that stays legible on a dark room's screen.</div></div>
+      <div class="spec"><small>Labels</small><div class="s3">JetBrains Mono · PLATE IV · TC 00:00:00:00</div></div>
+    </div>
+
+    <ul class="links">
+      <li><a href="https://github.com/rpmred/hyperbionic">Repository</a></li>
+      <li><a href="https://github.com/rpmred/hyperbionic/blob/main/docs/implementation.md">Build and run</a></li>
+      <li><a href="https://github.com/rpmred/hyperbionic/blob/main/docs/engine.md">The engine</a></li>
+      <li><a href="https://github.com/rpmred/hyperbionic/blob/main/docs/performance.md">Where the time goes</a></li>
+      <li><a href="https://github.com/rpmred/hyperbionic/blob/main/docs/qualification.md">Qualification</a></li>
+      <li><a href="https://github.com/rpmred/hyperbionic/blob/main/docs/next-steps.md">Next steps</a></li>
+      <li><a href="https://github.com/rpmred/hyperbionic/blob/main/SOLUTION.md">Engineering plan</a></li>
+      <li><a href="https://github.com/rpmred/hyperbionic/blob/main/COVERAGE.md">121-issue map</a></li>
+    </ul>
+
+    <p class="fine">The film language is an original design: letterboxed frames, split-screen diptychs, gold hairlines, plate captions and a chessboard field. No film stills, no actor likenesses, no third-party imagery. Every number on this page is taken from the repository's own documents; the repository has no licence file.</p>
+  </div>
+</footer>
+
+<script>
+(function(){
+  var reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var items = document.querySelectorAll('.reveal');
+  if (reduce || !('IntersectionObserver' in window)) {
+    for (var i = 0; i < items.length; i++) items[i].classList.add('in');
+  } else {
+    var io = new IntersectionObserver(function(entries){
+      entries.forEach(function(e){
+        if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+      });
+    }, { rootMargin: '0px 0px -8% 0px', threshold: 0.08 });
+    for (var j = 0; j < items.length; j++) io.observe(items[j]);
+  }
+
+  var bar = document.getElementById('progress');
+  var tc = document.getElementById('tc');
+  function pad(n){ return (n < 10 ? '0' : '') + n; }
+  function onScroll(){
+    var h = document.documentElement;
+    var max = h.scrollHeight - h.clientHeight;
+    var p = max > 0 ? h.scrollTop / max : 0;
+    bar.style.width = (p * 100).toFixed(2) + '%';
+  }
+  window.addEventListener('scroll', onScroll, { passive: true });
+  onScroll();
+
+  if (!reduce && tc) {
+    var start = Date.now();
+    setInterval(function(){
+      var ms = Date.now() - start;
+      var f = Math.floor(ms / (1000 / 24));
+      var s = Math.floor(f / 24), fr = f % 24;
+      var m = Math.floor(s / 60), sec = s % 60;
+      tc.textContent = 'TC ' + pad(m) + ':' + pad(sec) + ':' + pad(fr);
+    }, 1000 / 24);
+  }
+})();
+</script>
+</body>
+</html>
