@@ -1,6 +1,7 @@
 """Host side of the private, debuggable workspace experiment."""
 
 import argparse
+import contextlib
 import hashlib
 import io
 import json
@@ -80,18 +81,33 @@ def archive(request, source=None):
     return output.getvalue()
 
 
+def retryable(error):
+    # A missing job or generation (44), conflicting request (42), and
+    # failed log snapshot (75) are not transport outages.
+    return isinstance(error, sp.TimeoutExpired) or error.returncode in (1, 255)
+
+
 class Client:
-    def __init__(self, serial, reconnect=180):
+    def __init__(self, serial, reconnect=None, session=""):
+        if len(session) > 32:
+            raise ValueError("session name too long")
+        self.files = "files/s-" + identifier(session) if session else "files"
+        self.instrument_args = f"-e session {session} " if session else ""
         self.reconnect = reconnect
+        key = hashlib.sha256(json.dumps([serial, session]).encode()).hexdigest()
+        self.cache = build.ROOT / ".cache" / "observations" / key
         self.adb = ["adb", "-s", serial]
         # A second host can attach without the original APK or build directory.
-        self.prefix = """
-        generation=$(cat files/active) || exit 44
+        self.prefix = (
+            f"cd {self.files} || exit 44; "
+            + """
+        generation=$(cat active) || exit 44
         case "$generation" in g-*) ;; *) exit 44 ;; esac
         case "${generation#g-}" in *[!0-9a-f]*) exit 44 ;; esac
         test "${#generation}" -eq 66 || exit 44
-        cd "files/$generation/rootfs/work/.jobs" || exit 44
+        cd "$generation/rootfs/work/.jobs" || exit 44
         """
+        )
 
     def shell(self, script, data=b"", jobs=True, timeout=None):
         cmd = shlex.join(
@@ -105,10 +121,12 @@ class Client:
         return (
             self.shell(
                 f"""
-        state=$(cat files/worker 2>/dev/null || echo stopped)
+        state=$(cat {self.files}/worker 2>/dev/null || echo stopped)
         case "$state" in
           ready*) if test "$state" != "ready $(pidof {PKG})"; then state=interrupted; fi ;;
+          recovering*) if test "$state" != "recovering $(pidof {PKG}:recovery)"; then state=interrupted; fi ;;
         esac
+        if test "$state" = interrupted && test -f {self.files}/scheduled; then state=pending; fi
         echo "$state"
         """,
                 jobs=False,
@@ -153,20 +171,73 @@ class Client:
         """,
             timeout=30,
         )
-        status, progress = map(json.loads, raw.splitlines())
+        record, separator, snapshot = raw.partition(b"\n")
+        if not separator:
+            raise ValueError("incomplete job record")
+        status = json.loads(record.decode("utf-8"))
+        # The heartbeat can be torn by a reboot even when the durable claim
+        # and worker identity remain readable. Never infer success from it.
+        try:
+            progress = json.loads(snapshot.decode("utf-8"))
+        except ValueError:
+            progress = None
+        if not isinstance(progress, dict):
+            progress = None
+            status["progressError"] = "unreadable heartbeat"
         status.setdefault("id", job)
         if progress:
             status["progress"] = progress
         if status["state"] in ("queued", "running"):
             state = self.worker()
-            if not state.startswith("ready ") or (
+            if state.startswith("recovering ") or state in ("starting", "pending"):
+                status.update(state="recovering", worker=state)
+            elif not state.startswith("ready ") or (
                 "workerPid" in status and state != f"ready {status['workerPid']}"
             ):
                 status.update(
                     state="interrupted" if status["state"] == "running" else "offline",
                     worker=state,
                 )
+        self.remember(job, status)
         return status
+
+    def remember(self, job, status):
+        # Never cache stdout, stderr, arguments or project files.
+        fields = (
+            "state",
+            "startedMs",
+            "finishedMs",
+            "timeoutSeconds",
+            "image",
+            "workerPid",
+            "attempt",
+            "progress",
+        )
+        snapshot = {k: status[k] for k in fields if k in status}
+        snapshot["observedMs"] = time.time_ns() // 1000000
+        tmp = self.cache / ("." + uuid.uuid4().hex)
+        try:
+            self.cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+            tmp.write_text(json.dumps(snapshot))
+            tmp.replace(self.cache / job)
+        except OSError:
+            # Cache availability must not affect observation of a live job.
+            with contextlib.suppress(OSError):
+                tmp.unlink(missing_ok=True)
+
+    def disconnected(self, job):
+        result = {"id": identifier(job), "state": "disconnected"}
+        with contextlib.suppress(OSError, ValueError):
+            result["lastKnown"] = json.loads((self.cache / job).read_text())
+        return result
+
+    def snapshot(self, job):
+        try:
+            return self.status(job)
+        except (sp.TimeoutExpired, sp.CalledProcessError) as error:
+            if not retryable(error):
+                raise
+            return self.disconnected(job)
 
     def log(self, job, offset):
         identifier(job)
@@ -199,6 +270,7 @@ class Client:
     def observe(self, job, read):
         """Retry reads only. A missing transport never triggers a new submission."""
         deadline = None
+        delay = 2
         while True:
             try:
                 result = read()
@@ -206,18 +278,22 @@ class Client:
                     print(f"{job}: reconnected", file=sys.stderr)
                 return result
             except (sp.TimeoutExpired, sp.CalledProcessError) as error:
-                if isinstance(
-                    error, sp.CalledProcessError
-                ) and error.returncode not in (1, 255):
+                if not retryable(error):
                     raise
                 if deadline is None:
-                    deadline = time.monotonic() + self.reconnect
-                    print(f"{job}: ADB read failed, reconnecting", file=sys.stderr)
-                if time.monotonic() >= deadline:
+                    deadline = time.monotonic() + (
+                        float("inf") if self.reconnect is None else self.reconnect
+                    )
+                    print(
+                        json.dumps(self.disconnected(job)), file=sys.stderr, flush=True
+                    )
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
                     raise SystemExit(
                         f"Cannot observe {job}. Reattach with wait {job}. Job state unknown."
                     ) from error
-                time.sleep(2)
+                time.sleep(min(delay, remaining))
+                delay = min(delay * 2, 30)
                 serial = self.adb[-1]
                 if re.fullmatch(r"(?:[0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]{1,5}", serial):
                     try:
@@ -246,7 +322,7 @@ class Client:
         next_update = 0
         while True:
             status = self.observe(job, lambda: self.status(job))
-            done = status["state"] not in ("queued", "running")
+            done = status["state"] not in ("queued", "running", "recovering")
             if follow and (
                 done or status.get("progress", {}).get("logEnd", offset + 1) > offset
             ):
@@ -278,6 +354,9 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--serial")
     parser.add_argument(
+        "--session", default="", help="separate named Workbench storage"
+    )
+    parser.add_argument(
         "--lab-apk", type=Path, help="build against this signed lab image"
     )
     parser.add_argument("--id", default=uuid.uuid4().hex)
@@ -286,8 +365,7 @@ def main():
     parser.add_argument(
         "--reconnect",
         type=int,
-        default=180,
-        help="ADB reconnect window in seconds for observation",
+        help="ADB reconnect window in seconds (default: keep observing)",
     )
     parser.add_argument("--offset", type=int, default=0)
     parser.add_argument(
@@ -318,8 +396,16 @@ def main():
         return package(args.lab_apk)
     if not args.serial:
         parser.error("--serial required")
-    c = Client(args.serial, args.reconnect)
+    c = Client(args.serial, args.reconnect, args.session)
+    if action == "start" and c.worker().startswith("recovering "):
+        raise RuntimeError(
+            "wait for the recovering worker before starting or reinstalling"
+        )
     if action == "install":
+        if sp.run(
+            c.adb + ["shell", "pm", "path", PKG], capture_output=True, check=False
+        ).stdout.strip() and c.worker().startswith(("recovering ", "pending")):
+            raise RuntimeError("wait for recovery before reinstalling")
         if (
             sp.run(
                 c.adb + ["shell", "pidof", PKG], check=False, capture_output=True
@@ -335,7 +421,7 @@ def main():
             c.adb
             + [
                 "shell",
-                f"if pidof {PKG} >/dev/null; then exit 1; fi; am instrument {PKG}/dev.hyperbionic.lab.Workbench",
+                f"if pidof {PKG} >/dev/null; then exit 1; fi; am instrument {c.instrument_args}{PKG}/dev.hyperbionic.lab.Workbench",
             ]
         )
         for _ in range(60):
@@ -351,7 +437,7 @@ def main():
         print(c.worker())
         return
     if action == "stop":
-        c.shell("touch files/stop", jobs=False)
+        c.shell(f"touch {c.files}/stop", jobs=False)
         return
     if action == "list":
         print(c.shell("ls -1").decode())
@@ -362,11 +448,13 @@ def main():
     rest = args.args[1:]
     if action in ("status", "wait", "follow"):
         result = (
-            c.status(target)
+            c.snapshot(target)
             if action == "status"
             else c.wait(target, action == "follow", args.offset)
         )
         print(json.dumps(result), file=sys.stderr if action == "follow" else sys.stdout)
+        if result["state"] == "disconnected":
+            sys.exit(2)
         if action != "status" and result["state"] != "done":
             sys.exit(1)
         return
@@ -415,4 +503,15 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except sp.CalledProcessError as e:
+        if e.returncode == 44:
+            sys.exit("Job or workspace unavailable. Check the device, session and ID.")
+        if e.returncode == 42:
+            sys.exit("Job ID already used for a different request or deadline.")
+        sys.exit(
+            f"ADB command failed ({e.returncode}). Check job status before retrying."
+        )

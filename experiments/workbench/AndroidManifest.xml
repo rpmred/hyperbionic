@@ -2,9 +2,13 @@
     package="dev.hyperbionic.workbench" android:versionCode="1" android:versionName="0.1">
     <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="37"/>
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <queries><package android:name="dev.hyperbionic.lab"/></queries>
     <application android:allowBackup="false" android:debuggable="true"
-        android:extractNativeLibs="true" android:label="Hyperbionic Workbench"/>
+        android:extractNativeLibs="true" android:label="Hyperbionic Workbench">
+        <service android:name="dev.hyperbionic.lab.RecoveryService" android:process=":recovery"
+            android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true"/>
+    </application>
     <instrumentation android:name="dev.hyperbionic.lab.Workbench"
         android:targetPackage="dev.hyperbionic.workbench" android:functionalTest="true"/>
 </manifest>

@@ -71,10 +71,15 @@ final class Journal implements Closeable {
      * different each time the device starts.
      */
     static Journal open(Path path, String boot) throws IOException {
+        return open(path, boot, null);
+    }
+
+    // Only the owner of the matching durable claim can continue an ACTIVE job.
+    static Journal open(Path path, String boot, String claim) throws IOException {
         FileChannel c = FileChannel.open(path, StandardOpenOption.READ, StandardOpenOption.WRITE);
         try {
             Journal journal = new Journal(c, boot);
-            journal.load();
+            journal.load(claim);
             return journal;
         } catch (IOException | RuntimeException e) {
             c.close();
@@ -82,7 +87,7 @@ final class Journal implements Closeable {
         }
     }
 
-    private void load() throws IOException {
+    private void load(String claim) throws IOException {
         ByteBuffer all = ByteBuffer.allocate(2 * PAGE + 1);
         while (all.hasRemaining() && file.read(all, all.position()) > 0) {
         }
@@ -107,7 +112,7 @@ final class Journal implements Closeable {
         if (Math.abs(turns[0] - turns[1]) != 1)
             throw new Interrupted("job record incomplete");
         int newest = turns[0] > turns[1] ? 0 : 1;
-        if (states[newest] == ACTIVE)
+        if (states[newest] == ACTIVE && !ids[newest].equals(claim))
             throw new Interrupted(ids[newest]);
         if (states[newest] == BETWEEN && !ids[newest].equals(boot))
             throw new Interrupted("device stopped right after a job");
@@ -120,6 +125,14 @@ final class Journal implements Closeable {
         if (!open)
             file.force(false);
         open = true;
+        last++;
+    }
+
+    // Workbench commits a terminal result before releasing its durable claim.
+    void finish() throws IOException {
+        write(file, page(last + 1, IDLE, ""), last + 1);
+        file.force(false);
+        open = false;
         last++;
     }
 

@@ -4,8 +4,13 @@ import hashlib
 import importlib.util
 import io
 import json
+import os
+import shutil
+import signal
 import subprocess as sp
+import sys
 import tempfile
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -140,6 +145,177 @@ class Transfer(unittest.TestCase):
         )
         self.assertEqual((self.job / "log.0").read_bytes(), b"ok")
 
+    def test_recover_after_stage_commit_and_before_heartbeat(self):
+        (self.source / "file").touch()
+        self.submit(work.archive(self.request, self.source))
+        data = work.archive(
+            {
+                "action": "plan",
+                "project": "demo",
+                "stages": [
+                    {
+                        "name": name,
+                        "argv": ["sh", "-ec", f"echo {name} >> count; printf {name}"],
+                    }
+                    for name in ("compile", "link")
+                ],
+            }
+        )
+        original = controller.publish
+
+        def crash(job, info):
+            if info["completed"]:
+                raise InterruptedError()
+            original(job, info)
+
+        with (
+            patch.object(controller, "publish", crash),
+            self.assertRaises(InterruptedError),
+        ):
+            self.submit(data)
+        (self.job / "progress").write_bytes(bytes(258))
+        self.assertEqual(controller.execute(self.job, 2), 0)
+        self.assertEqual(controller.execute(self.job, 3), 0)
+        self.assertEqual((self.current / "src/count").read_text(), "compile\nlink\n")
+        self.assertEqual((self.job / "log.0").read_bytes(), b"compilelink")
+        events = [json.loads(e) for e in (self.job / "events").read_text().splitlines()]
+        self.assertEqual([e.get("exit") for e in events], [0, None, 0])
+        self.assertTrue(events[1]["mayRepeatEffects"])
+        self.assertEqual(events[1]["stage"], "link")
+        with self.assertRaisesRegex(ValueError, "identity"):
+            self.submit(
+                work.archive({"action": "run", "project": "demo", "argv": ["echo"]})
+            )
+
+    def test_recover_unmodified_command_without_committed_result(self):
+        (self.source / "file").touch()
+        self.submit(work.archive(self.request, self.source))
+        data = work.archive(
+            {
+                "action": "run",
+                "project": "demo",
+                "argv": ["sh", "-ec", "echo once >> count; printf abc"],
+            }
+        )
+        original = controller.commit
+
+        def crash(job, filename, content):
+            if filename == "events":
+                raise InterruptedError()
+            original(job, filename, content)
+
+        with (
+            patch.object(controller, "commit", crash),
+            self.assertRaises(InterruptedError),
+        ):
+            self.submit(data)
+        self.assertEqual(controller.execute(self.job, 2), 0)
+        self.assertEqual((self.current / "src/count").read_text(), "once\nonce\n")
+        self.assertEqual((self.job / "log.0").read_bytes(), b"abcabc")
+        self.assertEqual(
+            json.loads((self.job / "progress").read_text())["completed"], 1
+        )
+
+    def test_killed_child_does_not_commit_a_failure(self):
+        (self.source / "file").touch()
+        self.submit(work.archive(self.request, self.source))
+        data = work.archive(
+            {
+                "action": "run",
+                "project": "demo",
+                "argv": [
+                    "sh",
+                    "-ec",
+                    "test -e marker || { touch marker; kill -9 $$; }",
+                ],
+            }
+        )
+        self.assertEqual(self.submit(data), 137)
+        self.assertFalse((self.job / "events").exists())
+        self.assertEqual(controller.execute(self.job, 2), 0)
+        self.assertEqual(
+            json.loads((self.job / "progress").read_text())["completed"], 1
+        )
+
+    def test_recovery_honors_cancel_failure_and_revision(self):
+        (self.source / "file").touch()
+        self.submit(work.archive(self.request, self.source))
+        data = work.archive(
+            {
+                "action": "run",
+                "project": "demo",
+                "argv": ["sh", "-ec", "echo once >> count; exit 23"],
+            }
+        )
+        (self.job / "cancel").touch()
+        self.assertEqual(self.submit(data), 130)
+        self.assertFalse((self.current / "src/count").exists())
+        (self.job / "cancel").unlink()
+        self.assertEqual(controller.execute(self.job, 2), 23)
+        self.assertEqual(controller.execute(self.job, 3), 23)
+        self.assertEqual((self.current / "src/count").read_text(), "once\n")
+        (self.current / "revision").write_text("different")
+        with self.assertRaisesRegex(ValueError, "revision"):
+            controller.execute(self.job, 4)
+
+    @unittest.skipUnless(
+        all(shutil.which(x) for x in ("node", "gcc", "sha256sum")),
+        "requires Node, GCC and SHA-256",
+    )
+    def test_controller_death_during_encrypted_traffic(self):
+        # Functional fault test only. Android scheduling is tested on the phone.
+        self.submit(work.archive(self.request, ROOT / "experiments/pong"))
+        plan = json.loads((ROOT / "experiments/detached/recovery.json").read_text())
+        data = work.archive({"action": "plan", "project": "demo", "stages": plan})
+        (self.job / "request.zip").write_bytes(data)
+        (self.job / "sha").write_text(hashlib.sha256(data).hexdigest())
+        script = """
+import sys
+from pathlib import Path
+sys.path.insert(0,sys.argv[1])
+import controller
+controller.ROOT = Path(sys.argv[2])
+sys.exit(controller.execute(controller.ROOT / 'job', int(sys.argv[3])))
+"""
+        command = [
+            sys.executable,
+            "-I",
+            "-c",
+            script,
+            str(ROOT / "experiments/workbench"),
+            str(self.root),
+        ]
+        log = self.job / "log.0"
+        with sp.Popen(command + ["1"], start_new_session=True) as worker:
+            try:
+                deadline = time.monotonic() + 30
+                while not (log.exists() and b'"validationMs"' in log.read_bytes()):
+                    self.assertIsNone(
+                        worker.poll(), log.read_bytes() if log.exists() else None
+                    )
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(0.02)
+            finally:
+                if worker.poll() is None:
+                    os.killpg(worker.pid, signal.SIGKILL)
+        self.assertEqual(worker.returncode, -signal.SIGKILL)
+        sp.run(command + ["2"], check=True, timeout=90)
+        events = [json.loads(e) for e in (self.job / "events").read_text().splitlines()]
+        self.assertEqual(
+            [(e["stage"], e["attempt"], e.get("exit")) for e in events],
+            [
+                ("compile", 1, 0),
+                ("traffic", 2, None),
+                ("traffic", 2, 0),
+                ("verify", 2, 0),
+            ],
+        )
+        lines = log.read_text().splitlines()
+        self.assertEqual(lines.count("built"), 1)
+        self.assertEqual(lines[1], lines[-1])
+        self.assertEqual(json.loads(lines[-2])["requests"], 12899)
+        self.assertEqual(sum('"validationMs"' in line for line in lines), 2)
+
     def test_invalid_last_stage_prevents_first_stage(self):
         (self.source / "a").touch()
         self.submit(work.archive(self.request, self.source))
@@ -173,6 +349,93 @@ class Observer(unittest.TestCase):
             )
             submit.assert_not_called()
 
+    def test_reboot_torn_heartbeat_preserves_claim(self):
+        client = work.Client("device")
+        with tempfile.TemporaryDirectory() as root:
+            client.cache = Path(root)
+            for data in (bytes(258), b'{"stage":', b"[]", b""):
+                raw = (
+                    b'{"id":"prior","state":"running","workerPid":42}\n' + data + b"\n"
+                )
+                with (
+                    patch.object(client, "shell", return_value=raw),
+                    patch.object(client, "worker", return_value="interrupted"),
+                ):
+                    state = client.status("prior")
+                self.assertEqual(state["state"], "interrupted")
+                self.assertIn("progressError", state)
+                self.assertNotIn("progress", state)
+
+    def test_status_distinguishes_unreachable_device_from_missing_job(self):
+        c = work.Client("test", session="fresh")
+        self.assertNotEqual(c.cache, work.Client("test").cache)
+        self.assertNotEqual(c.cache, work.Client("other", session="fresh").cache)
+        self.assertIn("files/s-fresh", c.prefix)
+        for name in ("..", "bad;name", "a" * 33):
+            with self.assertRaises(ValueError):
+                work.Client("test", session=name)
+        with tempfile.TemporaryDirectory() as root:
+            c.cache = Path(root)
+            raw = b'{"state":"done","stdout":"private","stderr":"private"}\n{"completed":3}\n'
+            with patch.object(
+                c,
+                "shell",
+                side_effect=[
+                    raw,
+                    sp.TimeoutExpired("adb", 1),
+                    sp.CalledProcessError(44, "adb"),
+                ],
+            ):
+                self.assertEqual(c.snapshot("ok")["state"], "done")
+                stale = c.snapshot("ok")
+                self.assertEqual(stale["state"], "disconnected")
+                self.assertEqual(stale["lastKnown"]["state"], "done")
+                self.assertGreater(stale["lastKnown"]["observedMs"], 0)
+                self.assertEqual(stale["lastKnown"]["progress"]["completed"], 3)
+                self.assertNotIn("private", json.dumps(stale))
+                with self.assertRaises(sp.CalledProcessError):
+                    c.snapshot("ok")
+
+    def test_multiple_outages_and_timeout_do_not_replay_commands(self):
+        c = work.Client("test")
+        failure = sp.CalledProcessError(1, "adb")
+        with (
+            patch.object(
+                c,
+                "status",
+                side_effect=[failure] * 8
+                + [{"state": "running"}, failure, {"state": "done"}],
+            ),
+            patch.object(c, "submit") as submit,
+            patch.object(work.time, "sleep") as pause,
+        ):
+            self.assertEqual(c.wait("job")["state"], "done")
+            self.assertEqual(
+                [x.args[0] for x in pause.call_args_list],
+                [2, 4, 8, 16, 30, 30, 30, 30, 2, 2],
+            )
+            c.reconnect = 0
+            with self.assertRaises(SystemExit):
+                c.observe("job", lambda: (_ for _ in ()).throw(failure))
+            submit.assert_not_called()
+
+    def test_pending_recovery_is_not_terminal(self):
+        c = work.Client("test")
+        with (
+            tempfile.TemporaryDirectory() as root,
+            patch.object(
+                c,
+                "shell",
+                side_effect=[b'{"state":"running"}\n{}\n'] * 2
+                + [b'{"state":"done"}\n{}\n'],
+            ),
+            patch.object(c, "worker", side_effect=["pending", "recovering 23"]),
+            patch.object(work.time, "sleep") as pause,
+        ):
+            c.cache = Path(root)
+            self.assertEqual(c.wait("job")["state"], "done")
+            self.assertEqual(pause.call_count, 2)
+
     def test_worker_loss_distinct_from_adb_loss(self):
         client = work.Client("device")
         with (
@@ -201,6 +464,22 @@ class Observer(unittest.TestCase):
 
 
 class NodePlan(unittest.TestCase):
+    def test_linux_build_and_bundle_same_binary(self):
+        path = ROOT / "results/linux-arm64-20261228/source.jsonl"
+        header, *builds, bundle = map(json.loads, path.read_text().splitlines())
+        self.assertEqual(header["cpus"], [0, 1])
+        self.assertEqual(header["arch"], "aarch64")
+        self.assertTrue(all(b["valid"] and b["exit"] == 0 for b in [*builds, bundle]))
+        self.assertEqual([b["iteration"] for b in builds], list(range(1, 16)))
+        self.assertEqual(sum(b["ns"] for b in builds), 6098722390517)
+        node = json.loads(builds[-1]["stderr"])
+        stats = json.loads(bundle["stderr"])
+        self.assertEqual(node["phase"], "linked")
+        self.assertEqual(node["sha256"], stats["sha256"])
+        self.assertEqual(
+            (stats["modules"], stats["assets"], stats["warnings"]), (1195, 204, 0)
+        )
+
     def test_build_continue_then_validate_bundle(self):
         driver = load(ROOT / "experiments/detached/node/drive.py")
         with (
@@ -232,6 +511,26 @@ class NodePlan(unittest.TestCase):
 
 
 class DetachedResults(unittest.TestCase):
+    def test_scheduler_reclaims_the_same_job(self):
+        folder = ROOT / "results/recovery-20261228"
+        before, after, seen = (
+            json.loads((folder / f"{name}.json").read_text())
+            for name in ("before", "after", "observed")
+        )
+        self.assertEqual(before["id"], after["id"])
+        self.assertNotEqual(before["workerPid"], after["workerPid"])
+        self.assertEqual(after["workerPid"], seen["workerPid"])
+        self.assertNotEqual(before["progress"]["pid"], after["progress"]["pid"])
+        self.assertEqual([x["attempt"] for x in (before, after, seen)], [1, 2, 2])
+        for record in (before, after, seen):
+            self.assertEqual(record["startedMs"], before["startedMs"])
+            self.assertEqual(record["image"], before["image"])
+            progress = record["progress"]
+            self.assertEqual(progress["request"], before["progress"]["request"])
+            self.assertEqual(progress["revision"], before["progress"]["revision"])
+            self.assertEqual((progress["completed"], progress["stage"]), (1, "traffic"))
+        self.assertGreater(seen["progress"]["logEnd"], after["progress"]["logEnd"])
+
     def test_disconnect_and_recovery(self):
         folder = ROOT / "results/detached-20261228"
 
