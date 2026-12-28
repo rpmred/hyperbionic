@@ -13,6 +13,7 @@ import sys
 import time
 import uuid
 import zipfile
+import zlib
 from pathlib import Path
 
 import build
@@ -239,6 +240,31 @@ class Client:
                 raise
             return self.disconnected(job)
 
+    def events(self, job, start=0):
+        """Return complete records at or beyond the zero-based cursor."""
+        identifier(job)
+        if not isinstance(start, int) or not 0 <= start < 2**63 - 1:
+            raise ValueError("invalid event position")
+        raw = self.shell(
+            f"test -d {job} || exit 44; if test -f {job}/events; then tail -n +{start + 1} {job}/events; fi",
+            timeout=30,
+        )
+        # A concurrent append may end in an incomplete line. Re-read that
+        # position on the next poll. Legacy records have no position or CRC.
+        complete = raw[: raw.rfind(b"\n") + 1]
+        for position, line in enumerate(complete.splitlines(), start):
+            row = json.loads(line)
+            if "v" in row:
+                checksum = row.pop("crc32")
+                data = json.dumps(row, sort_keys=True, separators=(",", ":")).encode()
+                if (
+                    row["v"] != 1
+                    or row["position"] != position
+                    or zlib.crc32(data) != checksum
+                ):
+                    raise ValueError("invalid action record")
+        return complete
+
     def log(self, job, offset):
         identifier(job)
         if not 0 <= offset < 2**63 - 1:
@@ -347,7 +373,7 @@ class Client:
                     )
                     last_stage = stage
                     next_update = time.monotonic() + 30
-            time.sleep(2)
+            time.sleep(30 if status.get("worker") == "pending" else 2)
 
 
 def main():
@@ -459,11 +485,10 @@ def main():
             sys.exit(1)
         return
     if action == "events":
-        sys.stdout.buffer.write(
-            c.shell(
-                f"test -d {target}; if test -f {target}/events; then cat {target}/events; fi"
-            )
-        )
+        if len(rest) > 1 or (rest and not re.fullmatch("[0-9]{1,18}", rest[0])):
+            parser.error("events takes a job ID and optional zero-based position")
+        position = int(rest[0]) if rest else 0
+        sys.stdout.buffer.write(c.observe(target, lambda: c.events(target, position)))
         return
     if action == "log":
         c.emit(target, args.offset)

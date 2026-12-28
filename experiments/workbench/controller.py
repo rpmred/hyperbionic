@@ -13,6 +13,7 @@ import sys
 import tempfile
 import time
 import zipfile
+import zlib
 from pathlib import Path
 
 ROOT = Path("/work")
@@ -87,6 +88,10 @@ def commit(job, filename, content):
         stream.flush()
         os.fsync(stream.fileno())
     tmp.replace(job / filename)
+    sync_directory(job)
+
+
+def sync_directory(job):
     directory = os.open(job, os.O_RDONLY | os.O_DIRECTORY)
     try:
         os.fsync(directory)
@@ -124,7 +129,174 @@ class Output:
             data = data[n:]
 
 
-def supervise(job, request, src, env, attempt, guard):
+def encoded(record):
+    return json.dumps(record, sort_keys=True, separators=(",", ":")).encode()
+
+
+class LocalLog:
+    """One ordered stream. poll(start) reads a stable prefix and sets the append cursor.
+
+    commit_intent and append_result return the committed zero-based position.
+    A future adapter must reject stale writes and return from commit_intent
+    only after approval. An ambiguous acknowledgement must stop dispatch.
+    """
+
+    def __init__(self, job, stream):
+        self.path = job / "events"
+        self.stream = stream
+        self.position = self.offset = None
+
+    def poll(self, start):
+        if start < 0:
+            raise ValueError("invalid cursor")
+        rows = []
+        with self.path.open("a+b") as log:
+            fcntl.flock(log, fcntl.LOCK_EX)
+            log.seek(0)
+            position = 0
+            modern = False
+            while line := log.readline():
+                if not line.endswith(b"\n"):
+                    # No launch can follow an incomplete intent. A torn result
+                    # leaves its preceding intent unresolved.
+                    log.truncate(log.tell() - len(line))
+                    os.fsync(log.fileno())
+                    break
+                row = json.loads(line)
+                if "v" in row:
+                    modern = True
+                    checksum = row.pop("crc32")
+                    if (
+                        row["v"] != 1
+                        or row["position"] != position
+                        or row["stream"] != self.stream
+                        or zlib.crc32(encoded(row)) != checksum
+                    ):
+                        raise ValueError("invalid action record")
+                elif modern or "position" in row or "crc32" in row:
+                    raise ValueError("unexpected legacy record")
+                if position >= start:
+                    rows.append(row)
+                position += 1
+            if start > position:
+                raise ValueError("missing log position")
+            self.offset = os.fstat(log.fileno()).st_size
+            self.position = position
+        return rows
+
+    def _append(self, expected, event, fields):
+        with self.path.open("ab") as log:
+            fcntl.flock(log, fcntl.LOCK_EX)
+            if (
+                self.position is None
+                or expected != self.position
+                or os.fstat(log.fileno()).st_size != self.offset
+            ):
+                raise ValueError("stale action log cursor")
+            row = dict(fields, v=1, stream=self.stream, position=expected, event=event)
+            row["crc32"] = zlib.crc32(encoded(row))
+            data = encoded(row) + b"\n"
+            log.write(data)
+            log.flush()
+            os.fsync(log.fileno())
+            if not self.offset:
+                sync_directory(self.path.parent)
+            self.offset += len(data)
+            self.position += 1
+        return expected
+
+    def commit_intent(self, expected, fields):
+        return self._append(expected, "intent", fields)
+
+    def append_result(self, expected, fields):
+        return self._append(expected, "result", fields)
+
+
+class Actions:
+    """Sequential actions, independent of how the caller selects the next one."""
+
+    def __init__(self, log):
+        self.log = log
+        self.position = 0
+        self.pending = None
+        self.results = []
+        self.elapsed = 0
+        for row in log.poll(0):
+            if "v" in row and (
+                row["position"] != self.position or row["stream"] != log.stream
+            ):
+                raise ValueError("unexpected action log position")
+            if self.results and self.results[-1]["exit"]:
+                raise ValueError("action after failure")
+            self.elapsed = row.get("elapsedMs", self.elapsed)
+            if "v" not in row:
+                # Earlier versions atomically replaced a history of stage exits.
+                if row.get("event") != "retry":
+                    self.results.append(row)
+            elif row["event"] == "intent":
+                self._validate(row["actionId"], row["attempt"])
+                if row.get("replaces") != (self.pending and self.pending["position"]):
+                    raise ValueError("invalid action predecessor")
+                self.pending = row
+            elif (
+                row["event"] == "result"
+                and self.pending
+                and row["intentPosition"] == self.pending["position"]
+                and row["actionId"] == self.pending["actionId"]
+                and row["attempt"] == self.pending["attempt"]
+            ):
+                self.results.append(row)
+                self.pending = None
+            else:
+                raise ValueError("unmatched action result")
+            self.position += 1
+
+    def _validate(self, action, attempt):
+        if self.pending and (
+            self.pending["actionId"] != action or self.pending["attempt"] >= attempt
+        ):
+            raise ValueError("conflicting action")
+        if self.results and self.results[-1]["exit"]:
+            raise ValueError("action after failure")
+        if any(result.get("actionId") == action for result in self.results):
+            raise ValueError("action already completed")
+
+    def begin(self, action, attempt, **fields):
+        self._validate(action, attempt)
+        intent = dict(
+            fields,
+            actionId=action,
+            attempt=attempt,
+            mayRepeatEffects=self.pending is not None,
+        )
+        if self.pending:
+            intent["replaces"] = self.pending["position"]
+        pos = self.log.commit_intent(self.position, intent)
+        if type(pos) is not int or pos != self.position:
+            raise ValueError("intent not committed at expected position")
+        self.pending = dict(intent, position=pos)
+        self.position += 1
+        return intent["mayRepeatEffects"]
+
+    def finish(self, rc, **fields):
+        if self.pending is None:
+            raise ValueError("missing intent")
+        row = dict(
+            fields,
+            actionId=self.pending["actionId"],
+            attempt=self.pending["attempt"],
+            intentPosition=self.pending["position"],
+            exit=rc,
+        )
+        pos = self.log.append_result(self.position, row)
+        if type(pos) is not int or pos != self.position:
+            raise ValueError("result not committed at expected position")
+        self.results.append(row)
+        self.pending = None
+        self.position += 1
+
+
+def supervise(job, request, src, env, attempt, guard, log):
     plan = stages(request)
     output = Output(job)
     begin = time.monotonic()
@@ -137,53 +309,63 @@ def supervise(job, request, src, env, attempt, guard):
         "revision": (job / "revision").read_text(),
     }
 
-    # Commit the whole (bounded stage count) log atomically. The heartbeat is
-    # diagnostic only. It can lag a commit or be torn without changing replay.
-    events = job / "events"
-    history = events.read_text() if events.exists() else ""
-    elapsed = 0
-    for line in history.splitlines():
-        event = json.loads(line)
-        if any(
-            event[k] != info[k] for k in ("request", "revision", "project", "stages")
-        ):
+    actions = Actions(log)
+    identity = {k: info[k] for k in ("request", "revision", "project", "stages")}
+
+    def action_id(index):
+        return hashlib.sha256(encoded([log.stream, identity, index])).hexdigest()
+
+    for index, event in enumerate(actions.results, 1):
+        if any(event[k] != value for k, value in identity.items()):
             raise ValueError("checkpoint identity changed")
-        elapsed = event["elapsedMs"]
-        if event.get("event") == "retry":
-            continue
-        index = info["completed"] + 1
-        if event["index"] != index or event["stage"] != plan[index - 1]["name"]:
+        if (
+            index > len(plan)
+            or event["index"] != index
+            or event["stage"] != plan[index - 1]["name"]
+            or ("v" in event and event["actionId"] != action_id(index))
+        ):
             raise ValueError("invalid checkpoint order")
         if event["exit"]:
             return event["exit"] if event["exit"] > 0 else 128 - event["exit"]
         info.update(completed=index, stage=event["stage"], index=index, pid=None)
+    if actions.pending and actions.pending["actionId"] != action_id(
+        info["completed"] + 1
+    ):
+        raise ValueError("pending action identity changed")
 
-    def record(**fields):
-        nonlocal history
-        history += json.dumps({**info, **fields}) + "\n"
-        commit(job, "events", history)
-
-    def update():
+    def snapshot():
         active = int((time.monotonic() - begin) * 1000)
         info.update(
             attemptElapsedMs=active,
-            elapsedMs=elapsed + active,
+            elapsedMs=actions.elapsed + active,
             heartbeatMs=time.time_ns() // 1000000,
             logStart=output.first,
             logEnd=output.end,
         )
+
+    def update():
+        snapshot()
         publish(job, info)
 
     for index, step in enumerate(plan, 1):
         if index <= info["completed"]:
             continue
         info.update(stage=step["name"], index=index, pid=None)
-        update()
         if (job / "cancel").exists():
             return 130
-        if attempt > 1:
-            record(event="retry", mayRepeatEffects=True)
-            attempt = 1
+        snapshot()
+        action = action_id(index)
+        info["actionId"] = action
+        info["mayRepeatEffects"] = actions.begin(
+            action,
+            attempt,
+            index=index,
+            stage=step["name"],
+            elapsedMs=info["elapsedMs"],
+        )
+        if (job / "cancel").exists():
+            return 130
+        env["HB_ACTION_ID"] = action
         with subprocess.Popen(
             step["argv"],
             cwd=src,
@@ -227,16 +409,19 @@ def supervise(job, request, src, env, attempt, guard):
             # Distinguish a killed process from an ordinary exit code 137.
             print("stage-killed", flush=True)
             return 137
-        record(exit=rc)
-        update()
+        snapshot()
+        actions.finish(rc, **info)
+        publish(job, info)
         if rc:
             return rc if rc > 0 else 128 - rc
-    update()
+    if "actionId" not in info:
+        # The final result was durable before the previous worker died.
+        update()
     print(json.dumps({"bytes": output.end, "truncated": bool(output.first)}))
     return 0
 
 
-def execute(job, attempt=1):
+def execute(job, attempt=1, log_factory=LocalLog):
     payload = job / "request.zip"
     with payload.open("rb") as f:
         revision = hashlib.file_digest(f, "sha256").hexdigest()
@@ -280,7 +465,21 @@ def execute(job, attempt=1):
     # description locked across exec so a replacement waits for it to leave.
     with (job / "lease").open("a") as guard:
         fcntl.flock(guard, fcntl.LOCK_EX)
-        return supervise(job, request, current / "src", env, attempt, guard.fileno())
+        stream = job / "stream"
+        if not stream.exists():
+            commit(job, "stream", os.urandom(16).hex())
+        key = stream.read_text()
+        if not re.fullmatch("[0-9a-f]{32}", key):
+            raise ValueError("invalid stream identity")
+        return supervise(
+            job,
+            request,
+            current / "src",
+            env,
+            attempt,
+            guard.fileno(),
+            log_factory(job, key),
+        )
 
 
 if __name__ == "__main__":

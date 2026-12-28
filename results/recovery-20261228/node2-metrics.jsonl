@@ -1,0 +1,24 @@
+{"phase": "progress", "elapsed": 85.11, "steps": 473, "last": "[473/4390] CXX obj/deps/icu-small/source/i18n/icutools.vzone.o", "disk_gb": 60.62}
+{"phase": "progress", "elapsed": 450.11, "steps": 755, "last": "[755/3917] CXX obj/deps/v8/src/builtins/v8_base_without_compiler.builtins-collections.o", "disk_gb": 59.66}
+{"phase": "progress", "elapsed": 450.11, "steps": 82, "last": "[82/3162] CXX obj/deps/v8/src/deoptimizer/v8_base_without_compiler.translated-state.o", "disk_gb": 59.66}
+{"phase": "progress", "elapsed": 450.11, "steps": 72, "last": "[72/3080] CXX obj/deps/v8/src/heap/v8_base_without_compiler.index-generator.o", "disk_gb": 59.65}
+{"phase": "progress", "elapsed": 470.11, "steps": 79, "last": "[79/3008] CXX obj/deps/v8/src/logging/v8_base_without_compiler.log-file.o", "disk_gb": 59.59}
+{"phase": "progress", "elapsed": 450.12, "steps": 71, "last": "[71/2929] CXX obj/deps/v8/src/objects/v8_base_without_compiler.string-forwarding-table.o", "disk_gb": 59.48}
+{"phase": "progress", "elapsed": 450.14, "steps": 70, "last": "[70/2858] CXX obj/deps/v8/src/runtime/v8_base_without_compiler.runtime-debug.o", "disk_gb": 59.41}
+{"phase": "progress", "elapsed": 450.14, "steps": 65, "last": "[65/2788] CXX obj/deps/v8/src/tracing/v8_base_without_compiler.traced-value.o", "disk_gb": 59.39}
+{"phase": "progress", "elapsed": 450.17, "steps": 90, "last": "[90/2723] CXX obj/deps/v8/src/maglev/arm64/v8_base_without_compiler.maglev-assembler-arm64.o", "disk_gb": 59.42}
+{"phase": "progress", "elapsed": 450.11, "steps": 240, "last": "[240/2633] CXX obj/tools/v8_gypfiles/gen/torque-generated/src/objects/v8_base_without_compiler.arguments-tq.o", "disk_gb": 59.35}
+{"phase": "progress", "elapsed": 450.12, "steps": 103, "last": "[103/2393] CXX obj/deps/v8/src/heap/base/v8_base_without_compiler.unsafe-json-emitter.o", "disk_gb": 59.34}
+{"phase": "progress", "elapsed": 450.13, "steps": 1317, "last": "[1317/2290] CXX obj/deps/v8/src/compiler/v8_compiler.js-inlining.o", "disk_gb": 59.25}
+{"phase": "progress", "elapsed": 450.14, "steps": 66, "last": "[66/973] CXX obj/deps/v8/src/compiler/turboshaft/v8_compiler.decompression-optimization-phase.o", "disk_gb": 59.24}
+{"phase": "progress", "elapsed": 450.13, "steps": 50, "last": "[50/907] CXX obj/deps/v8/src/compiler/turboshaft/v8_compiler.wasm-lowering-phase.o", "disk_gb": 59.19}
+{"phase": "progress", "elapsed": 450.12, "steps": 98, "last": "[98/857] CXX obj/deps/v8/src/compiler/turboshaft/v8_initializers.builtin-compiler.o", "disk_gb": 58.63}
+{"phase": "progress", "elapsed": 450.13, "steps": 44, "last": "[44/759] CXX obj/tools/v8_gypfiles/gen/torque-generated/src/builtins/v8_initializers.array-with-tq-csa.o", "disk_gb": 58.54}
+{"phase": "progress", "elapsed": 450.16, "steps": 29, "last": "[29/715] CXX obj/tools/v8_gypfiles/gen/torque-generated/src/builtins/v8_initializers.number-tq-csa.o", "disk_gb": 58.04}
+{"phase": "progress", "elapsed": 450.19, "steps": 24, "last": "[24/686] CXX obj/tools/v8_gypfiles/gen/torque-generated/src/builtins/v8_initializers.proxy-revocable-tq-csa.o", "disk_gb": 56.29}
+{"phase": "progress", "elapsed": 450.16, "steps": 26, "last": "[26/662] CXX obj/tools/v8_gypfiles/gen/torque-generated/src/builtins/v8_initializers.string-indexof-tq-csa.o", "disk_gb": 58.01}
+{"phase": "progress", "elapsed": 450.12, "steps": 43, "last": "[43/636] CXX obj/tools/v8_gypfiles/gen/torque-generated/src/objects/v8_initializers.allocation-site-tq-csa.o", "disk_gb": 58.0}
+{"phase": "progress", "elapsed": 475.14, "steps": 55, "last": "[55/593] CXX obj/tools/v8_gypfiles/gen/torque-generated/src/objects/v8_initializers.regexp-match-info-tq-csa.o", "disk_gb": 57.68}
+{"phase": "progress", "elapsed": 450.14, "steps": 320, "last": "[320/538] CXX obj/src/api/node_base.async_resource.o", "disk_gb": 57.42}
+{"phase": "linked", "elapsed": 252.83, "steps": 218, "last": "[218/218] LINK node", "disk_gb": 57.11, "sha256": "5d3771437eada9a26009423fa81132b679d5d85caf8127f96cc2e3fe7ca0dd79", "size": 128535224, "runtime": ["v26.15.1", "arm64", "linux", "/work/projects/node-source/node-v26.15.1/out/Release/node", "14.6.202.34-node.59"]}
+{"version": "v26.15.1", "binary": "/work/projects/node-source/node-v26.15.1/out/Release/node", "sha256": "5d3771437eada9a26009423fa81132b679d5d85caf8127f96cc2e3fe7ca0dd79", "webpack": "5.101.3", "monaco": "0.52.2", "ms": 62356, "modules": 1195, "assets": 204, "sizes": {"app.js": 3642786, "editor.worker.js": 298404, "ts.worker.js": 6049157}, "warnings": 0, "maxRSSKiB": 1907928, "appHash": "6c0f525d9893c9554e4a93d8f271bac0923805baed54792a288b1379e150bcd4"}

@@ -1,0 +1,6 @@
+1 before 12 1877 {'revision': 64, 'progress': 1441, 'events': 372}
+1 controller 11 1851 {'revision': 64, 'stream': 32, 'progress': 935, 'events': 820}
+16 before 132 68827 {'revision': 64, 'progress': 17823, 'events': 50940}
+16 controller 101 28409 {'revision': 64, 'stream': 32, 'progress': 15067, 'events': 13246}
+256 before 2052 12783728 {'revision': 64, 'progress': 283870, 'events': 12499794}
+256 controller 1541 458725 {'revision': 64, 'stream': 32, 'progress': 243850, 'events': 214779}

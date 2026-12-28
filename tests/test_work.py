@@ -135,7 +135,7 @@ class Transfer(unittest.TestCase):
         events = [
             json.loads(line) for line in (self.job / "events").read_text().splitlines()
         ]
-        self.assertEqual([e["exit"] for e in events], [0, 23])
+        self.assertEqual([e["exit"] for e in events if e["event"] == "result"], [0, 23])
         self.assertEqual(events[-1]["completed"], 1)
         self.assertGreater(
             len(
@@ -179,9 +179,9 @@ class Transfer(unittest.TestCase):
         self.assertEqual((self.current / "src/count").read_text(), "compile\nlink\n")
         self.assertEqual((self.job / "log.0").read_bytes(), b"compilelink")
         events = [json.loads(e) for e in (self.job / "events").read_text().splitlines()]
-        self.assertEqual([e.get("exit") for e in events], [0, None, 0])
-        self.assertTrue(events[1]["mayRepeatEffects"])
-        self.assertEqual(events[1]["stage"], "link")
+        self.assertEqual([e.get("exit") for e in events], [None, 0, None, 0])
+        self.assertFalse(events[2]["mayRepeatEffects"])
+        self.assertEqual(events[2]["stage"], "link")
         with self.assertRaisesRegex(ValueError, "identity"):
             self.submit(
                 work.archive({"action": "run", "project": "demo", "argv": ["echo"]})
@@ -197,15 +197,10 @@ class Transfer(unittest.TestCase):
                 "argv": ["sh", "-ec", "echo once >> count; printf abc"],
             }
         )
-        original = controller.commit
-
-        def crash(job, filename, content):
-            if filename == "events":
-                raise InterruptedError()
-            original(job, filename, content)
-
         with (
-            patch.object(controller, "commit", crash),
+            patch.object(
+                controller.LocalLog, "append_result", side_effect=InterruptedError
+            ),
             self.assertRaises(InterruptedError),
         ):
             self.submit(data)
@@ -231,7 +226,9 @@ class Transfer(unittest.TestCase):
             }
         )
         self.assertEqual(self.submit(data), 137)
-        self.assertFalse((self.job / "events").exists())
+        self.assertEqual(
+            json.loads((self.job / "events").read_text())["event"], "intent"
+        )
         self.assertEqual(controller.execute(self.job, 2), 0)
         self.assertEqual(
             json.loads((self.job / "progress").read_text())["completed"], 1
@@ -304,17 +301,199 @@ sys.exit(controller.execute(controller.ROOT / 'job', int(sys.argv[3])))
         self.assertEqual(
             [(e["stage"], e["attempt"], e.get("exit")) for e in events],
             [
+                ("compile", 1, None),
                 ("compile", 1, 0),
+                ("traffic", 1, None),
                 ("traffic", 2, None),
                 ("traffic", 2, 0),
+                ("verify", 2, None),
                 ("verify", 2, 0),
             ],
         )
+        self.assertEqual(events[2]["actionId"], events[3]["actionId"])
+        self.assertEqual(events[3]["replaces"], 2)
+        self.assertTrue(events[3]["mayRepeatEffects"])
+        self.assertFalse(events[5]["mayRepeatEffects"])
         lines = log.read_text().splitlines()
         self.assertEqual(lines.count("built"), 1)
         self.assertEqual(lines[1], lines[-1])
         self.assertEqual(json.loads(lines[-2])["requests"], 12899)
         self.assertEqual(sum('"validationMs"' in line for line in lines), 2)
+
+    def test_denied_and_unacknowledged_intents_never_launch(self):
+        (self.source / "file").touch()
+        self.submit(work.archive(self.request, self.source))
+        data = work.archive(
+            {"action": "run", "project": "demo", "argv": ["touch", "marker"]}
+        )
+        (self.job / "request.zip").write_bytes(data)
+        (self.job / "sha").write_text(hashlib.sha256(data).hexdigest())
+
+        class Gate:
+            def __init__(self, job, stream):
+                self.stream = stream
+
+            def poll(self, start):
+                return []
+
+            def commit_intent(self, expected, fields):
+                return False
+
+        with self.assertRaisesRegex(ValueError, "not committed"):
+            controller.execute(self.job, log_factory=Gate)
+        with (
+            patch.object(Gate, "commit_intent", side_effect=TimeoutError),
+            self.assertRaises(TimeoutError),
+        ):
+            controller.execute(self.job, log_factory=Gate)
+        self.assertFalse((self.current / "src/marker").exists())
+        self.assertFalse((self.job / "events").exists())
+
+    def test_recover_after_intent_before_launch_and_after_lost_ack(self):
+        (self.source / "file").touch()
+        self.submit(work.archive(self.request, self.source))
+        data = work.archive(
+            {
+                "action": "run",
+                "project": "demo",
+                "argv": ["sh", "-ec", 'echo "$HB_ACTION_ID" >> ran'],
+            }
+        )
+        with (
+            patch.object(controller.subprocess, "Popen", side_effect=InterruptedError),
+            self.assertRaises(InterruptedError),
+        ):
+            self.submit(data)
+        self.assertFalse((self.current / "src/ran").exists())
+        first = json.loads((self.job / "events").read_text())
+        self.assertEqual(first["event"], "intent")
+        self.assertFalse(first["mayRepeatEffects"])
+        self.assertNotIn("argv", first)
+        original = controller.LocalLog.append_result
+
+        def lost(log, pos, row):
+            original(log, pos, row)
+            raise TimeoutError()
+
+        with (
+            patch.object(controller.LocalLog, "append_result", lost),
+            self.assertRaises(TimeoutError),
+        ):
+            controller.execute(self.job, 2)
+        self.assertEqual(controller.execute(self.job, 3), 0)
+        self.assertEqual(
+            (self.current / "src/ran").read_text().splitlines(), [first["actionId"]]
+        )
+        rows = controller.LocalLog(self.job, first["stream"]).poll(1)
+        self.assertEqual([x["position"] for x in rows], [1, 2])
+        self.assertEqual(rows[0]["replaces"], 0)
+        self.assertTrue(rows[0]["mayRepeatEffects"])
+        self.assertEqual(rows[1]["intentPosition"], 1)
+
+    def test_legacy_checkpoint_is_a_prefix(self):
+        (self.source / "file").touch()
+        revision = work.archive(self.request, self.source)
+        self.submit(revision)
+        data = work.archive(
+            {
+                "action": "plan",
+                "project": "demo",
+                "stages": [
+                    {"name": "one", "argv": ["touch", "should-skip"]},
+                    {"name": "two", "argv": ["touch", "ran"]},
+                ],
+            }
+        )
+        old = {
+            "project": "demo",
+            "revision": hashlib.sha256(revision).hexdigest(),
+            "request": hashlib.sha256(data).hexdigest(),
+            "stages": 2,
+            "index": 1,
+            "stage": "one",
+            "elapsedMs": 42,
+            "exit": 0,
+        }
+        (self.job / "events").write_text(json.dumps(old) + "\n")
+        self.assertEqual(self.submit(data), 0)
+        self.assertEqual(controller.execute(self.job, 2), 0)
+        self.assertFalse((self.current / "src/should-skip").exists())
+        self.assertTrue((self.current / "src/ran").exists())
+
+    def test_two_writers_torn_tail_and_wrong_stream(self):
+        stream = "a" * 32
+        a = controller.LocalLog(self.job, stream)
+        b = controller.LocalLog(self.job, stream)
+        owner = controller.Actions(a)
+        stale = controller.Actions(b)
+        owner.begin("compile", 1)
+        with self.assertRaisesRegex(ValueError, "stale"):
+            stale.begin("other", 1)
+        before = (self.job / "events").read_bytes()
+        owner.finish(0)
+        history = (self.job / "events").read_bytes()
+        self.assertTrue(history.startswith(before))
+        with self.assertRaisesRegex(ValueError, "invalid action"):
+            controller.LocalLog(self.job, "b" * 32).poll(0)
+        with self.assertRaisesRegex(ValueError, "missing log"):
+            a.poll(3)
+        (self.job / "events").write_bytes(history[:-8])
+        recovered = controller.Actions(b)
+        self.assertEqual((self.job / "events").read_bytes(), before)
+        self.assertEqual(recovered.pending["actionId"], "compile")
+        with self.assertRaisesRegex(ValueError, "conflicting"):
+            recovered.begin("different", 2)
+        with self.assertRaisesRegex(ValueError, "conflicting"):
+            recovered.begin("compile", 1)
+        self.assertTrue(recovered.begin("compile", 2))
+        recovered.finish(0)
+        with self.assertRaisesRegex(ValueError, "already completed"):
+            recovered.begin("compile", 3)
+        (self.job / "events").write_bytes(history.replace(b"compile", b"changed"))
+        with self.assertRaisesRegex(ValueError, "invalid action"):
+            controller.Actions(a)
+
+    def test_dynamic_actions_can_use_another_backend(self):
+        class Bus:
+            stream = "other"
+
+            def __init__(self):
+                self.rows = []
+
+            def poll(self, start):
+                return self.rows[start:]
+
+            def append(self, expected, event, fields):
+                if expected != len(self.rows):
+                    raise ValueError("stale")
+                self.rows.append(
+                    dict(
+                        fields, stream=self.stream, event=event, v=1, position=expected
+                    )
+                )
+                return expected
+
+            def commit_intent(self, expected, fields):
+                return self.append(expected, "intent", fields)
+
+            def append_result(self, expected, fields):
+                return self.append(expected, "result", fields)
+
+        bus = Bus()
+        first = controller.Actions(bus)
+        first.begin("inspect", 1)
+        first.finish(0, nextAction="build")
+        second = controller.Actions(bus)
+        self.assertFalse(second.begin(second.results[-1]["nextAction"], 1))
+        second.finish(0)
+        self.assertEqual(
+            [r["actionId"] for r in controller.Actions(bus).results],
+            ["inspect", "build"],
+        )
+        bus.rows[-1]["intentPosition"] = 0
+        with self.assertRaisesRegex(ValueError, "unmatched"):
+            controller.Actions(bus)
+        self.assertFalse((self.job / "events").exists())
 
     def test_invalid_last_stage_prevents_first_stage(self):
         (self.source / "a").touch()
@@ -530,6 +709,76 @@ class DetachedResults(unittest.TestCase):
             self.assertEqual(progress["revision"], before["progress"]["revision"])
             self.assertEqual((progress["completed"], progress["stage"]), (1, "traffic"))
         self.assertGreater(seen["progress"]["logEnd"], after["progress"]["logEnd"])
+
+    def test_pixel_finished_recovery_and_built_the_linux_binary(self):
+        folder = ROOT / "results/recovery-20261228"
+        final = json.loads((folder / "final.json").read_text())
+        self.assertEqual(
+            (final["state"], final["attempt"], final["progress"]["completed"]),
+            ("done", 2, 3),
+        )
+        self.assertEqual(
+            final["workerPid"],
+            json.loads((folder / "after.json").read_text())["workerPid"],
+        )
+        lines = (folder / "log.txt").read_text().splitlines()
+        self.assertEqual(lines.count("built"), 1)
+        self.assertEqual(lines[1], lines[-1])
+        self.assertEqual(json.loads(lines[-2])["requests"], 12899)
+        node = json.loads((folder / "node2.json").read_text())
+        self.assertEqual((node["state"], node["progress"]["completed"]), ("done", 3))
+        *slices, linked, webpack = map(
+            json.loads, (folder / "node2-metrics.jsonl").read_text().splitlines()
+        )
+        self.assertTrue(slices and all(s["phase"] == "progress" for s in slices))
+        self.assertEqual(linked["phase"], "linked")
+        linux = (
+            (ROOT / "results/linux-arm64-20261228/source.jsonl")
+            .read_text()
+            .splitlines()
+        )
+        reference = json.loads(json.loads(linux[-1])["stderr"])
+        self.assertEqual(linked["sha256"], webpack["sha256"])
+        for field in (
+            "version",
+            "binary",
+            "sha256",
+            "appHash",
+            "modules",
+            "assets",
+            "warnings",
+        ):
+            self.assertEqual(webpack[field], reference[field])
+
+    def test_pixel_pending_intent_and_event_cursor(self):
+        folder = ROOT / "results/recovery-20261228"
+        raw = (folder / "fence1-inflight.jsonl").read_bytes()
+        before = json.loads((folder / "fence1-before.json").read_text())
+        with tempfile.TemporaryDirectory() as tmp:
+            job = Path(tmp) / "fence1"
+            job.mkdir()
+            (job / "events").write_bytes(raw)
+            stream = json.loads(raw.splitlines()[0])["stream"]
+            actions = controller.Actions(controller.LocalLog(job, stream))
+            self.assertEqual([r["stage"] for r in actions.results], ["compile"])
+            self.assertEqual(
+                actions.pending["actionId"], before["progress"]["actionId"]
+            )
+            client = work.Client("test")
+
+            def shell(script, timeout):
+                return sp.check_output(["sh", "-ec", script], timeout=timeout, cwd=tmp)
+
+            with patch.object(client, "shell", shell):
+                self.assertEqual(
+                    client.events("fence1", 2), raw.splitlines(keepends=True)[-1]
+                )
+                self.assertEqual(client.events("fence1", 3), b"")
+                (job / "events").write_bytes(raw + b'{"v":1')
+                self.assertEqual(client.events("fence1"), raw)
+                (job / "events").write_bytes(raw.replace(b"traffic", b"unknown"))
+                with self.assertRaisesRegex(ValueError, "invalid action"):
+                    client.events("fence1")
 
     def test_disconnect_and_recovery(self):
         folder = ROOT / "results/detached-20261228"
