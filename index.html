@@ -12,15 +12,15 @@
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' fill='%2308080a'/%3E%3Cpath d='M6 8h4v7h12V8h4v16h-4v-7H10v7H6z' fill='%23c8a24a'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400..900;1,6..96,400..700&family=JetBrains+Mono:wght@400;500&family=Spectral:ital,wght@0,300;0,400;0,500;0,600;1,300;1,400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:ital,opsz,wght@0,6..96,400..900;1,6..96,400..700&family=IBM+Plex+Mono:ital,wght@0,300;0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
 <style>
 :root{
   --ink:#08080a; --ink2:#0d0d11; --panel:#121217; --panel2:#17171d;
   --gold:#c8a24a; --gold-hi:#e9d3a0; --gold-dim:rgba(200,162,74,.30); --gold-faint:rgba(200,162,74,.14);
   --amber:#b8792a; --ember:#c9524a; --bone:#efe9dc; --mute:#9a9287;
-  --serif:'Spectral',Georgia,'Times New Roman',serif;
+  --text:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
   --display:'Bodoni Moda','Didot','Bodoni 72',Georgia,serif;
-  --mono:'JetBrains Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
+  --mono:'IBM Plex Mono',ui-monospace,SFMono-Regular,Menlo,monospace;
   --bar:clamp(44px,8vh,104px);
   --pad:clamp(20px,5vw,72px);
 }
@@ -28,7 +28,7 @@
 html{scroll-behavior:smooth}
 body{
   margin:0;background:var(--ink);color:var(--bone);
-  font-family:var(--serif);font-size:clamp(16px,1.05vw,18px);line-height:1.68;
+  font-family:var(--text);font-size:clamp(15px,1vw,17px);line-height:1.75;
   -webkit-font-smoothing:antialiased;overflow-x:hidden;
 }
 ::selection{background:var(--gold);color:#0a0a0c}
@@ -46,7 +46,6 @@ a:hover{color:#fff;border-bottom-color:var(--gold)}
 .masthead nav{margin-left:auto;display:flex;gap:22px;flex-wrap:wrap}
 .masthead nav a{font-family:var(--mono);font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--mute);border:0}
 .masthead nav a:hover{color:var(--gold-hi)}
-.tc{font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:var(--gold-dim);white-space:nowrap}
 
 /* hero */
 .hero{position:relative;min-height:100vh;display:flex;flex-direction:column;justify-content:center;
@@ -54,9 +53,9 @@ a:hover{color:#fff;border-bottom-color:var(--gold)}
 .hero::before,.hero::after{content:"";position:absolute;left:0;right:0;height:var(--bar);background:#000;z-index:3}
 .hero::before{top:0;border-bottom:1px solid var(--gold-faint)}
 .hero::after{bottom:0;border-top:1px solid var(--gold-faint)}
-.art{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:1;opacity:.26;
-  -webkit-mask-image:radial-gradient(ellipse at center,#000 30%,transparent 78%);
-  mask-image:radial-gradient(ellipse at center,#000 30%,transparent 78%)}
+.art{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;z-index:1;opacity:.42;
+  -webkit-mask-image:radial-gradient(ellipse at center,#000 45%,transparent 90%);
+  mask-image:radial-gradient(ellipse at center,#000 45%,transparent 90%)}
 .art pre{margin:0;font-family:var(--mono);font-size:clamp(5px,0.72vw,11px);line-height:1.12;color:var(--gold);
   white-space:pre;transform:translateY(2vh)}
 .hero-in{position:relative;z-index:2;text-align:center;max-width:1100px;margin:0 auto;
@@ -78,16 +77,17 @@ h1.wordmark{font-family:var(--display);font-weight:900;font-size:clamp(34px,10.5
 /* chapters */
 section{padding:clamp(64px,11vh,140px) var(--pad);position:relative}
 .chapter{border-top:1px solid var(--gold-faint)}
-.chapter-head{max-width:1180px;margin:0 auto clamp(28px,5vh,56px)}
+.chapter-head{margin:0 0 clamp(24px,4vh,44px)}
 .numeral{font-family:var(--display);font-weight:400;font-size:clamp(15px,1.5vw,20px);letter-spacing:.5em;color:var(--gold);text-transform:uppercase}
 .chapter h2{font-family:var(--display);font-weight:700;font-size:clamp(30px,5vw,68px);line-height:1.02;margin:.18em 0 .3em;letter-spacing:.01em}
 .placard{font-family:var(--mono);font-size:11px;letter-spacing:.24em;text-transform:uppercase;color:var(--mute)}
-.lede{max-width:1180px;margin:0 auto clamp(24px,4vh,44px);font-size:clamp(18px,1.5vw,23px);color:#d9d2c4;max-width:62ch;margin-left:0}
+.lede{max-width:1180px;margin:0 auto clamp(24px,4vh,44px);font-size:clamp(16px,1.3vw,19px);color:#d9d2c4;max-width:58ch;margin-left:0}
 .wrap{max-width:1180px;margin:0 auto}
+section .wrap,.sermon-in{background:linear-gradient(180deg,#1b160e 0%,#14100a 100%);border:1px solid rgba(200,162,74,.24);border-radius:22px;padding:clamp(24px,3.6vw,52px);box-shadow:0 34px 80px rgba(0,0,0,.72),inset 0 1px 0 rgba(255,255,255,.04)}
 
 /* sermon */
 .sermon{background:linear-gradient(180deg,var(--ink) 0%,#0b0b0f 50%,var(--ink) 100%)}
-.sermon-in{max-width:760px;margin:0 auto}
+.sermon-in{max-width:740px;margin:0 auto}
 .sermon h2{font-family:var(--display);font-weight:700;font-size:clamp(30px,5.4vw,72px);line-height:1.02;margin:0 0 .5em;text-align:center}
 .sermon .lede{text-align:center;margin:0 auto 44px;color:var(--mute);font-style:italic}
 .verse{display:grid;grid-template-columns:56px 1fr;gap:20px;padding:22px 0;border-top:1px solid var(--gold-faint)}
@@ -100,7 +100,7 @@ section{padding:clamp(64px,11vh,140px) var(--pad);position:relative}
 .amen span{display:block;font-family:var(--mono);font-style:normal;font-size:11px;letter-spacing:.3em;color:var(--mute);text-transform:uppercase;margin-top:14px}
 
 /* diptych */
-.diptych{display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid var(--gold-faint);background:var(--panel)}
+.diptych{display:grid;grid-template-columns:1fr 1fr;gap:0;border:1px solid var(--gold-faint)}
 .diptych>div{padding:clamp(22px,3vw,40px)}
 .diptych>div+div{border-left:1px solid var(--gold-faint)}
 .diptych h3{font-family:var(--display);font-size:clamp(20px,2.2vw,28px);margin:0 0 12px;font-weight:700}
@@ -108,7 +108,7 @@ section{padding:clamp(64px,11vh,140px) var(--pad);position:relative}
 .diptych p:last-child{margin:0}
 
 /* tables */
-.table-wrap{overflow-x:auto;border:1px solid var(--gold-faint);background:var(--panel);margin:0 0 18px}
+.table-wrap{overflow-x:auto;border:1px solid var(--gold-faint);margin:0 0 18px}
 table{border-collapse:collapse;width:100%;min-width:640px;font-size:15px}
 caption{caption-side:top;text-align:left;padding:16px 20px 6px;font-family:var(--mono);font-size:11px;
   letter-spacing:.22em;text-transform:uppercase;color:var(--gold)}
@@ -125,20 +125,19 @@ td.k{color:var(--bone)}
 
 /* plates */
 .plates{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:1px;background:var(--gold-faint);border:1px solid var(--gold-faint)}
-.plate{background:var(--ink2);padding:26px 26px 30px;transition:background .4s ease}
-.plate:hover{background:var(--panel2)}
+.plate{background:transparent;padding:26px 26px 30px;transition:background .4s ease}
+.plate:hover{background:rgba(200,162,74,.07)}
 .plate .pn{font-family:var(--display);font-style:italic;color:var(--gold);font-size:19px}
 .plate h3{font-family:var(--display);font-size:22px;margin:6px 0 12px;font-weight:700;line-height:1.2}
 .plate p{margin:0;color:#cfc8ba;font-size:15.5px}
 .plate code,.verse code,td code{font-family:var(--mono);font-size:.88em;color:var(--gold-hi)}
 
 /* diagram */
-.figure{border:1px solid var(--gold-faint);background:
-  linear-gradient(180deg,rgba(200,162,74,.04),rgba(200,162,74,0)),var(--panel);padding:clamp(14px,2.4vw,30px)}
+.figure{border:1px solid var(--gold-faint);background:linear-gradient(180deg,rgba(200,162,74,.04),rgba(200,162,74,0));padding:clamp(14px,2.4vw,30px)}
 .figure svg{width:100%;height:auto;display:block}
 .figure figcaption{padding:16px 6px 2px;font-family:var(--mono);font-size:11px;letter-spacing:.22em;text-transform:uppercase;color:var(--mute)}
 .steps{counter-reset:s;list-style:none;padding:0;margin:0;display:grid;gap:1px;background:var(--gold-faint);border:1px solid var(--gold-faint)}
-.steps li{counter-increment:s;background:var(--ink2);padding:18px 22px;display:grid;grid-template-columns:44px 1fr;gap:14px;align-items:start}
+.steps li{counter-increment:s;background:transparent;padding:18px 22px;display:grid;grid-template-columns:44px 1fr;gap:14px;align-items:start}
 .steps li::before{content:counter(s,upper-roman);font-family:var(--display);font-style:italic;color:var(--gold);font-size:19px}
 .steps b{font-weight:600;color:var(--bone)}
 .steps span{color:#cfc8ba}
@@ -146,7 +145,7 @@ td.k{color:var(--bone)}
 /* limits */
 .limits{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:1px;
   background:var(--gold-faint);border:1px solid var(--gold-faint)}
-.limits li{background:var(--ink2);padding:20px 22px;color:#cfc8ba;font-size:15.5px}
+.limits li{background:transparent;padding:20px 22px;color:#cfc8ba;font-size:15.5px}
 .limits li b{display:block;font-family:var(--mono);font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--gold);margin-bottom:8px;font-weight:400}
 
 /* chess */
@@ -157,17 +156,7 @@ td.k{color:var(--bone)}
 
 /* colophon */
 .colophon{background:#050507;border-top:1px solid var(--gold-faint)}
-.swatches{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin:0 0 34px}
-.sw{border:1px solid var(--gold-faint);padding:12px}
-.sw i{display:block;height:46px;margin-bottom:10px}
-.sw b{font-family:var(--mono);font-size:11px;letter-spacing:.14em;color:var(--bone);font-weight:500;display:block}
-.sw span{font-family:var(--mono);font-size:10.5px;color:var(--mute);letter-spacing:.1em}
-.specimens{display:grid;gap:18px;margin:0 0 34px;border-top:1px solid var(--gold-faint);padding-top:22px}
-.spec{display:grid;grid-template-columns:150px 1fr;gap:18px;align-items:baseline}
-.spec small{font-family:var(--mono);font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--mute)}
-.s1{font-family:var(--display);font-weight:900;font-size:34px;letter-spacing:.06em;color:var(--gold-hi)}
-.s2{font-family:var(--serif);font-size:19px;color:var(--bone)}
-.s3{font-family:var(--mono);font-size:13px;color:var(--gold);letter-spacing:.08em}
+
 .links{display:flex;flex-wrap:wrap;gap:10px 26px;margin:0 0 26px;padding:0;list-style:none}
 .links a{font-family:var(--mono);font-size:11.5px;letter-spacing:.16em;text-transform:uppercase}
 .fine{color:var(--mute);font-size:13.5px;max-width:76ch;margin:0}
@@ -202,7 +191,6 @@ td.k{color:var(--bone)}
     <a href="#evidence">IV · Evidence</a>
     <a href="#limits">V · Limits</a>
   </nav>
-  <span class="tc" id="tc">TC 00:00:00:00</span>
 </header>
 
 <div class="hero">
@@ -299,12 +287,12 @@ td.k{color:var(--bone)}
 </section>
 
 <section class="chapter chess" id="refusals">
-  <div class="chapter-head reveal">
+  <div class="wrap reveal">
+    <div class="chapter-head">
     <p class="numeral">Chapter I</p>
     <h2>The refusals</h2>
     <p class="placard">Plate I — what the phone withholds, and what each workaround costs</p>
-  </div>
-  <div class="wrap">
+    </div>
     <div class="table-wrap reveal">
       <table>
         <caption>The four doors and the one that is not a door</caption>
@@ -323,12 +311,12 @@ td.k{color:var(--bone)}
 </section>
 
 <section class="chapter" id="symbiosis">
-  <div class="chapter-head reveal">
+  <div class="wrap reveal">
+    <div class="chapter-head">
     <p class="numeral">Chapter II</p>
     <h2>The symbiosis</h2>
     <p class="placard">Plate II — one Android body, one Linux guest, one process</p>
-  </div>
-  <div class="wrap">
+    </div>
     <figure class="figure reveal">
       <svg viewBox="0 0 1000 470" role="img" aria-label="Architecture: an Android app service calls a C job API, which routes a job either directly or through the Linux engine to a guest process tree, with a workspace generation and a job journal beneath.">
         <defs>
@@ -336,7 +324,7 @@ td.k{color:var(--bone)}
             <path d="M0 0 L10 5 L0 10 z" fill="#c8a24a"/>
           </marker>
         </defs>
-        <g font-family="JetBrains Mono, monospace" font-size="12" fill="#9a9287" letter-spacing="1.6">
+        <g font-family="IBM Plex Mono, ui-monospace, monospace" font-size="12" fill="#9a9287" letter-spacing="1.6">
           <text x="40" y="42">THE HOST BODY</text>
           <text x="330" y="42">THE NERVE</text>
           <text x="620" y="42">THE TWO ROUTES</text>
@@ -361,7 +349,7 @@ td.k{color:var(--bone)}
           <text x="60" y="326">Workspace generation</text>
           <text x="580" y="326">Job journal</text>
         </g>
-        <g font-family="Spectral, Georgia, serif" font-size="14.5" fill="#cfc8ba">
+        <g font-family="IBM Plex Mono, ui-monospace, monospace" font-size="14.5" fill="#cfc8ba">
           <text x="60" y="132">private service, app UID,</text>
           <text x="60" y="154">no exported component,</text>
           <text x="60" y="176">no permissions</text>
@@ -391,7 +379,7 @@ td.k{color:var(--bone)}
           <path d="M440 220 L440 286"/>
           <path d="M765 220 L765 286"/>
         </g>
-        <g font-family="JetBrains Mono, monospace" font-size="11" fill="#c8a24a" letter-spacing="1.4">
+        <g font-family="IBM Plex Mono, ui-monospace, monospace" font-size="11" fill="#c8a24a" letter-spacing="1.4">
           <text x="150" y="258" text-anchor="middle">lease</text>
           <text x="440" y="258" text-anchor="middle">route</text>
           <text x="765" y="258" text-anchor="middle">records</text>
@@ -421,12 +409,12 @@ td.k{color:var(--bone)}
 </section>
 
 <section class="chapter" id="engine">
-  <div class="chapter-head reveal">
+  <div class="wrap reveal">
+    <div class="chapter-head">
     <p class="numeral">Chapter III</p>
     <h2>The engine</h2>
     <p class="placard">Plate III — five ways to answer one system call</p>
-  </div>
-  <div class="wrap">
+    </div>
     <p class="lede reveal">A Linux program asks the kernel for something it cannot be given. Upstream stops the program at every such call. The engine here answers most of them without stopping at all.</p>
     <div class="plates reveal">
       <article class="plate"><p class="pn">i</p><h3>Without a stop</h3><p>The engine keeps a patched copy of the dynamic loader, libc and each static program beside the image, in <code>&lt;store&gt;.shim/</code>. In the copy, the instructions that enter the kernel for the calls the engine answers jump to the engine instead. The originals are never written to.</p></article>
@@ -440,12 +428,12 @@ td.k{color:var(--bone)}
 </section>
 
 <section class="chapter" id="evidence">
-  <div class="chapter-head reveal">
+  <div class="wrap reveal">
+    <div class="chapter-head">
     <p class="numeral">Chapter IV</p>
     <h2>The evidence</h2>
     <p class="placard">Plate IV — a physical Pixel 11 Pro XL, Android 17, 60 alternating pairs per workload</p>
-  </div>
-  <div class="wrap">
+    </div>
     <p class="lede reveal">The gate is strict and applied twice: both the median and the nearest-rank p95 must stay within 8% to hit the target and within 10% to pass. A workflow that misses either fails.</p>
 
     <div class="table-wrap reveal">
@@ -500,12 +488,12 @@ td.k{color:var(--bone)}
 </section>
 
 <section class="chapter" id="limits">
-  <div class="chapter-head reveal">
+  <div class="wrap reveal">
+    <div class="chapter-head">
     <p class="numeral">Chapter V</p>
     <h2>The limits</h2>
     <p class="placard">Plate V — where the symbiosis is not exact</p>
-  </div>
-  <div class="wrap">
+    </div>
     <ul class="limits reveal">
       <li><b>Outside edits</b>A session does not see that something other than its own processes replaced a directory with a link. Start a new session after editing the image from outside.</li>
       <li><b>Crossed directories</b><code>a/../b</code> works even if <code>a</code> was made unreadable after it was first used.</li>
@@ -525,24 +513,6 @@ td.k{color:var(--bone)}
 
 <footer class="colophon">
   <div class="wrap" style="padding:clamp(48px,8vh,96px) 0">
-    <p class="numeral">Colophon</p>
-    <h2 style="font-family:var(--display);font-size:clamp(24px,3vw,40px);margin:.3em 0 1.2em">The design system</h2>
-
-    <div class="swatches">
-      <div class="sw"><i style="background:#08080a;border:1px solid #1b1b22"></i><b>Ink</b><span>#08080a</span></div>
-      <div class="sw"><i style="background:#c8a24a"></i><b>Gold</b><span>#c8a24a</span></div>
-      <div class="sw"><i style="background:#e9d3a0"></i><b>Champagne</b><span>#e9d3a0</span></div>
-      <div class="sw"><i style="background:#b8792a"></i><b>Amber</b><span>#b8792a</span></div>
-      <div class="sw"><i style="background:#c9524a"></i><b>Ember</b><span>#c9524a</span></div>
-      <div class="sw"><i style="background:#efe9dc"></i><b>Bone</b><span>#efe9dc</span></div>
-    </div>
-
-    <div class="specimens">
-      <div class="spec"><small>Display</small><div class="s1">Bodoni Moda</div></div>
-      <div class="spec"><small>Text</small><div class="s2">Spectral — a serif that stays legible on a dark room's screen.</div></div>
-      <div class="spec"><small>Labels</small><div class="s3">JetBrains Mono · PLATE IV · TC 00:00:00:00</div></div>
-    </div>
-
     <ul class="links">
       <li><a href="https://github.com/rpmred/hyperbionic">Repository</a></li>
       <li><a href="https://github.com/rpmred/hyperbionic/blob/main/docs/implementation.md">Build and run</a></li>
