@@ -1,0 +1,16 @@
+INSTRUMENTATION_STATUS: record={"suite":"probe","pairs":0,"model":"2506BPN68G","sdk":37,"target":37,"uid":10468,"pid":24312,"fingerprint":"Xiaomi\/klimt_eea\/klimt:17\/CP2A.260605.016\/OS4.0.7.0.XOSEUXM:user\/release-keys","image":"d81b85e24cff3ecce369b895eeeaf1323d4e64d98944028f580a0b7e8df3e74a"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"direct.setup","route":1,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"files=256","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10468,"pid":24358,"pair":-2,"ns":71163077,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"direct.walk","route":1,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"files=256","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10468,"pid":24358,"pair":-2,"ns":2273769,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"direct.tree","route":1,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"children=8","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10468,"pid":24358,"pair":-2,"ns":3944308,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"linux.setup","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"files=256","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10468,"pid":24358,"pair":-2,"ns":134980615,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"linux.walk","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"files=256","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10468,"pid":24358,"pair":-2,"ns":9789616,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"linux.tree","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"children=8","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10468,"pid":24358,"pair":-2,"ns":5133154,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: failures=0
+INSTRUMENTATION_CODE: -1

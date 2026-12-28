@@ -1,0 +1,15 @@
+{
+  "apk": "b7a8f1784b4479bf090abafff5110a1e9c45b6c612951b9c55d4f9d9eabe4187",
+  "image": "52d54d70507eb60df09b9cacc8bd09ed801ab9b4cea08343485a5f7984aa2b03",
+  "fingerprint": "Xiaomi/klimt_eea/klimt:17/CP2A.260605.016/OS4.0.7.0.XOSEUXM:user/release-keys",
+  "pageSize": 4096,
+  "kernel": "6.6.118-android15-8-g0908354dac1b-ab16143355-4k",
+  "app": "dev.hyperbionic.lab",
+  "commands": [
+    [
+      "direct",
+      60
+    ]
+  ],
+  "expectedJobs": {}
+}

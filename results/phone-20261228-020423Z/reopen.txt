@@ -1,0 +1,8 @@
+INSTRUMENTATION_STATUS: record={"suite":"reopen","pairs":0,"model":"2506BPN68G","sdk":37,"target":37,"uid":10468,"pid":5503,"fingerprint":"Xiaomi\/klimt_eea\/klimt:17\/CP2A.260605.016\/OS4.0.7.0.XOSEUXM:user\/release-keys","image":"52d54d70507eb60df09b9cacc8bd09ed801ab9b4cea08343485a5f7984aa2b03"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"direct.reopen","route":1,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"sqlite=42","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10468,"pid":5522,"pair":-2,"ns":56353231,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"linux.reopen","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10468,"pid":5522,"pair":-2,"ns":18827693,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: failures=0
+INSTRUMENTATION_CODE: -1

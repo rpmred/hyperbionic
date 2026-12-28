@@ -1,0 +1,125 @@
+{
+  "apk": "b7a8f1784b4479bf090abafff5110a1e9c45b6c612951b9c55d4f9d9eabe4187",
+  "image": "52d54d70507eb60df09b9cacc8bd09ed801ab9b4cea08343485a5f7984aa2b03",
+  "fingerprint": "Xiaomi/klimt_eea/klimt:17/CP2A.260605.016/OS4.0.7.0.XOSEUXM:user/release-keys",
+  "pageSize": 4096,
+  "kernel": "6.6.118-android15-8-g0908354dac1b-ab16143355-4k",
+  "app": "dev.hyperbionic.lab",
+  "commands": [
+    [
+      "smoke",
+      0
+    ],
+    [
+      "reopen",
+      0
+    ],
+    [
+      "faults",
+      0
+    ],
+    [
+      "crash",
+      0
+    ],
+    [
+      "recovery",
+      0
+    ],
+    [
+      "projects",
+      0
+    ],
+    [
+      "tools",
+      0
+    ],
+    [
+      "saved",
+      0
+    ],
+    [
+      "profile",
+      0
+    ],
+    [
+      "project.example",
+      0
+    ],
+    [
+      "direct",
+      60
+    ],
+    [
+      "linux",
+      60
+    ]
+  ],
+  "expectedJobs": {
+    "smoke": [
+      "features",
+      "direct.plugin",
+      "direct.sqlite",
+      "direct.read",
+      "direct.cancel",
+      "direct.timeout",
+      "direct.streams",
+      "direct.cli",
+      "direct.setup",
+      "direct.walk",
+      "direct.tree",
+      "direct.cpu",
+      "hello",
+      "child",
+      "build",
+      "links",
+      "node.version",
+      "python.version",
+      "go.version"
+    ],
+    "reopen": [
+      "direct.reopen",
+      "linux.reopen"
+    ],
+    "faults": [
+      "faults.storage"
+    ],
+    "crash": [
+      "faults.crash"
+    ],
+    "recovery": [
+      "faults.recover"
+    ],
+    "projects": [
+      "node",
+      "python.wheel",
+      "python.pool",
+      "go.pure",
+      "go.cgo",
+      "sqlite.clean",
+      "sqlite.incremental",
+      "links.make"
+    ],
+    "tools": [
+      "tools.autotools",
+      "tools.cmake",
+      "tools.meson",
+      "tools.git"
+    ],
+    "saved": [
+      "sqlite.reopen",
+      "go.reopen",
+      "cgo.reopen",
+      "links.check"
+    ],
+    "profile": [
+      "direct.setup",
+      "direct.phases",
+      "linux.setup",
+      "linux.phases"
+    ],
+    "project.example": [
+      "project.example"
+    ]
+  }
+}

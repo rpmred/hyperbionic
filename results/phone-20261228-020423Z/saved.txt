@@ -1,0 +1,12 @@
+INSTRUMENTATION_STATUS: record={"suite":"saved","pairs":0,"model":"2506BPN68G","sdk":37,"target":37,"uid":10468,"pid":9870,"fingerprint":"Xiaomi\/klimt_eea\/klimt:17\/CP2A.260605.016\/OS4.0.7.0.XOSEUXM:user\/release-keys","image":"52d54d70507eb60df09b9cacc8bd09ed801ab9b4cea08343485a5f7984aa2b03"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"sqlite.reopen","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"3.55.0|42","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10468,"pid":9890,"pair":-2,"ns":71685154,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"go.reopen","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"go=1.27.5 reads=1024 child=42","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10468,"pid":9890,"pair":-2,"ns":33600000,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"cgo.reopen","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"cgo sqlite=42","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10468,"pid":9890,"pair":-2,"ns":20359923,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"links.check","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"links=ok","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10468,"pid":9890,"pair":-2,"ns":122371385,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: failures=0
+INSTRUMENTATION_CODE: -1
