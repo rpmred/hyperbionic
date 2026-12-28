@@ -29,7 +29,7 @@
 #include <stdint.h>
 
 /* Longest key + result an entry can hold. */
-#define TAWCROOT_PC_DATA 216
+#define TAWCROOT_PC_DATA 212
 
 /* Map the table named by the store path (`<store>.cache`). `fresh`: a
  * top-level start, which creates the file and drops what is in it, since

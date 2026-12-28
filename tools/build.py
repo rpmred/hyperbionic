@@ -154,7 +154,9 @@ def package(
     if app:
         text = description.read_text()
         description = out / "AndroidManifest.xml"
-        description.write_text(text.replace(f'="{PACKAGE}"', f'="{app}"'))
+        text = text.replace(f'="{PACKAGE}"', f'="{app}"')
+        text = text.replace(f'="{PACKAGE}.work"', f'="{app}.work"')
+        description.write_text(text)
     run(
         tools / "aapt2",
         "link",
@@ -237,7 +239,7 @@ if __name__ == "__main__":
     shutil.copy2(lib / "libprobe.so", TREE / "usr/bin/probe")
     providers = {}
     reader = ndk / "toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-readelf"
-    closure = elf.linux(TREE, required_elfs(catalog()[0]), reader, providers)
-    pack(closure, providers)
+    elf.linux(TREE, required_elfs(catalog()[0]), reader, providers)
+    pack(providers)
     manifest()
     package()

@@ -187,7 +187,7 @@ static void kept_done(void) {
     pthread_mutex_unlock(&keeper.lock);
 }
 
-int hb_start(const hb_request* request, hb_job** out) {
+int hb_start_fd(const hb_request* request, int output_fd, hb_job** out) {
     if (!out) return -EINVAL;
     *out = NULL;
     hb_command command;
@@ -196,22 +196,28 @@ int hb_start(const hb_request* request, hb_job** out) {
     hb_job* job = calloc(1, sizeof(*job));
     if (!job) return -ENOMEM;
     int writes[2] = {-1, -1};
+    int own_writes = output_fd < 0;
     job->out[0] = job->out[1] = -1;
     atomic_init(&job->cancel, 0);
     job->result.exit_code = -1;
     job->deadline = now() + request->timeout_ms;
-    for (int i = 0; i < 2; i++) {
-        int f[2];
-        if (pipe2(f, O_CLOEXEC)) {
-            rc = -errno;
-            goto end;
+    if (own_writes) {
+        for (int i = 0; i < 2; i++) {
+            int f[2];
+            if (pipe2(f, O_CLOEXEC)) {
+                rc = -errno;
+                goto end;
+            }
+            job->out[i] = f[0];
+            writes[i] = f[1];
+            if (fcntl(f[0], F_SETFL, O_NONBLOCK)) {
+                rc = -errno;
+                goto end;
+            }
         }
-        job->out[i] = f[0];
-        writes[i] = f[1];
-        if (fcntl(f[0], F_SETFL, O_NONBLOCK)) {
-            rc = -errno;
-            goto end;
-        }
+    } else {
+        writes[0] = output_fd;
+        writes[1] = output_fd;
     }
     job->kept = request->route == HB_LINUX &&
                 start_kept(&command, request->env, writes, &job->pid);
@@ -222,12 +228,18 @@ int hb_start(const hb_request* request, hb_job** out) {
         *out = job;
     }
 end:
-    for (int i = 0; i < 2; i++) {
-        if (writes[i] >= 0) close(writes[i]);
-        if (rc && job->out[i] >= 0) close(job->out[i]);
+    if (own_writes) {
+        for (int i = 0; i < 2; i++) {
+            if (writes[i] >= 0) close(writes[i]);
+            if (rc && job->out[i] >= 0) close(job->out[i]);
+        }
     }
     if (rc) free(job);
     return rc;
+}
+
+int hb_start(const hb_request* request, hb_job** out) {
+    return hb_start_fd(request, -1, out);
 }
 
 static void drain(hb_job* job, int i) {

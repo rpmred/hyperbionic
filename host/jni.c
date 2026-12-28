@@ -7,19 +7,50 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "hyperbionic.h"
 
+#define MAX_ACTIVE_JOBS 16
+
 static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
-static hb_job* running;
-static jlong running_id;
+static struct {
+    hb_job* job;
+    jlong token;
+} active[MAX_ACTIVE_JOBS];
+
+static void register_job(hb_job* job, jlong token) {
+    pthread_mutex_lock(&lock);
+    for (int i = 0; i < MAX_ACTIVE_JOBS; i++) {
+        if (!active[i].job) {
+            active[i].job = job;
+            active[i].token = token;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&lock);
+}
+
+static void unregister_job(hb_job* job) {
+    pthread_mutex_lock(&lock);
+    for (int i = 0; i < MAX_ACTIVE_JOBS; i++) {
+        if (active[i].job == job) {
+            active[i].job = NULL;
+            active[i].token = 0;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&lock);
+}
 
 JNIEXPORT void JNICALL Java_dev_hyperbionic_lab_RuntimeService_interrupt(JNIEnv* env, jclass type,
                                                                          jlong token) {
     (void)env;
     (void)type;
     pthread_mutex_lock(&lock);
-    if (running && running_id == token) hb_cancel(running);
+    for (int i = 0; i < MAX_ACTIVE_JOBS; i++) {
+        if (active[i].job && active[i].token == token) hb_cancel(active[i].job);
+    }
     pthread_mutex_unlock(&lock);
 }
 
@@ -60,19 +91,14 @@ JNIEXPORT jint JNICALL Java_dev_hyperbionic_lab_RuntimeService_execute(
     else if (!rc) {
         rc = hb_start(&req, &job);
         if (!rc) {
-            pthread_mutex_lock(&lock);
-            running = job;
-            running_id = token;
-            pthread_mutex_unlock(&lock);
+            register_job(job, token);
             if (cancel_ready) {
                 while (!hb_poll(job, 20) && !hb_ready(job)) {
                 }
                 if (hb_ready(job)) hb_cancel(job);
             }
             rc = hb_wait(job, r);
-            pthread_mutex_lock(&lock);
-            running = NULL;
-            pthread_mutex_unlock(&lock);
+            unregister_job(job);
             int closed = hb_close(job);
             if (!rc) rc = closed;
         }
@@ -89,6 +115,50 @@ JNIEXPORT jint JNICALL Java_dev_hyperbionic_lab_RuntimeService_execute(
         (*env)->SetIntArrayRegion(env, status, 0, 9, fields);
         (*env)->SetByteArrayRegion(env, stdout_data, 0, fields[5], (jbyte*)r->output[0]);
         (*env)->SetByteArrayRegion(env, stderr_data, 0, fields[6], (jbyte*)r->output[1]);
+    }
+    if (!rc) rc = r->error;
+    free(r);
+    return rc;
+}
+
+/* Stream merged stdout+stderr directly into caller-provided `output_fd`,
+ * closing `output_fd` immediately after spawn so the read end sees EOF once
+ * the child and its descendants finish. Works for both HB_DIRECT and HB_LINUX. */
+JNIEXPORT jint JNICALL Java_dev_hyperbionic_lab_RuntimeService_executeStream(
+    JNIEnv* env, jclass type, jlong token, jint route, jobjectArray config, jobjectArray args,
+    jobjectArray vars, jint timeout, jint output_fd, jintArray status) {
+    (void)type;
+    char *cfg[HB_MAX_ARGS + 1] = {0}, *argv[HB_MAX_ARGS + 1] = {0}, *envp[HB_MAX_ARGS + 1] = {0};
+    hb_result* r = calloc(1, sizeof(*r));
+    if (!r) {
+        if (output_fd >= 0) close(output_fd);
+        return -ENOMEM;
+    }
+    r->exit_code = -1;
+    hb_job* job = NULL;
+    int rc = strings(env, config, cfg);
+    if (!rc) rc = strings(env, args, argv);
+    if (!rc) rc = strings(env, vars, envp);
+    hb_request req = {HB_API_VERSION, route, cfg[0], cfg[1], argv, envp, (unsigned)timeout};
+    if (!rc) {
+        rc = hb_start_fd(&req, output_fd, &job);
+    }
+    if (output_fd >= 0) close(output_fd);
+    if (!rc) {
+        register_job(job, token);
+        rc = hb_wait(job, r);
+        unregister_job(job);
+        int closed = hb_close(job);
+        if (!rc) rc = closed;
+    }
+    for (int i = 0; i < HB_MAX_ARGS; i++) {
+        free(cfg[i]);
+        free(argv[i]);
+        free(envp[i]);
+    }
+    if (!(*env)->ExceptionCheck(env)) {
+        jint fields[] = {r->exit_code, r->signal, r->cancelled, r->timed_out, r->cleanup_error};
+        (*env)->SetIntArrayRegion(env, status, 0, 5, fields);
     }
     if (!rc) rc = r->error;
     free(r);

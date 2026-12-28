@@ -14,9 +14,6 @@
 #include "loader_map.h"
 #include "raw_sys.h"
 #include "tawc_string.h"
-#ifdef TAWC_PREPARED
-#include "prepared.h"
-#endif
 
 #define MAX_HONOURED_ALIGN ((uint64_t)1 << 30)
 
@@ -91,25 +88,6 @@ long tawc_loader_read_image(int fd, size_t page_size, void *pbuf,
 	 * the PT_INTERP string too. */
 	long n = tawc_pread64(fd, pbuf, TAWC_LOADER_HEAD, 0);
 	return tawc_loader_parse_head(fd, n, page_size, pbuf, img);
-}
-
-const struct tawc_loader_image *tawc_loader_plan(int fd, long n, size_t page_size,
-						void *pbuf, struct tawc_loader_image *fallback)
-{
-#ifdef TAWC_PREPARED
-	if (pbuf && n > 0) {
-		const struct tawc_loader_image *plan = prepared(pbuf, (size_t)n, page_size);
-		if (plan) return plan;
-	}
-#endif
-	return tawc_loader_parse_head(fd, n, page_size, pbuf, fallback) ? 0 : fallback;
-}
-
-const struct tawc_loader_image *tawc_loader_read_plan(int fd, size_t page_size,
-					void *pbuf, struct tawc_loader_image *fallback)
-{
-	long n = tawc_pread64(fd, pbuf, TAWC_LOADER_HEAD, 0);
-	return tawc_loader_plan(fd, n, page_size, pbuf, fallback);
 }
 
 long tawc_loader_parse_head(int fd, long n, size_t page_size, void *pbuf,

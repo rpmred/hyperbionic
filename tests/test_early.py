@@ -1,6 +1,5 @@
-"""Archive resolution, executable preparation, and bounded startup hints."""
+"""Archive index validation and lock-free pathcache concurrency tests."""
 
-import importlib.util
 import json
 import subprocess as sp
 import tarfile
@@ -10,7 +9,6 @@ from pathlib import Path
 
 import elf
 import layout
-import prepare
 from build import OUT, TREE
 from inputs import ROOT
 
@@ -44,10 +42,7 @@ class Archive(unittest.TestCase):
         self.idx["usr/bin/new"] = ["f", 0o755, 1]
         self.assertEqual(layout.resolve(self.idx, "/bin/new"), "usr/bin/new")
 
-    def test_launch_order_and_modes(self):
-        items = list(layout.order(reversed(list(self.idx.items())), ["usr/bin/dash"]))
-        self.assertEqual([x[0] for x in items[:3]], ["usr", "usr/bin", "usr/bin/dash"])
-        self.assertEqual(dict(items), self.idx)
+    def test_modes_and_empty_elf(self):
         entry = tarfile.TarInfo("usr")
         entry.type = tarfile.DIRTYPE
         entry.mode = 0o40755
@@ -55,6 +50,11 @@ class Archive(unittest.TestCase):
         entry.type = tarfile.LNKTYPE
         with self.assertRaises(ValueError):
             layout.describe(entry)
+        with tempfile.TemporaryDirectory() as td:
+            empty = Path(td) / "empty"
+            empty.touch()
+            with self.assertRaisesRegex(ValueError, "empty ELF"):
+                elf.inspect(empty, "unused")
 
     def test_manifest_size_and_providers(self):
         snapshot = json.loads((OUT / "layout.json").read_bytes())
@@ -72,76 +72,175 @@ class Archive(unittest.TestCase):
             self.assertLessEqual(set(obj["providers"].values()), deps.keys())
 
 
-class Preparation(unittest.TestCase):
-    def test_differential(self):
+class PathCacheConcurrency(unittest.TestCase):
+    def test_seqlock_and_multithreaded_stress(self):
         engine = ROOT / "vendor/tawcroot"
+        stress = r"""
+#include <fcntl.h>
+#include <pthread.h>
+#include <stdatomic.h>
+#include <stdio.h>
+#include <string.h>
+#include "pathcache.c"
+
+static uint32_t view;
+static struct pc_entry table[SLOTS];
+static atomic_int stop;
+static atomic_int errors;
+
+long tawcroot_raw_syscall(long nr, long a, long b, long c, long d, long e, long f)
+{
+    (void)nr; (void)a; (void)b; (void)c; (void)d; (void)e; (void)f;
+    return -1;
+}
+long tawcroot_fd_reserve_inherit(int fd) { return fd; }
+long tawcroot_fd_adopt(int fd) { return fd; }
+long tawc_str_append(char *dst, size_t cap, size_t *pos, const char *src)
+{
+    size_t n = strlen(src);
+    if (*pos + n + 1 > cap) return -1;
+    memcpy(dst + *pos, src, n + 1);
+    *pos += n;
+    return 0;
+}
+size_t tawc_strlen(const char *s) { return strlen(s); }
+uint32_t tawcroot_view_seq(void) { return __atomic_load_n(&view, __ATOMIC_ACQUIRE); }
+uint64_t tawcroot_view_hash(uint64_t (*h)(const char *, size_t, uint64_t))
+{
+    return h("root", 4, tawcroot_view_seq());
+}
+
+static const char *keys[] = {
+    "usr/include/c++/14",
+    "usr/lib/aarch64-linux-gnu",
+    "opt/node/lib/node_modules",
+    "opt/go/src/go/doc",
+};
+static const char *vals[] = {
+    "usr/include/c++/14",
+    "opt/alt/lib/aarch64-linux-gnu",
+    "opt/node/lib/node_modules",
+    "opt/go/src/go/doc",
+};
+
+static void *writer(void *arg)
+{
+    int id = *(int *)arg;
+    for (int i = 0; i < 40000; i++) {
+        int idx = (i + id) & 3;
+        const char *k = keys[idx];
+        const char *v = vals[idx];
+        uint32_t now = tawcroot_pathcache_now();
+        tawcroot_pathcache_put(k, strlen(k), now, tawcroot_view_seq(), 0,
+                               v, strlen(v), TAWCROOT_PC_PLAIN);
+        if ((i & 1023) == 0) tawcroot_pathcache_bump("opt/alt/");
+    }
+    return 0;
+}
+
+static void *reader(void *arg)
+{
+    (void)arg;
+    char out[256];
+    int flags, same;
+    while (!atomic_load(&stop)) {
+        for (int idx = 0; idx < 4; idx++) {
+            const char *k = keys[idx];
+            const char *v = vals[idx];
+            memset(out, 0x5a, sizeof out);
+            long r = tawcroot_pathcache_lookup(k, strlen(k), out, sizeof out,
+                                               &flags, 0, &same);
+            if (r >= 0) {
+                const char *got = same ? k : out;
+                if ((size_t)r != strlen(v) || memcmp(got, v, (size_t)r) != 0 ||
+                    flags != TAWCROOT_PC_PLAIN) {
+                    atomic_fetch_add(&errors, 1);
+                    return 0;
+                }
+            }
+        }
+    }
+    return 0;
+}
+
+#define CHECK(expr) do { if (!(expr)) return __LINE__; } while (0)
+int main(void)
+{
+    g_tab = table;
+    header()->gen = 1;
+    const char key[] = "usr/include/file.c";
+    const size_t n = sizeof("usr/include") - 1;
+    char out[64] = "unchanged";
+    int flags, same;
+    struct tawcroot_pc_names names = {0};
+
+    tawcroot_pathcache_put(key, n, 0, view, 0, key, n, TAWCROOT_PC_PLAIN);
+    CHECK(tawcroot_pathcache_lookup(key, n, out, sizeof out, &flags, &names, &same) == (long)n);
+    CHECK(same && names.n == 2 && flags == TAWCROOT_PC_PLAIN);
+    CHECK(!memcmp(out, "unchanged", 10));
+
+    /* Odd seq (active writer) must always miss. */
+    struct pc_entry *e = slot(hash(key, n, salt()), n, 0);
+    uint32_t saved = e->seq;
+    e->seq = saved | 1u;
+    CHECK(tawcroot_pathcache_lookup(key, n, out, sizeof out, &flags, 0, &same) == -1);
+    e->seq = saved;
+    CHECK(tawcroot_pathcache_lookup(key, n, out, sizeof out, &flags, 0, &same) == (long)n);
+
+    /* Corrupted checksum must miss. */
+    e->sum ^= 1;
+    CHECK(tawcroot_pathcache_lookup(key, n, out, sizeof out, &flags, 0, &same) == -1);
+    e->sum ^= 1;
+
+    pthread_t wt[4], rt[4];
+    int ids[4] = {0, 1, 2, 3};
+    for (int i = 0; i < 4; i++) pthread_create(&rt[i], 0, reader, 0);
+    for (int i = 0; i < 4; i++) pthread_create(&wt[i], 0, writer, &ids[i]);
+    for (int i = 0; i < 4; i++) pthread_join(wt[i], 0);
+    atomic_store(&stop, 1);
+    for (int i = 0; i < 4; i++) pthread_join(rt[i], 0);
+    CHECK(atomic_load(&errors) == 0);
+    return 0;
+}
+"""
         with tempfile.TemporaryDirectory() as td:
-            out = Path(td)
-            prepare.generate(TREE, out)
-            self.assertEqual(
-                (out / "prepared.h").read_bytes(),
-                (OUT / "tawc/prepared.h").read_bytes(),
+            inc = Path(td) / "stub"
+            inc.mkdir(parents=True)
+            (inc / "raw_sys.h").write_text(
+                "#pragma once\n"
+                "#include <stddef.h>\n"
+                "#include <stdint.h>\n"
+                "#define TAWC_SYS_fstat 80\n"
+                "long tawcroot_raw_syscall(long,long,long,long,long,long,long);\n"
+                "#define TAWC_RAW(nr,a,b,c,d,e,f) tawcroot_raw_syscall((nr),(a),(b),(c),(d),(e),(f))\n"
+                "static inline long tawc_openat(int d,const char*p,int f,int m){(void)d;(void)p;(void)f;(void)m;return -1;}\n"
+                "static inline long tawc_close(int fd){(void)fd;return 0;}\n"
+                "static inline long tawc_ftruncate(int fd,long s){(void)fd;(void)s;return 0;}\n"
+                "static inline long tawc_mmap(void*a,size_t l,int p,int f,int fd,long o){(void)a;(void)l;(void)p;(void)f;(void)fd;(void)o;return -1;}\n"
+                "static inline long tawc_munmap(void*a,size_t l){(void)a;(void)l;return 0;}\n"
             )
-            program = out / "plans"
+            (inc / "tawc_uapi.h").write_text("#pragma once\n")
+            src = Path(td) / "stress.c"
+            exe = Path(td) / "stress"
+            src.write_text(stress)
             sp.run(
                 [
                     "cc",
+                    "-O2",
                     "-Wall",
                     "-Wextra",
                     "-Werror",
-                    "-O2",
-                    "-std=c11",
+                    "-pthread",
                     "-I",
-                    out,
+                    inc,
                     "-I",
                     engine / "include",
-                    EARLY / "plans.c",
-                    EARLY / "loop.c",
-                    engine / "src/loader_elf.c",
+                    "-I",
+                    engine / "src",
+                    src,
                     "-o",
-                    program,
+                    exe,
                 ],
                 check=True,
             )
-            data = sp.check_output(
-                [program, *(TREE / p for p in prepare.ENTRIES)], text=True
-            )
-            self.assertNotIn("miss", data)
-            self.assertEqual(len(data.splitlines()), 4 * len(prepare.ENTRIES))
-
-    def test_other_image_and_boundary(self):
-        with tempfile.TemporaryDirectory() as td:
-            out = Path(td)
-            tree = out / "image"
-            tree.mkdir()
-            (tree / "program").write_bytes((TREE / "usr/bin/hello").read_bytes())
-            (tree / "alias").symlink_to("program")
-            prepare.generate(tree, out, ["alias"])
-            self.assertEqual((out / "prepared.h").read_text().count("expected[]"), 1)
-            (tree / "escape").symlink_to(TREE / "usr/bin/hello")
-            for names in (["escape"], ["."], [], ["../prepared.h"]):
-                with self.assertRaises(ValueError):
-                    prepare.generate(tree, out, names)
-            (tree / "empty").touch()
-            with self.assertRaisesRegex(ValueError, "empty ELF"):
-                elf.inspect(tree / "empty", "unused")
-
-    def test_page_budget(self):
-        spec = importlib.util.spec_from_file_location("pages", EARLY / "pages.py")
-        pages = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(pages)
-        for size in (4096, 16384):
-            pages.PAGE = size
-            offsets = set(range(0, 2000 * size, 2 * size)) | set(
-                range(3000 * size, 4000 * size, size)
-            )
-            self.assertEqual(
-                list(pages.ranges(offsets, 4000 * size)), [(3000 * size, pages.BUDGET)]
-            )
-            self.assertEqual(list(pages.ranges([0, size], size + 1)), [(0, size + 1)])
-            self.assertEqual(
-                len(list(pages.ranges(range(0, 100 * size, size * 2), 100 * size))), 16
-            )
-            for off in (-size, 1, size):
-                with self.assertRaises(ValueError):
-                    list(pages.ranges([off], size))
+            sp.run([exe], check=True)

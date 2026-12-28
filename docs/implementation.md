@@ -4,7 +4,7 @@
 
 Hyperbionic is a headless ARM64 research APK. A private Android worker runs a named job from the signed package. It launches packaged Android or static executables directly. A job that declares the Linux ABI uses one packaged TAWC component for its process tree. Both routes execute ARM64 instructions on the phone CPU. Neither uses a VM or CPU emulator.
 
-**Use only trusted projects.** Workloads share the app UID and can modify its private data. The Linux environment provides compatibility, with no security boundary between projects. The app requests no Android permissions and has no launcher activity, exported service or network package installer. The instrumentation entry point is for local research.
+**Use only trusted projects.** Workloads share the app UID and can modify its private data. The Linux environment provides compatibility, with no security boundary between projects. The single non-debuggable (`android:debuggable="false"`) APK runs an Android Foreground Service (`WorkService`, type `specialUse`) with `INTERNET`, `ACCESS_NETWORK_STATE`, and `RECEIVE_BOOT_COMPLETED`, exposing a shell-only (`Binder.getCallingUid() == SHELL_UID`) discovery provider (`WorkProvider`) over authenticated loopback HTTP (`adb forward`) and a local `DnsProxy` backed by Android's `DnsResolver`. The instrumentation entry point (`Runner`) remains for local benchmark suites.
 
 ## Build and run
 
@@ -38,7 +38,7 @@ Direct Android jobs require a packaged binary. Add the target in [CMake](../CMak
 
 ## What the image can build
 
-A project needs its tools inside the image, since the app has no network permission. The image has 451 programs.
+The base image includes 451 offline programs, and active `WorkService` / `RecoveryService` sessions automatically configure host-assisted guest DNS (`DnsProxy` via `127.0.0.53:53` -> Android `DnsResolver`) so tools like `npm`, `node`, `python3`, and `go` resolve external hosts without manual `/etc/hosts` edits.
 
 | Kind | Included |
 | --- | --- |

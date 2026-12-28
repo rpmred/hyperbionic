@@ -26,6 +26,9 @@ final class Workspace implements AutoCloseable {
     static final class Busy extends IOException {
         Busy() { super("workspace busy"); }
     }
+    static final class Quarantined extends IOException {
+        Quarantined(String detail) { super(detail); }
+    }
     private static final long FREE_MARGIN = 64L * 1024 * 1024;
     private final long imageBytes;
 
@@ -68,6 +71,18 @@ final class Workspace implements AutoCloseable {
         }
         Files.move(tmp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         sync(path.getParent());
+    }
+
+    /** Atomic replace without fsync — for non-authoritative heartbeats only. */
+    static void writeUnflushed(Path path, String content) throws IOException {
+        Path tmp = Files.createTempFile(path.getParent(), "beat-", ".tmp");
+        try {
+            Files.writeString(tmp, content, java.nio.charset.StandardCharsets.UTF_8);
+            Files.move(tmp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException e) {
+            Files.deleteIfExists(tmp);
+            throw e;
+        }
     }
 
     static void space(long free, long required) throws IOException {
@@ -139,7 +154,7 @@ final class Workspace implements AutoCloseable {
             journal(generation, claim);
         }
         if (Files.exists(generation.resolve("quarantine")))
-            throw new IOException("workspace requires inspection after interruption");
+            throw new Quarantined("workspace requires inspection after interruption");
         if (linux && !linuxReady) {
             if (!Files.exists(generation))
                 install(generation);
@@ -182,7 +197,7 @@ final class Workspace implements AutoCloseable {
             journal(dir, null);
         running = journals.remove(dir);
         if (running == null)
-            throw new IOException("workspace requires inspection after interruption");
+            throw new Quarantined("workspace requires inspection after interruption");
         running.begin(id);
     }
     void finish(Path dir) throws IOException {

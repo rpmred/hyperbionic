@@ -16,11 +16,12 @@
 
 #define SLOTS 4096u
 #define SAME  0xffu                   /* rlen: resolves to itself */
-#define MAGIC 0x3365686361636374ULL   /* "tccache3" */
+#define MAGIC 0x3465686361636374ULL   /* "tccache4" */
 #define NAMES 960u
 
 struct pc_entry {
 	uint64_t sum;
+	uint32_t seq;            /* 0: empty, odd: writer active, even: live */
 	uint32_t gen;
 	uint8_t  klen, rlen;
 	uint8_t  flags;
@@ -29,6 +30,41 @@ struct pc_entry {
 	char     data[TAWCROOT_PC_DATA];
 };
 _Static_assert(sizeof(struct pc_entry) == 256, "entry size");
+_Static_assert(offsetof(struct pc_entry, seq) == 8, "seq word offset");
+
+union pc_entry_words {
+	struct pc_entry e;
+	uint32_t w[sizeof(struct pc_entry) / sizeof(uint32_t)];
+};
+#define PC_SEQ_WORD 2u
+
+/* Snapshot a shared-memory entry with atomic relaxed word loads so readers
+ * never exhibit C11 data-race UB or inspect live shared memory after the
+ * seqlock check. Returns 1 when `dst` holds a consistent even-version copy. */
+static int pc_read_entry(union pc_entry_words *dst, const struct pc_entry *src)
+{
+	uint32_t s1 = __atomic_load_n(&src->seq, __ATOMIC_ACQUIRE);
+	if (s1 == 0 || (s1 & 1u)) return 0;
+	const uint32_t *sw = (const uint32_t *)(const void *)src;
+	for (size_t i = 0; i < sizeof(dst->w) / sizeof(dst->w[0]); i++)
+		dst->w[i] = __atomic_load_n(&sw[i], __ATOMIC_RELAXED);
+	__atomic_thread_fence(__ATOMIC_ACQUIRE);
+	uint32_t s2 = __atomic_load_n(&src->seq, __ATOMIC_RELAXED);
+	return s2 == s1;
+}
+
+/* Publish `src` into `dst` (caller already claimed `dst->seq` to an odd value
+ * via ACQ_REL CAS). Skips `dst->seq`; caller publishes the next even version
+ * with __ATOMIC_RELEASE after this returns. */
+static void pc_write_payload(struct pc_entry *dst,
+			     const union pc_entry_words *src)
+{
+	uint32_t *dw = (uint32_t *)(void *)dst;
+	for (size_t i = 0; i < sizeof(src->w) / sizeof(src->w[0]); i++) {
+		if (i == PC_SEQ_WORD) continue;
+		__atomic_store_n(&dw[i], src->w[i], __ATOMIC_RELAXED);
+	}
+}
 
 /* The first page, in place of entries. */
 struct pc_header {
@@ -344,45 +380,60 @@ long tawcroot_pathcache_lookup(const char *key, size_t n, char *out, size_t cap,
 	}
 	if (!g_tab || n >= TAWCROOT_PC_DATA) return -1;
 	uint64_t kh = hash(key, n, salt());
+	union pc_entry_words snap;
 	for (int way = 0; way < ways(n); way++) {
 		const struct pc_entry *e = slot(kh, n, way);
-		size_t rn = e->rlen, at = n;
+		if (!pc_read_entry(&snap, e)) continue;
+		size_t rn = snap.e.rlen, at = n;
 		if (rn == SAME) {
 			rn = n;
 			at = 0;
 		}
 		struct tawcroot_pc_names names;
-		names.n = e->names;
-		if (e->klen != n || names.n > TAWCROOT_PC_NAMES ||
+		names.n = snap.e.names;
+		if (snap.e.klen != n || names.n > TAWCROOT_PC_NAMES ||
 		    at + rn > TAWCROOT_PC_DATA || rn >= cap ||
-		    memcmp(e->data, key, n) != 0)
+		    memcmp(snap.e.data, key, n) != 0)
 			continue;
-		for (unsigned i = 0; i < names.n; i++) names.id[i] = e->id[i];
-		uint32_t gen = e->gen;
-		int fl = e->flags;
+		for (unsigned i = 0; i < names.n; i++) names.id[i] = snap.e.id[i];
+		uint32_t gen = snap.e.gen;
+		int fl = snap.e.flags;
 		if (gen != names_gen(names.id, names.n)) continue;
-		/* Validate the bytes the caller will actually use. A writer may
-		 * replace the shared slot after the key comparison. */
 		int borrow = same && !at;
-		if (!borrow) memcpy(out, e->data + at, rn);
-		if (__atomic_load_n(&e->sum, __ATOMIC_ACQUIRE) !=
-		    entry_sum(kh, borrow ? key : out, rn, gen, fl, &names))
+		const char *res = borrow ? key : snap.e.data + at;
+		if (snap.e.sum != entry_sum(kh, res, rn, gen, fl, &names))
 			continue;
+		if (!borrow) {
+			memcpy(out, snap.e.data + at, rn);
+			out[rn] = 0;
+		} else {
+			*same = 1;
+		}
 		if (add)
 			for (unsigned i = 0; i < names.n; i++)
 				add_id(add, names.id[i]);
 		*flags = fl;
-		if (borrow) *same = 1;
-		else out[rn] = 0;
 		return (long)rn;
 	}
 	return -1;
 }
 
-static int live(const struct pc_entry *e)
+/* Classify a candidate slot without data races:
+ *  0 = empty or stale (safe to claim),
+ *  1 = live with a different key (or currently locked by a writer),
+ *  2 = live with the same key. */
+static int probe_slot(const struct pc_entry *e, const char *key, size_t n)
 {
-	return e->names > 0 && e->names <= TAWCROOT_PC_NAMES &&
-	       e->gen == names_gen(e->id, e->names);
+	uint32_t s1 = __atomic_load_n(&e->seq, __ATOMIC_ACQUIRE);
+	if (s1 == 0) return 0;
+	if (s1 & 1u) return 1;
+	union pc_entry_words snap;
+	if (!pc_read_entry(&snap, e)) return 1;
+	if (snap.e.names == 0 || snap.e.names > TAWCROOT_PC_NAMES ||
+	    snap.e.gen != names_gen(snap.e.id, snap.e.names))
+		return 0;
+	if (snap.e.klen == n && memcmp(snap.e.data, key, n) == 0) return 2;
+	return 1;
 }
 
 void tawcroot_pathcache_put(const char *key, size_t n, uint32_t now,
@@ -411,21 +462,31 @@ void tawcroot_pathcache_put(const char *key, size_t n, uint32_t now,
 	const int nw = ways(n);
 	for (int way = 0; way < nw && !e; way++) {
 		struct pc_entry *o = slot(kh, n, way);
-		if (!live(o)) e = o;
-		else if (o->klen == n && memcmp(o->data, key, n) == 0) own = o;
+		int st = probe_slot(o, key, n);
+		if (st == 0) e = o;
+		else if (st == 2) own = o;
 	}
 	if (!e) e = own ? own : slot(kh, n, nw - 1 - (int)(kh & 1));
-	__atomic_store_n(&e->sum, 0, __ATOMIC_RELAXED);
-	e->klen = (uint8_t)n;
-	e->rlen = same ? (uint8_t)SAME : (uint8_t)rn;
-	e->flags = (uint8_t)flags;
-	e->names = names.n;
-	for (unsigned i = 0; i < names.n; i++) e->id[i] = names.id[i];
-	e->gen  = gen;
-	memcpy(e->data, key, n);
-	if (!same) memcpy(e->data + n, res, rn);
-	__atomic_store_n(&e->sum, entry_sum(kh, res, rn, gen, flags, &names),
-			 __ATOMIC_RELEASE);
+	uint32_t s = __atomic_load_n(&e->seq, __ATOMIC_RELAXED);
+	if (s & 1u) return;
+	if (!__atomic_compare_exchange_n(&e->seq, &s, s + 1u, 0,
+					 __ATOMIC_ACQ_REL, __ATOMIC_RELAXED))
+		return;
+	union pc_entry_words local;
+	memset(&local, 0, sizeof local);
+	local.e.klen = (uint8_t)n;
+	local.e.rlen = same ? (uint8_t)SAME : (uint8_t)rn;
+	local.e.flags = (uint8_t)flags;
+	local.e.names = names.n;
+	for (unsigned i = 0; i < names.n; i++) local.e.id[i] = names.id[i];
+	local.e.gen = gen;
+	memcpy(local.e.data, key, n);
+	if (!same) memcpy(local.e.data + n, res, rn);
+	local.e.sum = entry_sum(kh, res, rn, gen, flags, &names);
+	pc_write_payload(e, &local);
+	uint32_t next = s + 2u;
+	if (next == 0) next = 2u;
+	__atomic_store_n(&e->seq, next, __ATOMIC_RELEASE);
 }
 
 void tawcroot_pathcache_bump(const char *path)

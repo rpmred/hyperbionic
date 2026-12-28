@@ -22,12 +22,24 @@ def validate():
     sp.run([tools / "apksigner", "verify", apk], check=True)
     sp.run([tools / "zipalign", "-c", "-P", "16", "4", apk], check=True)
     meta = sp.check_output([tools / "aapt2", "dump", "badging", apk], text=True)
+    perms = {
+        line.split("name='", 1)[1].split("'", 1)[0]
+        for line in meta.splitlines()
+        if line.startswith("uses-permission: name='")
+    }
+    expected_perms = {
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_SPECIAL_USE",
+        "android.permission.INTERNET",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.RECEIVE_BOOT_COMPLETED",
+    }
     check(
         "targetSdkVersion:'37'" in meta
         and "minSdkVersion:'34'" in meta
         and "application-debuggable" not in meta
-        and "uses-permission:" not in meta,
-        "unexpected package policy",
+        and perms == expected_perms,
+        f"unexpected package policy: {sorted(perms)}",
     )
     android(lib, reader)
     roots = required_elfs(catalog()[0])
@@ -124,7 +136,7 @@ def validate():
             expected = (TREE / path.lstrip("/")).resolve().relative_to(TREE)
             check(layout.resolve(files, path) == str(expected), "archive path " + path)
         check(
-            list(files.items()) == layout.order(files.items(), closure), "archive order"
+            list(files) == sorted(files), "archive order"
         )
     print(
         f"Verified signature, Android manifest, {len(libs)} native artifacts and {len(closure)} Linux objects"

@@ -72,6 +72,7 @@
 #include "usercopy.h"
 
 #define AF_UNIX_FAMILY  1
+#define AF_INET_FAMILY  2
 #define AF_NETLINK_FAMILY  16
 #define NETLINK_ROUTE_PROTO 0
 #define NETLINK_AUDIT_PROTO 9
@@ -94,6 +95,55 @@ struct tawc_sockaddr_un {
 	uint16_t sun_family;
 	char     sun_path[108];
 };
+
+struct tawc_sockaddr_in {
+	uint16_t sin_family;
+	uint16_t sin_port;
+	uint32_t sin_addr;
+	uint8_t  sin_zero[8];
+};
+_Static_assert(sizeof(struct tawc_sockaddr_in) == 16, "sockaddr_in ABI");
+
+static inline uint32_t tawc_ipv4(uint8_t a, uint8_t b, uint8_t c, uint8_t d)
+{
+	return (uint32_t)a | ((uint32_t)b << 8) |
+	       ((uint32_t)c << 16) | ((uint32_t)d << 24);
+}
+
+static inline uint16_t tawc_htons(uint16_t v)
+{
+	return (uint16_t)((v >> 8) | (v << 8));
+}
+
+/* Read `# hb-dns-port <port>` from the rootfs's /etc/resolv.conf.
+ * Returns a host-order loopback port in [1024, 65535], or 0 when absent. */
+static __attribute__((noinline)) uint16_t read_dns_proxy_port(void)
+{
+	int root = tawcroot_view_rootfs_fd();
+	if (root < 0) return 0;
+	long fd = tawc_openat(root, "etc/resolv.conf",
+			      O_RDONLY | O_CLOEXEC | O_NOFOLLOW, 0);
+	if (fd < 0) return 0;
+	char buf[64];
+	long n = TAWC_RAW(TAWC_SYS_read, fd, (long)buf,
+			  (long)(sizeof buf - 1), 0, 0, 0);
+	tawc_close((int)fd);
+	if (n <= 0) return 0;
+	buf[n] = '\0';
+	static const char prefix[] = "# hb-dns-port ";
+	const size_t plen = sizeof prefix - 1;
+	if ((size_t)n <= plen || memcmp(buf, prefix, plen) != 0) return 0;
+	uint32_t port = 0;
+	size_t i = plen;
+	while (i < (size_t)n && buf[i] >= '0' && buf[i] <= '9') {
+		port = port * 10u + (uint32_t)(buf[i] - '0');
+		if (port > 65535u) return 0;
+		i++;
+	}
+	if (i == plen || (buf[i] != '\n' && buf[i] != '\r' && buf[i] != '\0'))
+		return 0;
+	return (port >= 1024u && port <= 65535u) ? (uint16_t)port : 0;
+}
 
 /* Uevent-monitor stub sockets (issue: sdl-haptic-udev-netlink-kills-
  * video-init).
@@ -328,6 +378,23 @@ static long translate_unix_sockaddr(const void *guest_addr, long addrlen,
 	long e = tawc_copy_from_guest(&un_in, (size_t)addrlen, guest_addr);
 	if (e < 0) return TAWC_EFAULT;
 
+	if (un_in.sun_family == AF_INET_FAMILY && !persist &&
+	    full_len >= (long)sizeof(struct tawc_sockaddr_in)) {
+		struct tawc_sockaddr_in sin;
+		memcpy(&sin, &un_in, sizeof sin);
+		if (sin.sin_addr == tawc_ipv4(127, 0, 0, 53) &&
+		    sin.sin_port == tawc_htons(53)) {
+			uint16_t port = read_dns_proxy_port();
+			if (port) {
+				sin.sin_addr = tawc_ipv4(127, 0, 0, 1);
+				sin.sin_port = tawc_htons(port);
+				memcpy(un_out, &sin, sizeof sin);
+				*out_len = (long)sizeof sin;
+				return 1;
+			}
+		}
+		return 0;
+	}
 	if (un_in.sun_family != AF_UNIX_FAMILY) return 0;
 	/* The kernel's unix_validate_addr. */
 	if (full_len > (long)sizeof(struct tawc_sockaddr_un)) return TAWC_EINVAL;
@@ -851,6 +918,19 @@ static long getname_with_reverse(int nr, long a, long guest_addr_l,
 		if (nl_shape) nl.nl_pid = tawcroot_rtnl_port_id();
 		memcpy(&kbuf, &nl, sizeof nl);
 		kern_len = (long)sizeof nl;
+	} else if (nr == TAWC_SYS_getpeername &&
+		   kern_len >= (long)sizeof(struct tawc_sockaddr_in) &&
+		   kbuf.un.sun_family == AF_INET_FAMILY) {
+		struct tawc_sockaddr_in sin;
+		memcpy(&sin, &kbuf, sizeof sin);
+		if (sin.sin_addr == tawc_ipv4(127, 0, 0, 1)) {
+			uint16_t port = read_dns_proxy_port();
+			if (port && sin.sin_port == tawc_htons(port)) {
+				sin.sin_addr = tawc_ipv4(127, 0, 0, 53);
+				sin.sin_port = tawc_htons(53);
+				memcpy(&kbuf, &sin, sizeof sin);
+			}
+		}
 	} else {
 		reverse_translate_unix_sockaddr(&kbuf.un, &kern_len);
 	}

@@ -1,51 +1,29 @@
-"""Host side of the private, debuggable workspace experiment."""
+"""Host CLI for Hyperbionic's unified non-debuggable Foreground Service.
+
+Discovers the loopback control endpoint and per-process 256-bit bearer token
+through the shell-only WorkProvider (`Binder.getCallingUid() == SHELL_UID`),
+then talks HTTP/1.1 over `adb forward`. Requires no `android:debuggable="true"`,
+no `adb run-as`, no `am instrument`, and no duplicate rootfs extraction.
+"""
 
 import argparse
 import contextlib
 import hashlib
+import http.client
 import io
 import json
 import re
-import shlex
-import shutil
 import subprocess as sp
 import sys
 import time
+import urllib.parse
 import uuid
 import zipfile
 import zlib
 from pathlib import Path
 
 import build
-
-PKG = "dev.hyperbionic.workbench"
-OUT = build.OUT / "workbench"
-SOURCE = build.ROOT / "experiments/workbench"
-
-
-def package(lab_apk=None):
-    lib = OUT / "lib/arm64-v8a"
-    assets = OUT / "assets"
-    lib.mkdir(parents=True, exist_ok=True)
-    assets.mkdir(exist_ok=True)
-    for name in ("libhb.so", "libtawcroot.so"):
-        shutil.copy2(build.lib / name, lib / name)
-    if lab_apk:
-        with zipfile.ZipFile(lab_apk) as lab:
-            m = json.loads(lab.read("assets/manifest.json"))
-    else:
-        m = json.loads((build.ASSETS / "manifest.json").read_text())
-    meta = {
-        "image": m["image"],
-        "size": m["size"],
-        "env": m["jobs"]["linux.setup"]["env"],
-    }
-    (assets / "manifest.json").write_text(json.dumps(meta))
-    shutil.copy2(SOURCE / "controller.py", assets)
-    source = OUT / "app"
-    shutil.copytree(build.ROOT / "app", source, dirs_exist_ok=True)
-    shutil.copytree(SOURCE, source, dirs_exist_ok=True)
-    build.package(OUT, source=source, payload=("manifest.json", "controller.py"))
+from phone import BESIDE, PACKAGE
 
 
 def identifier(value):
@@ -82,60 +60,217 @@ def archive(request, source=None):
     return output.getvalue()
 
 
-def retryable(error):
-    # A missing job or generation (44), conflicting request (42), and
-    # failed log snapshot (75) are not transport outages.
-    return isinstance(error, sp.TimeoutExpired) or error.returncode in (1, 255)
+def parse_bundle(text):
+    """Parse Android `content call` stdout (`Result: Bundle[{k=v, ...}]`)."""
+    m = re.search(r"Bundle\[\{(.*)\}\]", text, re.S)
+    if not m:
+        return {}
+    body = m.group(1).strip()
+    if not body:
+        return {}
+    result = {}
+    # Split on ", " only when followed by a valid bundle key + "=".
+    for part in re.split(r",\s+(?=[A-Za-z_][A-Za-z0-9_]*=)", body):
+        if "=" not in part:
+            continue
+        k, v = part.split("=", 1)
+        v = v.strip()
+        if v == "true":
+            result[k] = True
+        elif v == "false":
+            result[k] = False
+        elif v == "null":
+            result[k] = None
+        elif re.fullmatch(r"-?[0-9]+", v):
+            result[k] = int(v)
+        else:
+            result[k] = v
+    return result
+
+
+class TransportError(RuntimeError):
+    """Transient ADB or loopback HTTP disconnect; safe to retry read-only queries."""
+
+
+class HttpError(RuntimeError):
+    def __init__(self, status, message):
+        super().__init__(message)
+        self.status = status
 
 
 class Client:
-    def __init__(self, serial, reconnect=None, session=""):
+    def __init__(self, serial, reconnect=None, session="", pkg=PACKAGE):
         if len(session) > 32:
             raise ValueError("session name too long")
-        self.files = "files/s-" + identifier(session) if session else "files"
-        self.instrument_args = f"-e session {session} " if session else ""
+        if session:
+            identifier(session)
+        self.serial = serial
+        self.session = session
+        self.pkg = pkg
         self.reconnect = reconnect
-        key = hashlib.sha256(json.dumps([serial, session]).encode()).hexdigest()
+        key = hashlib.sha256(json.dumps([serial, pkg, session]).encode()).hexdigest()
         self.cache = build.ROOT / ".cache" / "observations" / key
         self.adb = ["adb", "-s", serial]
-        # A second host can attach without the original APK or build directory.
-        self.prefix = (
-            f"cd {self.files} || exit 44; "
-            + """
-        generation=$(cat active) || exit 44
-        case "$generation" in g-*) ;; *) exit 44 ;; esac
-        case "${generation#g-}" in *[!0-9a-f]*) exit 44 ;; esac
-        test "${#generation}" -eq 66 || exit 44
-        cd "$generation/rootfs/work/.jobs" || exit 44
-        """
-        )
+        self._remote_port = None
+        self._local_port = None
+        self._token = None
 
-    def shell(self, script, data=b"", jobs=True, timeout=None):
-        cmd = shlex.join(
-            ["run-as", PKG, "sh", "-ec", (self.prefix if jobs else "") + script]
-        )
-        return sp.check_output(
-            self.adb + ["shell", "-T", cmd], input=data, timeout=timeout
-        )
+    def close(self):
+        if self._local_port is not None:
+            with contextlib.suppress(Exception):
+                sp.run(
+                    self.adb + ["forward", "--remove", f"tcp:{self._local_port}"],
+                    capture_output=True,
+                    check=False,
+                    timeout=10,
+                )
+        self._local_port = None
+        self._remote_port = None
+
+    def _content_call(self, method, timeout=30):
+        cmd = self.adb + [
+            "shell",
+            "content",
+            "call",
+            "--uri",
+            f"content://{self.pkg}.work",
+            "--method",
+            method,
+        ]
+        if self.session:
+            cmd += ["--extra", f"session:s:{self.session}"]
+        try:
+            out = sp.check_output(cmd, stderr=sp.PIPE, timeout=timeout).decode(
+                "utf-8", errors="replace"
+            )
+        except (sp.TimeoutExpired, sp.CalledProcessError) as exc:
+            raise TransportError(f"content call {method} failed: {exc}") from exc
+        if "Error while accessing provider" in out or "SecurityException" in out:
+            raise RuntimeError(out.strip())
+        return parse_bundle(out)
+
+    def start(self):
+        info = self._content_call("start", timeout=120)
+        if info.get("needsAmStart"):
+            sp.check_call(
+                self.adb
+                + [
+                    "shell",
+                    "am",
+                    "start-foreground-service",
+                    "-n",
+                    f"{self.pkg}/dev.hyperbionic.lab.WorkService",
+                ]
+            )
+            for _ in range(20):
+                time.sleep(0.5)
+                info = self._content_call("start", timeout=120)
+                if info.get("running"):
+                    break
+        if "error" in info:
+            raise RuntimeError(info["error"])
+        if not info.get("running"):
+            raise RuntimeError(f"WorkService did not start: {info}")
+        self._bind_endpoint(info)
+        return info
+
+    def _bind_endpoint(self, info):
+        port = info.get("port")
+        token = info.get("token")
+        if not isinstance(port, int) or not token:
+            raise TransportError("WorkService endpoint unavailable")
+        if self._remote_port != port or self._local_port is None:
+            self.close()
+            try:
+                local = (
+                    sp.check_output(
+                        self.adb + ["forward", "tcp:0", f"tcp:{port}"],
+                        stderr=sp.PIPE,
+                        timeout=15,
+                    )
+                    .decode()
+                    .strip()
+                )
+            except (sp.TimeoutExpired, sp.CalledProcessError) as exc:
+                raise TransportError(f"adb forward failed: {exc}") from exc
+            self._local_port = int(local)
+            self._remote_port = port
+        self._token = token
+
+    def _ensure_connected(self, auto_start=False):
+        if self._local_port is not None and self._token is not None:
+            return
+        info = self._content_call("endpoint", timeout=30)
+        if not info.get("running"):
+            if auto_start:
+                self.start()
+                return
+            raise TransportError("WorkService is not running")
+        self._bind_endpoint(info)
+
+    def _request(self, method, path, params=None, body=b"", timeout=60, auto_start=False):
+        self._ensure_connected(auto_start=auto_start)
+        query = dict(params or {})
+        if self.session:
+            query["session"] = self.session
+        target = path
+        if query:
+            target += "?" + urllib.parse.urlencode(query)
+        headers = {
+            "Authorization": f"Bearer {self._token}",
+            "Content-Length": str(len(body)),
+        }
+        try:
+            conn = http.client.HTTPConnection("127.0.0.1", self._local_port, timeout=timeout)
+            try:
+                conn.request(method, target, body=body, headers=headers)
+                resp = conn.getresponse()
+                data = resp.read()
+                resp_headers = {k.lower(): v for k, v in resp.getheaders()}
+                status = resp.status
+            finally:
+                conn.close()
+        except (OSError, http.client.HTTPException) as exc:
+            self.close()
+            raise TransportError(str(exc)) from exc
+
+        if status == 401:
+            # Process may have restarted with a fresh token; re-discover once.
+            self.close()
+            raise TransportError("endpoint rotated")
+        if status >= 400:
+            msg = data.decode("utf-8", errors="replace")
+            with contextlib.suppress(ValueError):
+                msg = json.loads(msg).get("error", msg)
+            raise HttpError(status, msg)
+        return status, resp_headers, data
+
+    def health(self):
+        _, _, data = self._request("GET", "/v1/health", timeout=30)
+        return json.loads(data.decode("utf-8"))
 
     def worker(self):
-        return (
-            self.shell(
-                f"""
-        state=$(cat {self.files}/worker 2>/dev/null || echo stopped)
-        case "$state" in
-          ready*) if test "$state" != "ready $(pidof {PKG})"; then state=interrupted; fi ;;
-          recovering*) if test "$state" != "recovering $(pidof {PKG}:recovery)"; then state=interrupted; fi ;;
-        esac
-        if test "$state" = interrupted && test -f {self.files}/scheduled; then state=pending; fi
-        echo "$state"
-        """,
-                jobs=False,
-                timeout=30,
-            )
-            .decode()
-            .strip()
-        )
+        try:
+            info = self._content_call("endpoint", timeout=30)
+        except TransportError:
+            return "disconnected"
+        if not info.get("running"):
+            return "stopped"
+        self._bind_endpoint(info)
+        try:
+            h = self.health()
+            return h.get("worker", f"ready {info.get('pid')}")
+        except TransportError:
+            return "disconnected"
+
+    def stop(self):
+        info = self._content_call("stop", timeout=30)
+        self.close()
+        return info
+
+    def list_jobs(self):
+        _, _, data = self._request("GET", "/v1/jobs", timeout=30)
+        return json.loads(data.decode("utf-8"))["jobs"]
 
     def submit(self, job, seconds, request, source=None):
         identifier(job)
@@ -144,66 +279,22 @@ class Client:
         data = archive(request, source)
         digest = hashlib.sha256(data).hexdigest()
         print(job, flush=True)
-        self.shell(
-            f"""
-        tmp=$(mktemp -d .incoming.XXXXXX)
-        trap 'rm -rf "$tmp"' EXIT
-        cat > "$tmp/request.zip"
-        test "$(sha256sum "$tmp/request.zip" | cut -d' ' -f1)" = {digest}
-        echo {seconds} > "$tmp/seconds"
-        echo {digest} > "$tmp/sha"
-        touch "$tmp/ready"
-        if ! mv -T "$tmp" {job} 2>/dev/null; then
-          test "$(cat {job}/sha)" = {digest} && test "$(cat {job}/seconds)" = {seconds} || exit 42
-        fi
-        """,
-            data,
+        self._request(
+            "POST",
+            f"/v1/jobs/{job}",
+            params={"seconds": seconds, "sha": digest},
+            body=data,
+            timeout=300,
         )
 
     def status(self, job):
         identifier(job)
-        raw = self.shell(
-            f"""
-        test -f {job}/request.zip || exit 44
-        if test -f {job}/status; then cat {job}/status; else printf '{{"state":"queued"}}'; fi
-        echo
-        if test -f {job}/progress; then cat {job}/progress; else printf '{{}}'; fi
-        echo
-        """,
-            timeout=30,
-        )
-        record, separator, snapshot = raw.partition(b"\n")
-        if not separator:
-            raise ValueError("incomplete job record")
-        status = json.loads(record.decode("utf-8"))
-        # The heartbeat can be torn by a reboot even when the durable claim
-        # and worker identity remain readable. Never infer success from it.
-        try:
-            progress = json.loads(snapshot.decode("utf-8"))
-        except ValueError:
-            progress = None
-        if not isinstance(progress, dict):
-            progress = None
-            status["progressError"] = "unreadable heartbeat"
-        status.setdefault("id", job)
-        if progress:
-            status["progress"] = progress
-        if status["state"] in ("queued", "running"):
-            state = self.worker()
-            if state.startswith("recovering ") or state in ("starting", "pending"):
-                status.update(state="recovering", worker=state)
-            elif not state.startswith("ready ") or (
-                "workerPid" in status and state != f"ready {status['workerPid']}"
-            ):
-                status.update(
-                    state="interrupted" if status["state"] == "running" else "offline",
-                    worker=state,
-                )
-        self.remember(job, status)
-        return status
+        _, _, data = self._request("GET", f"/v1/jobs/{job}/status", timeout=30)
+        st = json.loads(data.decode("utf-8"))
+        self.remember(job, st)
+        return st
 
     def remember(self, job, status):
-        # Never cache stdout, stderr, arguments or project files.
         fields = (
             "state",
             "startedMs",
@@ -212,17 +303,18 @@ class Client:
             "image",
             "workerPid",
             "attempt",
+            "killRetries",
+            "foreground",
             "progress",
         )
         snapshot = {k: status[k] for k in fields if k in status}
-        snapshot["observedMs"] = time.time_ns() // 1000000
+        snapshot["observedMs"] = time.time_ns() // 1_000_000
         tmp = self.cache / ("." + uuid.uuid4().hex)
         try:
             self.cache.mkdir(mode=0o700, parents=True, exist_ok=True)
             tmp.write_text(json.dumps(snapshot))
             tmp.replace(self.cache / job)
         except OSError:
-            # Cache availability must not affect observation of a live job.
             with contextlib.suppress(OSError):
                 tmp.unlink(missing_ok=True)
 
@@ -235,32 +327,26 @@ class Client:
     def snapshot(self, job):
         try:
             return self.status(job)
-        except (sp.TimeoutExpired, sp.CalledProcessError) as error:
-            if not retryable(error):
-                raise
+        except TransportError:
             return self.disconnected(job)
 
     def events(self, job, start=0):
-        """Return complete records at or beyond the zero-based cursor."""
         identifier(job)
         if not isinstance(start, int) or not 0 <= start < 2**63 - 1:
             raise ValueError("invalid event position")
-        raw = self.shell(
-            f"test -d {job} || exit 44; if test -f {job}/events; then tail -n +{start + 1} {job}/events; fi",
-            timeout=30,
+        _, _, raw = self._request(
+            "GET", f"/v1/jobs/{job}/events", params={"start": start}, timeout=30
         )
-        # A concurrent append may end in an incomplete line. Re-read that
-        # position on the next poll. Legacy records have no position or CRC.
         complete = raw[: raw.rfind(b"\n") + 1]
         for position, line in enumerate(complete.splitlines(), start):
             row = json.loads(line)
             if "v" in row:
                 checksum = row.pop("crc32")
-                data = json.dumps(row, sort_keys=True, separators=(",", ":")).encode()
+                encoded = json.dumps(row, sort_keys=True, separators=(",", ":")).encode()
                 if (
                     row["v"] != 1
                     or row["position"] != position
-                    or zlib.crc32(data) != checksum
+                    or zlib.crc32(encoded) != checksum
                 ):
                     raise ValueError("invalid action record")
         return complete
@@ -269,32 +355,28 @@ class Client:
         identifier(job)
         if not 0 <= offset < 2**63 - 1:
             raise ValueError("invalid log offset")
-        # A failed read during rotation is discarded in full. Read the next
-        # snapshot from the same absolute offset, never splice partial data.
-        script = f"""
-        cd {job} || exit 44
-        if test -f log; then echo 0; tail -c +{offset + 1} log; exit; fi
-        segments=$(for f in log.[0-9]*; do
-            if test -f "$f"; then echo "${{f#log.}}"; fi
-        done | sort -n)
-        set -- $segments
-        echo "${{1:-0}}"
-        for start do
-            skip=$(({offset} - start))
-            if test "$skip" -lt 0; then skip=0; fi
-            tail -c +$((skip+1)) "log.$start" || exit 75
-        done
-        """
-        for attempt in range(3):
-            try:
-                first, body = self.shell(script, timeout=60).split(b"\n", 1)
-                return max(offset, int(first)), body
-            except sp.CalledProcessError as e:
-                if e.returncode != 75 or attempt == 2:
-                    raise
+        _, hdrs, body = self._request(
+            "GET", f"/v1/jobs/{job}/log", params={"offset": offset}, timeout=60
+        )
+        start = int(hdrs.get("x-log-start", offset))
+        return max(offset, start), body
+
+    def cancel(self, job):
+        identifier(job)
+        self._request("POST", f"/v1/jobs/{job}/cancel", timeout=30)
+
+    def download_artifact(self, job, destination):
+        identifier(job)
+        _, hdrs, data = self._request("GET", f"/v1/jobs/{job}/artifact", timeout=300)
+        expected = hdrs.get("x-artifact-sha256", "")
+        actual = hashlib.sha256(data).hexdigest()
+        if expected and actual != expected:
+            raise ValueError("export hash mismatch")
+        Path(destination).write_bytes(data)
+        return actual
 
     def observe(self, job, read):
-        """Retry reads only. A missing transport never triggers a new submission."""
+        """Retry read-only queries across ADB or worker restarts; never re-submit."""
         deadline = None
         delay = 2
         while True:
@@ -303,9 +385,7 @@ class Client:
                 if deadline is not None:
                     print(f"{job}: reconnected", file=sys.stderr)
                 return result
-            except (sp.TimeoutExpired, sp.CalledProcessError) as error:
-                if not retryable(error):
-                    raise
+            except TransportError as error:
                 if deadline is None:
                     deadline = time.monotonic() + (
                         float("inf") if self.reconnect is None else self.reconnect
@@ -320,17 +400,17 @@ class Client:
                     ) from error
                 time.sleep(min(delay, remaining))
                 delay = min(delay * 2, 30)
-                serial = self.adb[-1]
-                if re.fullmatch(r"(?:[0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]{1,5}", serial):
-                    try:
+                if re.fullmatch(
+                    r"(?:[0-9]{1,3}\.){3}[0-9]{1,3}:[0-9]{1,5}", self.serial
+                ):
+                    with contextlib.suppress(sp.TimeoutExpired):
                         sp.run(
-                            ["adb", "connect", serial],
+                            ["adb", "connect", self.serial],
                             capture_output=True,
                             check=False,
                             timeout=15,
                         )
-                    except sp.TimeoutExpired:
-                        pass
+                self.close()
 
     def emit(self, job, offset):
         start, data = self.observe(job, lambda: self.log(job, offset))
@@ -373,20 +453,24 @@ class Client:
                     )
                     last_stage = stage
                     next_update = time.monotonic() + 30
-            time.sleep(30 if status.get("worker") == "pending" else 2)
+            time.sleep(2)
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--serial")
     parser.add_argument(
-        "--session", default="", help="separate named Workbench storage"
+        "--beside",
+        action="store_true",
+        help="target the parallel dev.hyperbionic.beside install",
     )
     parser.add_argument(
-        "--lab-apk", type=Path, help="build against this signed lab image"
+        "--session", default="", help="separate named workspace storage"
     )
     parser.add_argument("--id", default=uuid.uuid4().hex)
     parser.add_argument("--timeout", type=int, default=600)
+    parser.add_argument("--route", choices=["linux", "direct"], default="linux")
+    parser.add_argument("--max-kill-retries", type=int, default=3)
     parser.add_argument("--wait", action="store_true")
     parser.add_argument(
         "--reconnect",
@@ -402,6 +486,7 @@ def main():
             "start",
             "stop",
             "worker",
+            "health",
             "import",
             "run",
             "plan",
@@ -418,113 +503,123 @@ def main():
     parser.add_argument("args", nargs=argparse.REMAINDER)
     args = parser.parse_args()
     action = args.action
+    pkg = BESIDE if args.beside else PACKAGE
+    apk = (build.OUT / "beside/hyperbionic.apk") if args.beside else build.apk
+
     if action == "build":
-        return package(args.lab_apk)
+        if args.beside:
+            build.beside()
+        else:
+            sp.run([str(build.ROOT / "hb"), "build", "--offline"], check=True)
+        return
     if not args.serial:
         parser.error("--serial required")
-    c = Client(args.serial, args.reconnect, args.session)
-    if action == "start" and c.worker().startswith("recovering "):
-        raise RuntimeError(
-            "wait for the recovering worker before starting or reinstalling"
-        )
-    if action == "install":
-        if sp.run(
-            c.adb + ["shell", "pm", "path", PKG], capture_output=True, check=False
-        ).stdout.strip() and c.worker().startswith(("recovering ", "pending")):
-            raise RuntimeError("wait for recovery before reinstalling")
-        if (
-            sp.run(
-                c.adb + ["shell", "pidof", PKG], check=False, capture_output=True
-            ).returncode
-            == 0
-        ):
-            raise RuntimeError("stop the worker before reinstalling")
-        return sp.check_call(
-            c.adb + ["install", "-r", "--no-incremental", str(OUT / "hyperbionic.apk")]
-        )
-    if action == "start":
-        sp.check_call(
-            c.adb
-            + [
-                "shell",
-                f"if pidof {PKG} >/dev/null; then exit 1; fi; am instrument {c.instrument_args}{PKG}/dev.hyperbionic.lab.Workbench",
-            ]
-        )
-        for _ in range(60):
-            time.sleep(1)
-            state = c.worker()
-            if state.startswith("ready "):
-                print(state)
-                return
-            if state.startswith("error "):
-                raise RuntimeError(state)
-        raise TimeoutError("worker did not start")
-    if action == "worker":
-        print(c.worker())
-        return
-    if action == "stop":
-        c.shell(f"touch {c.files}/stop", jobs=False)
-        return
-    if action == "list":
-        print(c.shell("ls -1").decode())
-        return
-    if not args.args:
-        parser.error("project or job ID required")
-    target = identifier(args.args[0])
-    rest = args.args[1:]
-    if action in ("status", "wait", "follow"):
-        result = (
-            c.snapshot(target)
-            if action == "status"
-            else c.wait(target, action == "follow", args.offset)
-        )
-        print(json.dumps(result), file=sys.stderr if action == "follow" else sys.stdout)
-        if result["state"] == "disconnected":
-            sys.exit(2)
-        if action != "status" and result["state"] != "done":
-            sys.exit(1)
-        return
-    if action == "events":
-        if len(rest) > 1 or (rest and not re.fullmatch("[0-9]{1,18}", rest[0])):
-            parser.error("events takes a job ID and optional zero-based position")
-        position = int(rest[0]) if rest else 0
-        sys.stdout.buffer.write(c.observe(target, lambda: c.events(target, position)))
-        return
-    if action == "log":
-        c.emit(target, args.offset)
-        return
-    if action == "cancel":
-        c.shell(f"test -f {target}/request.zip; touch {target}/cancel")
-        return
-    req = {"action": action, "project": target}
-    source = None
-    if action == "import":
-        (folder,) = rest
-        source = Path(folder)
-    elif action == "plan":
-        (filename,) = rest
-        req["stages"] = json.loads(Path(filename).read_text())
-    elif action == "run":
-        if not rest:
-            parser.error("command required")
-        req["argv"] = rest
-    elif action == "export":
-        req["file"], destination = rest
-    if not c.worker().startswith("ready "):
-        raise RuntimeError("start the worker before submitting")
-    c.submit(args.id, args.timeout, req, source)
-    if args.wait or action not in ("run", "plan"):
-        status = c.wait(args.id)
-        print(json.dumps(status), flush=True)
-        if action in ("run", "plan"):
-            c.emit(args.id, 0)
-        if status["state"] != "done":
-            sys.exit(1)
-        if action == "export":
-            data = c.shell(f"cat {args.id}/artifact")
-            if hashlib.sha256(data).hexdigest() != status["stdout"].strip():
-                raise ValueError("export hash mismatch")
-            Path(destination).write_bytes(data)
+
+    c = Client(args.serial, args.reconnect, args.session, pkg=pkg)
+    try:
+        if action == "install":
+            if (
+                sp.run(
+                    c.adb + ["shell", "pidof", f"{pkg}:worker"],
+                    check=False,
+                    capture_output=True,
+                ).returncode
+                == 0
+            ):
+                with contextlib.suppress(Exception):
+                    c.stop()
+                    time.sleep(1)
+            sp.check_call(c.adb + ["install", "-r", "--no-incremental", str(apk)])
+            return
+        if action == "start":
+            info = c.start()
+            print(
+                f"ready {info.get('pid')} foreground={info.get('foreground')} dns={info.get('dnsPort')}"
+            )
+            return
+        if action == "health":
+            print(json.dumps(c.health()))
+            return
+        if action == "worker":
+            print(c.worker())
+            return
+        if action == "stop":
+            c.stop()
+            print("stopped")
+            return
+        if action == "list":
+            for job_id in c.list_jobs():
+                print(job_id)
+            return
+        if not args.args:
+            parser.error("project or job ID required")
+        target = identifier(args.args[0])
+        rest = args.args[1:]
+        if action in ("status", "wait", "follow"):
+            result = (
+                c.snapshot(target)
+                if action == "status"
+                else c.wait(target, action == "follow", args.offset)
+            )
+            print(
+                json.dumps(result),
+                file=sys.stderr if action == "follow" else sys.stdout,
+            )
+            if result["state"] == "disconnected":
+                sys.exit(2)
+            if action != "status" and result["state"] != "done":
+                sys.exit(1)
+            return
+        if action == "events":
+            if len(rest) > 1 or (rest and not re.fullmatch("[0-9]{1,18}", rest[0])):
+                parser.error("events takes a job ID and optional zero-based position")
+            position = int(rest[0]) if rest else 0
+            sys.stdout.buffer.write(
+                c.observe(target, lambda: c.events(target, position))
+            )
+            return
+        if action == "log":
+            c.emit(target, args.offset)
+            return
+        if action == "cancel":
+            c.cancel(target)
+            return
+
+        req = {
+            "action": action,
+            "project": target,
+            "route": args.route,
+            "maxKillRetries": args.max_kill_retries,
+        }
+        source = None
+        if action == "import":
+            (folder,) = rest
+            source = Path(folder)
+        elif action == "plan":
+            (filename,) = rest
+            req["stages"] = json.loads(Path(filename).read_text())
+        elif action == "run":
+            if not rest:
+                parser.error("command required")
+            req["argv"] = rest
+        elif action == "export":
+            req["file"], destination = rest
+
+        c._ensure_connected(auto_start=True)
+        c.submit(args.id, args.timeout, req, source)
+        if args.wait or action not in ("run", "plan"):
+            status = c.wait(args.id)
+            print(json.dumps(status), flush=True)
+            if action in ("run", "plan"):
+                c.emit(args.id, 0)
+            if status["state"] != "done":
+                sys.exit(1)
+            if action == "export":
+                digest = c.download_artifact(args.id, destination)
+                if digest != status["stdout"].strip():
+                    raise ValueError("export hash mismatch")
+    finally:
+        c.close()
 
 
 if __name__ == "__main__":
@@ -532,11 +627,11 @@ if __name__ == "__main__":
         main()
     except KeyboardInterrupt:
         sys.exit(130)
-    except sp.CalledProcessError as e:
-        if e.returncode == 44:
+    except HttpError as e:
+        if e.status == 404:
             sys.exit("Job or workspace unavailable. Check the device, session and ID.")
-        if e.returncode == 42:
+        if e.status == 409:
             sys.exit("Job ID already used for a different request or deadline.")
-        sys.exit(
-            f"ADB command failed ({e.returncode}). Check job status before retrying."
-        )
+        sys.exit(f"Service error ({e.status}): {e}")
+    except (TransportError, sp.CalledProcessError) as e:
+        sys.exit(f"Transport error: {e}")

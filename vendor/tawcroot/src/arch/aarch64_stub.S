@@ -15,9 +15,6 @@
  */
 
 #include "handoff_nr.h"
-#ifdef TAWC_STACK_CALLS
-#include <asm/unistd.h>
-#endif
 
 	.text
 
@@ -112,113 +109,6 @@ tawcroot_clone3_insn:
 	mov     x0, xzr
 1:	ret     x17
 	.size tawcroot_clone3_insn, .-tawcroot_clone3_insn
-
-#ifdef TAWC_STACK_CALLS
-	/* Entry from the stack-argument syscall wrapper in shim.c. Its
-	 * x0..x5 are about to be loaded, x8 is the number, x5 points back
-	 * into the stub. There is NO space below guest SP. Never call C or
-	 * switch SP with guest signals open. Never wait for another thread.
-	 * An interrupted claim abandoned by longjmp, or a fork from another
-	 * thread, can lose a slot. Exhaustion takes the original svc. */
-	.bss
-	.balign 64
-.Lslots:
-	.skip   8 * 16384
-	.section .rodata
-	.balign 8
-.Lblocked:
-	.quad   ~(1 << 30)            /* leave SIGSYS available */
-	.text
-	.global tawcroot_stack_call
-	.hidden tawcroot_stack_call
-	.type   tawcroot_stack_call, %function
-tawcroot_stack_call:
-	cmp     x8, #__NR_openat
-	b.eq    0f
-	cmp     x8, #__NR_newfstatat
-	b.eq    0f
-	cmp     x8, #__NR_fstat
-	b.eq    0f
-	cmp     xzr, xzr
-	ret     x5
-0:
-	adrp    x4, .Lslots
-	add     x4, x4, :lo12:.Lslots
-	mov     w2, #8
-	mov     w3, #1
-1:	ldaxr   w0, [x4]
-	cbnz    w0, 2f
-	stxr    w1, w3, [x4]
-	cbz     w1, 3f
-2:	add     x4, x4, #16384
-	subs    w2, w2, #1
-	b.ne    1b
-	clrex
-	ret     x5                    /* Z set: reload arguments and trap */
-3:	/* Header at the foot of the slot. Keep everything needed for
-	 * restoration off the guest stack, including the saved mask. */
-	stp     x30, x5, [x4, #16]
-	mov     x0, sp
-	stp     x8, x0, [x4, #32]
-	mov     x0, #2                /* SIG_SETMASK */
-	adrp    x1, .Lblocked
-	add     x1, x1, :lo12:.Lblocked
-	add     x2, x4, #8
-	mov     x3, #8
-	mov     x8, #__NR_rt_sigprocmask
-	bl      tawcroot_raw_syscall_insn
-	cbnz    x0, 5f
-	/* x6..x18 must survive the C ABI. x19..x29 are callee-saved. */
-	stp     x6, x7, [x4, #48]
-	stp     x9, x10, [x4, #64]
-	stp     x11, x12, [x4, #80]
-	stp     x13, x14, [x4, #96]
-	stp     x15, x16, [x4, #112]
-	stp     x17, x18, [x4, #128]
-	/* Preserve the inputs even if the kernel writes over an argument. */
-	ldp     x0, x1, [sp, #16]
-	ldp     x2, x3, [sp, #32]
-	stp     x0, x1, [x4, #160]
-	stp     x2, x3, [x4, #176]
-	ldp     x0, x1, [sp, #48]
-	stp     x0, x1, [x4, #192]
-	ldr     x0, [x4, #32]
-	str     x0, [x4, #152]
-	add     x0, x4, #152
-	add     sp, x4, #16384
-	mov     x1, xzr
-	bl      tawcroot_dispatch_call
-	sub     x4, sp, #16384
-	str     x0, [x4, #144]
-	ldr     x0, [x4, #40]
-	mov     sp, x0
-	ldp     x6, x7, [x4, #48]
-	ldp     x9, x10, [x4, #64]
-	ldp     x11, x12, [x4, #80]
-	ldp     x13, x14, [x4, #96]
-	ldp     x15, x16, [x4, #112]
-	ldp     x17, x18, [x4, #128]
-	mov     x0, #2
-	add     x1, x4, #8
-	mov     x2, xzr
-	mov     x3, #8
-	mov     x8, #__NR_rt_sigprocmask
-	bl      tawcroot_raw_syscall_insn
-	/* Valid saved mask. As in by_handler, restore before returning. */
-	ldr     x0, [x4, #144]
-	mov     x1, #0x8000000000000000
-	add     x1, x1, #1            /* TAWCROOT_RV_TRAP */
-	cmp     x0, x1
-	ldp     x1, x2, [x4, #168]
-	b       6f
-5:	cmp     xzr, xzr
-6:	ldp     x30, x5, [x4, #16]
-	ldr     x8, [x4, #32]
-	/* x3/x4 are reloaded by the stub. Release only after leaving SP. */
-	stlr    wzr, [x4]
-	ret     x5
-	.size tawcroot_stack_call, .-tawcroot_stack_call
-#endif
 
 	/* fastcall.h: from a shim's stubs. x30 is the way back, x16/x17 are
 	 * on the stack, and all but x0 must be as an svc leaves it. */

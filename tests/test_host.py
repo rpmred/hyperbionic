@@ -111,6 +111,13 @@ class ProjectInputs(unittest.TestCase):
 
 
 class Packaging(unittest.TestCase):
+    def test_go_stdlib_packaging(self):
+        go = TREE / "opt/go"
+        for path in ("src/go/doc/doc.go", "src/go/doc/comment/doc.go"):
+            self.assertTrue((go / path).is_file(), path)
+        for path in ("doc", "test"):
+            self.assertFalse((go / path).exists(), path)
+
     def test_invalid_load_and_architecture(self):
         original = (lib / "libprobe.so").read_bytes()
         geometry(original, "probe")

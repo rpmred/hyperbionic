@@ -2,17 +2,6 @@
 
 import json
 from collections import deque
-from pathlib import PurePosixPath
-
-
-def order(entries, startup):
-    """Emit the launch set with its parents first. Keep stable order within each set."""
-    first = set()
-    for path in startup:
-        first.add(path)
-        first.update(str(p) for p in PurePosixPath(path).parents)
-    # A tar reader cannot require symlink traversal to extract a child.
-    return sorted(entries, key=lambda pair: (pair[0] not in first, pair[0]))
 
 
 def describe(entry):

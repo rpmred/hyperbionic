@@ -5,7 +5,7 @@
 #include <sys/types.h>
 
 #define HB_API_VERSION 1
-#define HB_MAX_ARGS 64
+#define HB_MAX_ARGS 128
 #define HB_STREAM_LIMIT 16384
 
 typedef enum { HB_DIRECT = 1, HB_LINUX = 2 } hb_route;
@@ -30,6 +30,7 @@ typedef struct {
  * owner. Cancel may run concurrently. Close only after all users have returned.
  * Error returns are negative errno. The job owns the two bounded capture pipes. */
 int hb_start(const hb_request*, hb_job**);
+int hb_start_fd(const hb_request*, int output_fd, hb_job**);
 int hb_poll(hb_job*, int timeout_ms);
 int hb_ready(const hb_job*);
 int hb_cancel(hb_job*);

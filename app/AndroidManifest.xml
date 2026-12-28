@@ -1,9 +1,29 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="dev.hyperbionic.lab" android:versionCode="1" android:versionName="0.1">
     <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="37"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <application android:allowBackup="false" android:debuggable="false"
         android:extractNativeLibs="true" android:label="Hyperbionic">
-        <service android:name="dev.hyperbionic.lab.RuntimeService" android:exported="false" android:process=":worker"/>
+        <service android:name="dev.hyperbionic.lab.RuntimeService"
+            android:exported="false" android:process=":worker"/>
+        <service android:name="dev.hyperbionic.lab.WorkService"
+            android:exported="true" android:process=":worker"
+            android:foregroundServiceType="specialUse">
+            <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="local_developer_build_runtime"/>
+        </service>
+        <service android:name="dev.hyperbionic.lab.RecoveryService"
+            android:process=":recovery"
+            android:permission="android.permission.BIND_JOB_SERVICE"
+            android:exported="true"/>
+        <provider android:name="dev.hyperbionic.lab.WorkProvider"
+            android:authorities="dev.hyperbionic.lab.work"
+            android:exported="true"
+            android:process=":worker"/>
     </application>
     <instrumentation android:name="dev.hyperbionic.lab.Runner" android:targetPackage="dev.hyperbionic.lab"
         android:functionalTest="true"/>

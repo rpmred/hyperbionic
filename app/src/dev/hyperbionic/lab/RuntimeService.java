@@ -15,6 +15,8 @@ public final class RuntimeService extends Service {
     }
     static native int execute(long token, int route, String[] paths, String[] args,
         String[] env, int deadline, boolean cancelReady, int[] status, byte[] out, byte[] err);
+    static native int executeStream(long token, int route, String[] paths, String[] args,
+        String[] env, int deadline, int outputFd, int[] status);
     static native void interrupt(long token);
     private final ExecutorService queue =
         new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(8));

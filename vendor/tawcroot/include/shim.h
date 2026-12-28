@@ -3,9 +3,8 @@
  * run only once) and kept in `<store>.shim/`, named after the original's
  * identity, so a changed file gets a new one. Only code differs: the
  * replaced `svc`s, and stubs in the slack after the text segment. aarch64
- * only. Go programs are skipped by default. TAWC_STACK_CALLS tests a
- * private stack for a recognized syscall wrapper (see shim_section.h).
- * Without a copy the original runs, and traps. */
+ * only. Go programs are skipped (their goroutine stacks have no room for
+ * our stub frame). Without a copy the original runs, and traps. */
 
 #pragma once
 

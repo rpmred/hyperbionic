@@ -166,6 +166,7 @@ def base():
     (TREE / "etc/passwd").write_text("root:x:0:0:root:/root:/bin/sh\n")
     (TREE / "etc/group").write_text("root:x:0:\n")
     (TREE / "etc/hosts").write_text("127.0.0.1 localhost\n::1 localhost\n")
+    (TREE / "etc/nsswitch.conf").write_text("hosts: files dns\n")
     (TREE / "etc/fixture").write_text("hyperbionic\n")
     # Android refuses apps hard links, which git would otherwise make and remove for
     # every object. Emulating those takes longer than the rest of a commit.
@@ -173,14 +174,14 @@ def base():
     stamp.write_text(key)
 
 
-def pack(startup, programs):
+def pack(programs):
     ASSETS.mkdir(exist_ok=True)
     inputs = ROOT / "tests/workloads"
     control = OUT / "lib/arm64-v8a/libprobe.so"
     key = (
         (OUT / "base.id").read_text()
         + digest(Path(layout.__file__))
-        + json.dumps([startup, programs], sort_keys=True)
+        + json.dumps(programs, sort_keys=True)
         + digest(control)
         + "".join(
             str(p.relative_to(inputs)) + digest(p)
@@ -236,7 +237,7 @@ def pack(startup, programs):
         entries = [(str(p.relative_to(TREE)), p) for p in sorted(TREE.rglob("*"))]
         entries = [e for e in entries if e[0].lower() not in lower]
         entries += [(name, CLASHES / file) for name, file in aside.items()]
-        for name, path in layout.order(entries, startup):
+        for name, path in sorted(entries, key=lambda pair: pair[0]):
             archive.inodes.clear()
             archive.add(path, arcname=name, recursive=False, filter=normalize)
     image_hash = digest(image)
