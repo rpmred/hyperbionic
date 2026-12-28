@@ -2,13 +2,13 @@
 
 Decide each question at the earliest point where its answer is reliable. A byte in the signed archive is stable. A path opened by a compiler can change between calls, even if its contents came from that archive.
 
-[Pixel experiments and reproduction](../results/early-pixel-20261228/README.md) · [Engine](engine.md) · [Workspace milestones](next-steps.md)
+[Runtime profiles on Xiaomi and Pixel](../results/hot-20261228/README.md) · [Pixel experiments and reproduction](../results/early-pixel-20261228/README.md) · [Engine](engine.md) · [Workspace milestones](next-steps.md)
 
 ## Work in order of dependency
 
 | Priority | Work and current evidence | Next acceptance check |
 |---|---|---|
-| P0 | **Syscall handling.** Benchmark the workload first. The Pixel intercepted 7,187 `statx` calls during Webpack and none during a SQLite compile. The revised build had zero such signals with the same bundle hash. The estimated saving is only 13–23 ms of CPU. | Compare the residual signal counts on a full incremental C++ build and a package install. Sample where Webpack spends CPU and where it waits before selecting another shortcut. |
+| P0 | **Syscall handling.** Benchmark the workload first. The Pixel intercepted 7,187 `statx` calls during Webpack and none during a SQLite compile. The revised build had zero such signals with the same bundle hash. The estimated saving is only 13–23 ms of CPU. | The C++ edit delivered 26 signals on each phone. Test a stack-safe path for static file readers, with the paired cost estimates and semantic checks in the [workload report](../results/hot-20261228/README.md). |
 | P0 | **Filesystem.** An image digest identifies a complete archive index, including case collisions, symlinks, modes, sizes and ELF providers. The manifest consumes it. The live tree remains writable. | Establish a read-only generation or a complete mutation boundary before reusing positive or negative archive answers on device. Exercise rename over a link, chmod, replacement, mounts, concurrent writers, interrupted installs and version rollback. |
 | P0 | **Data movement.** Identity hits in both path resolvers reuse the caller's bytes. The loader also borrows read-only plans. The image builder maps files to inspect their headers. The Pixel cache test checks untouched buffers, corruption and invalidation. | Count identity hits and bytes avoided in real builds, then isolate untraced CPU time. Preserve checked guest access and compare errors on invalid buffers. |
 | P1 | **Executable preparation.** Image construction emits checked load plans for 15 shipped tools at both page sizes. The engine consumes them across processes. The table is independent of the project's language. | Extend to installed dependencies once versioning exists. Measure lookup misses, code size and cold launch cost. Verify a physical 16 KiB phone. |
