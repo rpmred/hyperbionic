@@ -41,6 +41,7 @@ class Routing(unittest.TestCase):
                 "node",
                 "python.wheel",
                 "python.pool",
+                "go.std",
                 "go.pure",
                 "go.cgo",
                 "sqlite.clean",

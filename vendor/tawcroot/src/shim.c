@@ -57,10 +57,22 @@ int tawcroot_shim_open(int fd, const struct stat *st, enum tawc_shim kind)
 
 #else
 
+#ifdef TAWC_STACK_CALLS
+#include "resume.h"
+extern char tawcroot_stack_call[];
+/* Private stack entry in arch/aarch64_stub.S materializes this frame. */
+_Static_assert(sizeof(tawcroot_syscall_args) == 56 &&
+	       offsetof(tawcroot_syscall_args, nr) == 0 &&
+	       offsetof(tawcroot_syscall_args, a) == 8 &&
+	       offsetof(tawcroot_syscall_args, f) == 48 &&
+	       TAWCROOT_RV_TRAP == LONG_MIN + 1, "stack call ABI");
+#define FORMAT 11
+#else
 #define FORMAT 10         /* of the patching below; part of the name */
+#endif
 #define MAX_SIZE (16u << 20)
 #define MAX_COPIES 256
-#define SVC 0xd4000001u
+#include "shim_section.h"
 
 /* A session's start empties a directory that has become large: nobody
  * tells us when an original goes, and what is still needed comes back. */
@@ -135,6 +147,9 @@ static int shim_name(char *out, size_t cap, const struct stat *st,
 		(uint64_t)(uintptr_t)(kind == TAWC_SHIM_LD ? tawcroot_fast_ld
 							   : tawcroot_fast),
 		(uint64_t)(uintptr_t)tawcroot_fast_cancel,
+#ifdef TAWC_STACK_CALLS
+		(uint64_t)(uintptr_t)tawcroot_stack_call,
+#endif
 		(uint64_t)tawcroot_host_page_size(), FORMAT,
 	};
 	size_t at = 0;
@@ -267,13 +282,6 @@ static size_t cancel_caller(const uint32_t *w, size_t n, size_t fn,
 	return 0;
 }
 
-struct shdr {
-	uint32_t name, type;
-	uint64_t flags, addr, offset, size;
-	uint32_t link, info;
-	uint64_t align, entsize;
-};
-
 /* ±128 MiB */
 static uint32_t branch(uint32_t op, uint64_t from, uint64_t to)
 {
@@ -300,12 +308,38 @@ static int is_go(const uint8_t *f, size_t size, const struct shdr *sh,
 	static const char want[] = ".gopclntab";
 	if (names >= n || sh[names].offset > size ||
 	    sh[names].size > size - sh[names].offset)
+#ifdef TAWC_STACK_CALLS
+		return -1;  /* Malformed names: no wrapper of either kind. */
+#else
 		return 1;
+#endif
 	const char *s = (const char *)f + sh[names].offset;
 	for (size_t i = 0; i + sizeof want <= sh[names].size; i++)
 		if (memcmp(s + i, want, sizeof want - 1) == 0) return 1;
 	return 0;
 }
+
+#ifdef TAWC_STACK_CALLS
+static int stack_patch(int out, uint64_t site, uint64_t stub, uint64_t moved)
+{
+	const uint64_t target = (uintptr_t)tawcroot_stack_call;
+	const uint32_t code[12] = {
+		0x10000065, /* adr x5, .+12 */
+		0x58000124, /* ldr x4, .+36 */
+		0xd61f0080, /* br x4 */
+		0x540000a0, /* b.eq +20: engine declined */
+		0xf94017e3, 0xf9401be4, 0xf9401fe5, /* reload x3..5 */
+		branch(0x14000000u, stub + 28, site + 4),
+		0xf9400be0, /* displaced ldr x0, [sp, #16] */
+		branch(0x14000000u, stub + 36, site - 20),
+		(uint32_t)target, (uint32_t)(target >> 32),
+	};
+	const uint32_t b = branch(0x14000000u, site - 24, stub);
+	return write_at(out, code, sizeof code, stub + moved) ||
+	       write_at(out, &b, sizeof b, site - 24 + moved);
+}
+
+#endif
 
 /* Write the patched copy of `f` (an ELF of `size` bytes) to `out`: 1, or 0
  * if there is nothing to patch or no room for it, or -1. */
@@ -326,8 +360,13 @@ static int build(const uint8_t *f, size_t size, enum tawc_shim kind, int out)
 	    (size_t)eh->e_shnum * sizeof(struct shdr) > size - eh->e_shoff)
 		return 0;
 	const struct shdr *sh = (const void *)(f + eh->e_shoff);
+#ifdef TAWC_STACK_CALLS
+	int small = program ? is_go(f, size, sh, eh->e_shnum, eh->e_shstrndx) : 0;
+	if (small < 0) return 0;
+#else
 	if (program && is_go(f, size, sh, eh->e_shnum, eh->e_shstrndx))
 		return 0;
+#endif
 
 	/* The one text segment, and how far it can grow: to the page where
 	 * the next segment starts, in memory and in the file. */
@@ -369,6 +408,13 @@ static int build(const uint8_t *f, size_t size, enum tawc_shim kind, int out)
 	const uint64_t start = (text->p_offset + text->p_filesz + 15) & ~15ULL;
 	const uint64_t limit = text->p_offset + room;
 
+#ifdef TAWC_STACK_CALLS
+	const uint64_t site = program ? stack_site(f, sh, eh->e_shnum,
+					text->p_offset, text->p_offset + text->p_filesz) : 0;
+	if (site == UINT64_MAX || (site && start + 48 > limit) ||
+	    (small && !site)) return 0;
+#endif
+
 	const uint64_t target =
 		(uint64_t)(uintptr_t)(kind == TAWC_SHIM_LD ? tawcroot_fast_ld
 							   : tawcroot_fast);
@@ -385,6 +431,17 @@ static int build(const uint8_t *f, size_t size, enum tawc_shim kind, int out)
 		return -1;
 	/* Below, offsets are those of the original: `moved` is added where
 	 * something is written. */
+#ifdef TAWC_STACK_CALLS
+	/* A recognized small-stack entry is the only site we may change.
+	 * No generic stubs that write below the guest's SP. */
+	if (site) {
+		if (stack_patch(out, site, start, moved)) return -1;
+		tawc_elf64_phdr t = *text;
+		t.p_filesz = t.p_memsz = start + 48 - text->p_offset;
+		t.p_offset += moved;
+		return write_at(out, &t, sizeof t, (const uint8_t *)text - f) ? -1 : 1;
+	}
+#endif
 	size_t n = 0;
 	for (unsigned i = 0; i < eh->e_shnum; i++) {
 		if (sh[i].type != 1 /* PROGBITS */ || !(sh[i].flags & 4) ||

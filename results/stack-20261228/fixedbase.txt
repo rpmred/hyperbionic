@@ -1,0 +1,6 @@
+INSTRUMENTATION_STATUS: record={"suite":"go.std","pairs":0,"model":"Pixel 11 Pro XL","sdk":37,"target":37,"uid":10529,"pid":6888,"fingerprint":"google\/kodiak\/kodiak:17\/CP4A.261205.008.B2\/16937301:user\/release-keys","image":"cc4492dac8c8ad1a531e872da96585cbeef75e720ec1e1a20412462f0f9d0634"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"go.std","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"go std=ok","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10529,"pid":6920,"pair":-2,"ns":9103343813,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: failures=0
+INSTRUMENTATION_CODE: -1

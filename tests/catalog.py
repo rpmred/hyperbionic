@@ -131,6 +131,7 @@ def catalog():
         "python=3.15.3 sqlite=42 pool=36 shm=ok",
         timeout=60000,
     )
+    script("go.std", "go.sh", "go std=ok", "std")
     script("go.pure", "go.sh", "go=1.27.5 reads=1024 child=42", "pure")
     script("go.cgo", "go.sh", "cgo sqlite=42", "cgo")
     script("sqlite.clean", "sqlite.sh", "3.55.0|42", "clean")

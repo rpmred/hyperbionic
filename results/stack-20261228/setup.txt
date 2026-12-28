@@ -1,0 +1,6 @@
+INSTRUMENTATION_STATUS: record={"suite":"stack.setup","pairs":0,"model":"Pixel 11 Pro XL","sdk":37,"target":37,"uid":10528,"pid":23805,"fingerprint":"google\/kodiak\/kodiak:17\/CP4A.261205.008.B2\/16937301:user\/release-keys","image":"6a58f0a053f83f84e1b47888c6fbe81e4134e81374956c9fb7cdf4e221316ba1"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"stack.setup","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"{\"mode\":\"setup\",\"hash\":\"2e07fcabc211db595b90f03f7fd59320f056fce41c72963cf84b15a5a0aaa220\",\"start\":[[24879,53771,470261,1093618],[21834,59080,75739,75759],[3924,39091,450907,1146063]]}","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10528,"pid":23821,"pair":-2,"ns":84455227065,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: failures=0
+INSTRUMENTATION_CODE: -1

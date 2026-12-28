@@ -1,0 +1,10 @@
+INSTRUMENTATION_STATUS: record={"suite":"stack.scan","pairs":0,"model":"Pixel 11 Pro XL","sdk":37,"target":37,"uid":10529,"pid":5062,"fingerprint":"google\/kodiak\/kodiak:17\/CP4A.261205.008.B2\/16937301:user\/release-keys","image":"cc4492dac8c8ad1a531e872da96585cbeef75e720ec1e1a20412462f0f9d0634"}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"go.std","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"go std=ok","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10529,"pid":5087,"pair":-2,"ns":89902806625,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"early.compile","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10529,"pid":5087,"pair":-2,"ns":2679440928,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_STATUS: record={"case":"stack.stdlib","route":2,"ok":true,"error":0,"exit":0,"signal":0,"cancel":0,"timeout":0,"cleanup":0,"out":"{\"stdlib\":{\"tool\":\"0aca13891532a4677713f842e174ec88a1021d201694a2ff7dea3ecebcad54a7\",\"hash\":\"37d3125f0255f0c8d1ec37d5a6b471d828210b470c7b9abc56631f58e93dc706\",\"packages\":380,\"pairs\":[[[1311618,1542446,2279736],[1117419,2171179,3924352]],[[1012259,1331821,1331824],[942323,2009942,3470363]],[[1072069,1545643,1957525],[999950,1413442,2122870]],[[1094718,1340217,1340218],[1128701,1105699,1105701]],[[1386382,1318077,1318081],[1105086,1193936,1193941]],[[1241733,1205995,1205997],[1213216,1280472,1280476]],[[1080889,1914210,3161119],[1175075,1083807,1083810]],[[1342793,1238830,1238831],[1318256,1307041,1307043]],[[1465920,1368814,1368817],[1414503,1236914,1236916]],[[1388439,1302173,1302178],[1317143,1272448,1272451]],[[1298011,1192217,1192219],[1240833,1194325,1194328]],[[1387930,1248500,1248503],[1373534,1280487,1280491]]]}}","err":"","stdoutTruncated":0,"stderrTruncated":0,"uid":10529,"pid":5087,"pair":-2,"ns":62435026706,"thermal":0}
+INSTRUMENTATION_STATUS_CODE: 0
+INSTRUMENTATION_RESULT: failures=0
+INSTRUMENTATION_CODE: -1

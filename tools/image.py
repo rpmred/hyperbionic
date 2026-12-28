@@ -88,7 +88,9 @@ def deb(path):
 def runtimes():
     opt = TREE / "opt"
     for pattern, directory, exclude in [
-        ("go*.tar.gz", "go", ["test", "doc"]),
+        # bsdtar exclusion patterns otherwise also match any suffix,
+        # including the standard library under go/src/go/doc.
+        ("go*.tar.gz", "go", ["^go/test", "^go/doc"]),
         ("node*.xz", "node", []),
         ("python-linux.tar.gz", "python", []),
     ]:
@@ -104,7 +106,7 @@ def runtimes():
                 dst,
                 "--strip-components",
                 "1",
-                *["--exclude=*/" + name for name in exclude],
+                *["--exclude=" + name for name in exclude],
             ],
             check=True,
         )
