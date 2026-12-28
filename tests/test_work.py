@@ -10,8 +10,20 @@ import zlib
 from pathlib import Path
 from unittest.mock import patch
 
+import preload
 import work
+from build import TREE
 from inputs import ROOT
+
+
+class PreloadedTools(unittest.TestCase):
+    def test_preloaded_tools_inventory(self):
+        manifest = json.loads((TREE / "usr/share/hyperbionic/tools.json").read_bytes())
+        self.assertEqual(preload.describe(TREE), manifest)
+        for cmd in ("bash", "git", "rg", "curl", "openssl", "sqlite3", "gcc", "node", "npm", "pnpm", "tsc", "python3", "pytest", "uv", "go", "rustc", "cargo"):
+            self.assertIn(cmd, manifest["commands"], cmd)
+        self.assertTrue((TREE / "etc/ssl/certs/ca-certificates.crt").is_file())
+        self.assertEqual((TREE / "etc/nsswitch.conf").read_text(), "hosts: files dns\n")
 
 
 class JavaWorkStore(unittest.TestCase):

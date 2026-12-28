@@ -397,18 +397,24 @@ final class WorkEngine {
             return maxKillRetries;
         }
 
-        Path current = projectDir.resolve("current").toRealPath();
+        boolean adHocExec = "exec".equals(action);
         Path build = Files.createDirectories(projectDir.resolve("build"));
         Path home = Files.createDirectories(projectDir.resolve("home"));
-        String sourceRev = Files.readString(current.resolve("revision"), StandardCharsets.UTF_8).trim();
-        Path revFile = job.resolve("revision");
-        int attempt = row.getInt("attempt");
-        if (attempt > 1 && Files.isRegularFile(revFile)) {
-            String prev = Files.readString(revFile, StandardCharsets.UTF_8).trim();
-            if (!prev.equals(sourceRev))
-                throw new PermanentFailure("source revision changed");
+        String sourceRev;
+        if (adHocExec) {
+            sourceRev = "exec";
+        } else {
+            Path current = projectDir.resolve("current").toRealPath();
+            sourceRev = Files.readString(current.resolve("revision"), StandardCharsets.UTF_8).trim();
+            Path revFile = job.resolve("revision");
+            int attempt = row.getInt("attempt");
+            if (attempt > 1 && Files.isRegularFile(revFile)) {
+                String prev = Files.readString(revFile, StandardCharsets.UTF_8).trim();
+                if (!prev.equals(sourceRev))
+                    throw new PermanentFailure("source revision changed");
+            }
+            Workspace.write(revFile, sourceRev);
         }
-        Workspace.write(revFile, sourceRev);
 
         if ("export".equals(action)) {
             String file = request.getString("file");
@@ -417,8 +423,10 @@ final class WorkEngine {
             return maxKillRetries;
         }
 
-        if (!"run".equals(action) && !"plan".equals(action))
+        if (!"run".equals(action) && !"plan".equals(action) && !adHocExec)
             throw new PermanentFailure("invalid request action: " + action);
+
+        int attempt = row.getInt("attempt");
 
         List<StageSpec> plan = parseStages(request);
         boolean direct = "direct".equals(request.optString("route", "linux"));
@@ -488,7 +496,7 @@ final class WorkEngine {
         SegmentedLog output = new SegmentedLog(job);
         long attemptStartMs = SystemClock.elapsedRealtime();
 
-        String guestSrc = "/work/spaces/" + projectName + "/current/src";
+        String guestSrc = adHocExec ? "/work" : "/work/spaces/" + projectName + "/current/src";
         String guestBuild = "/work/spaces/" + projectName + "/build";
         String guestHome = "/work/spaces/" + projectName + "/home";
 
@@ -696,9 +704,16 @@ final class WorkEngine {
             int eq = entry.indexOf('=');
             if (eq > 0) map.put(entry.substring(0, eq), entry.substring(eq + 1));
         }
+        String basePath = map.getOrDefault("PATH", "/opt/node/bin:/opt/go/bin:/opt/python/bin:/usr/bin:/bin");
+        if (!basePath.startsWith(home + "/.local/bin:")) {
+            map.put("PATH", home + "/.local/bin:" + home + "/.cargo/bin:" + basePath);
+        }
         map.put("HOME", home);
         map.put("HB_BUILD", build);
         map.put("GOCACHE", home + "/go-cache");
+        map.put("CARGO_HOME", home + "/.cargo");
+        map.put("SSL_CERT_FILE", "/etc/ssl/certs/ca-certificates.crt");
+        map.put("CURL_CA_BUNDLE", "/etc/ssl/certs/ca-certificates.crt");
         map.put("HB_ACTION_ID", actionId);
         String[] out = new String[map.size()];
         int i = 0;
@@ -718,7 +733,7 @@ final class WorkEngine {
 
     private static List<StageSpec> parseStages(JSONObject request) throws Exception {
         List<StageSpec> result = new ArrayList<>();
-        if ("run".equals(request.getString("action"))) {
+        if ("run".equals(request.getString("action")) || "exec".equals(request.getString("action"))) {
             JSONArray raw = request.getJSONArray("argv");
             result.add(new StageSpec("run", parseArgv(raw)));
         } else {

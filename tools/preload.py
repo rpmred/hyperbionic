@@ -1,0 +1,134 @@
+"""Install pinned ARM64 tools without running binaries or package lifecycle scripts."""
+
+import json
+import shutil
+import subprocess as sp
+import zipfile
+from pathlib import Path
+
+from inputs import CACHE, LOCK, digest
+
+COMMANDS = (
+    "bash",
+    "git",
+    "rg",
+    "curl",
+    "openssl",
+    "sqlite3",
+    "gcc",
+    "g++",
+    "make",
+    "cmake",
+    "ninja",
+    "node",
+    "npm",
+    "npx",
+    "pnpm",
+    "tsc",
+    "tsserver",
+    "python",
+    "python3",
+    "pip",
+    "pip3",
+    "pytest",
+    "uv",
+    "uvx",
+    "go",
+    "gofmt",
+    "rustc",
+    "rustdoc",
+    "cargo",
+)
+
+
+def wheels(tree, site):
+    # Install only the locked pure Python wheels and the static uv executables.
+    for name in LOCK["artifacts"]:
+        if not name.endswith(".whl"):
+            continue
+        with zipfile.ZipFile(CACHE / name) as archive:
+            for entry in archive.infolist():
+                path = Path(entry.filename)
+                if path.is_absolute() or ".." in path.parts:
+                    raise ValueError(f"unsafe wheel member {path}")
+                if entry.is_dir():
+                    continue
+                executable = path.parts[0].endswith(".data")
+                if executable:
+                    if not name.startswith("uv-") or path.parts[1:] not in [
+                        ("scripts", "uv"),
+                        ("scripts", "uvx"),
+                    ]:
+                        raise ValueError(f"unhandled wheel data {path}")
+                    target = tree / "usr/bin" / path.name
+                else:
+                    target = site / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                with archive.open(entry) as src, target.open("xb") as out:
+                    shutil.copyfileobj(src, out)
+                target.chmod(0o755 if executable else 0o644)
+
+
+def install(tree, site):
+    wheels(tree, site)
+    bins = tree / "usr/bin"
+    for package in ("typescript", "pnpm"):
+        folder = tree / "opt" / package
+        folder.mkdir()
+        sp.run(
+            [
+                "bsdtar",
+                "-xf",
+                CACHE / (package + ".tgz"),
+                "-C",
+                folder,
+                "--strip-components",
+                "1",
+                "--exclude=*.exe",
+                "--exclude=*.node",
+            ],
+            check=True,
+        )
+    for name, target in {
+        "tsc": "typescript/bin/tsc",
+        "tsserver": "typescript/bin/tsserver",
+        "pnpm": "pnpm/bin/pnpm.cjs",
+        "pnpx": "pnpm/bin/pnpx.cjs",
+        "python": "python/bin/python3",
+        "pip": "python/bin/pip",
+        "pip3": "python/bin/pip3",
+    }.items():
+        (bins / name).symlink_to("../../opt/" + target)
+    pytest = bins / "pytest"
+    pytest.write_text('#!/bin/sh\nexec /opt/python/bin/python3 -m pytest "$@"\n')
+    pytest.chmod(0o755)
+    certs = tree / "etc/ssl/certs"
+    certs.mkdir(parents=True)
+    shutil.copyfile(
+        site / "pip/_vendor/certifi/cacert.pem", certs / "ca-certificates.crt"
+    )
+    (certs.parent / "cert.pem").symlink_to("certs/ca-certificates.crt")
+    # Keep a versioned on-device inventory. It describes the image at install,
+    # never the current contents of a mutable workspace or an overridden PATH.
+    inventory = tree / "usr/share/hyperbionic"
+    inventory.mkdir()
+    (inventory / "tools.json").write_text(
+        json.dumps(describe(tree), sort_keys=True) + "\n"
+    )
+
+
+def describe(tree):
+    files = {}
+    for command in COMMANDS:
+        path = (tree / "usr/bin" / command).resolve(strict=True)
+        if (
+            not path.is_relative_to(tree)
+            or not path.is_file()
+            or not (path.stat().st_mode & 0o111)
+        ):
+            raise ValueError(f"invalid tool {command}")
+        files[command] = {
+            "path": "/" + str(path.relative_to(tree)),
+            "sha256": digest(path),
+        }
+    return {"format": 1, "commands": files}

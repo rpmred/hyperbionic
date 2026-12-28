@@ -456,7 +456,53 @@ class Client:
             time.sleep(2)
 
 
+def run_exec(argv):
+    parser = argparse.ArgumentParser(prog="hb exec")
+    parser.add_argument("--serial", required=True)
+    parser.add_argument("--beside", action="store_true")
+    parser.add_argument("--session", default="")
+    parser.add_argument("--project", default="_exec")
+    parser.add_argument("--timeout", type=int, default=600)
+    parser.add_argument("--route", choices=["linux", "direct"], default="linux")
+    parser.add_argument("cmd", nargs=argparse.REMAINDER)
+    args = parser.parse_args(argv)
+    cmd = list(args.cmd)
+    if cmd and cmd[0] == "--":
+        cmd = cmd[1:]
+    if not cmd:
+        parser.error("command required (use -- CMD...)")
+    pkg = BESIDE if args.beside else PACKAGE
+    c = Client(args.serial, None, args.session, pkg=pkg)
+    try:
+        c._ensure_connected(auto_start=True)
+        job_id = uuid.uuid4().hex
+        req = {
+            "action": "exec",
+            "project": identifier(args.project),
+            "route": args.route,
+            "argv": cmd,
+        }
+        data = archive(req, None)
+        digest = hashlib.sha256(data).hexdigest()
+        c._request(
+            "POST",
+            f"/v1/jobs/{job_id}",
+            params={"seconds": args.timeout, "sha": digest},
+            body=data,
+            timeout=300,
+        )
+        status = c.wait(job_id)
+        c.emit(job_id, 0)
+        if status["state"] != "done":
+            code = status.get("exit", 1)
+            sys.exit(code if isinstance(code, int) and code != 0 else 1)
+    finally:
+        c.close()
+
+
 def main():
+    if len(sys.argv) >= 2 and sys.argv[1] == "exec":
+        return run_exec(sys.argv[2:])
     parser = argparse.ArgumentParser()
     parser.add_argument("--serial")
     parser.add_argument(
