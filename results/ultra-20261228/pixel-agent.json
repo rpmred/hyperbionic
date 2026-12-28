@@ -1,0 +1,37 @@
+{
+  "version": "codex-cli 0.180.0",
+  "image": "8db34d67851a67ec91ecfd20f8ef928f357367175d9b5b8eaa36d1530c4d2794",
+  "seconds": 51.497189393,
+  "logBytes": 9403,
+  "events": [
+    {
+      "kind": "shell",
+      "exit": 1,
+      "outputBytes": 1077
+    },
+    {
+      "kind": "shell",
+      "exit": 0,
+      "outputBytes": 255
+    },
+    {
+      "kind": "shell",
+      "exit": 0,
+      "outputBytes": 257
+    },
+    {
+      "kind": "shell",
+      "exit": 0,
+      "outputBytes": 76
+    }
+  ],
+  "outputSHA256": "0bf57ed33e6cef8f2e25a83c4786bba31dcbeedaad8f630b62932b14c5dc9bbd",
+  "independentChecks": true,
+  "responsesSeconds": [
+    11.07,
+    1.92,
+    18.08,
+    3.68,
+    2.87
+  ]
+}

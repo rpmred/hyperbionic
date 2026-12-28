@@ -89,6 +89,12 @@ Built and run on a physical Pixel 11 Pro XL. Single observations, no speed ratin
 | Go 1.27.5 | Built and ran a pure Go program across eight goroutines, then a cgo program with a SQLite transaction | 14.38 s · 3.14 s |
 | SQLite 3.55.0 | Built the amalgamation, CLI and loadable extension, relinked one object and reopened the stored query | 6.18 s · 1.63 s |
 
+## Hyperbionic Ultra
+
+The [developer build](docs/ultra.md) puts Node, TypeScript, pnpm, Python, pytest, uv, Go, Rust, Cargo, Git, ripgrep, SQLite and the native build tools in one ARM64 Linux image. They are installed together. Android brings code pages into memory as programs use them. Put a different version earlier on PATH to override a default.
+
+Ultra has a separate Android package with internet access for trusted projects. The standard verification app stays permissionless. See the [phone measurements](results/ultra-20261228/README.md) for registry installation, coding agents, builds, edit loops and recovery tests.
+
 ## Where it stands
 
 > The gate is applied twice: both the median and the nearest-rank p95 must stay within **8%** to hit the target and within **10%** to pass. A workflow that misses either fails.
