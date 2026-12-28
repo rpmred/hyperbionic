@@ -1,0 +1,7 @@
+g++ (Debian 14.2.0-19) 14.2.0
+g++ -MMD -MF obj/deps/ada/ada.ada.o.d -D_GLIBCXX_USE_CXX11_ABI=1 -D_FILE_OFFSET_BITS=64 -DNODE_OPENSSL_CONF_NAME=nodejs_conf -DICU_NO_USER_DATA_OVERRIDE -D__STDC_FORMAT_MACROS -DOPENSSL_NO_PINSHARED -DOPENSSL_THREADS -DADA_USE_SIMDUTF=1 -I../../deps/ada -I../../deps/v8/third_party/simdutf -pthread -Wall -Wextra -Wno-unused-parameter -fPIE -O3 -fno-omit-frame-pointer -O1 -fno-rtti -fno-exceptions -fno-strict-aliasing -std=gnu++20  -c ../../deps/ada/ada.cpp -o obj/deps/ada/ada.ada.o
+isolated O1
+../../deps/ada/ada.cpp:7407:34: error: inlining failed in call to 'always_inline' 'constexpr bool ada::unicode::is_forbidden_host_code_point(char) noexcept': indirect function call with a yet undetermined callee
+../../deps/ada/ada.cpp:7407:34: error: inlining failed in call to 'always_inline' 'constexpr bool ada::unicode::is_forbidden_host_code_point(char) noexcept': indirect function call with a yet undetermined callee
+isolated O2
+-rw-r--r-- 1 root root 802656 Dec 28 03:00 /tmp/ada-check-O2.o

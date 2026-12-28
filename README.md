@@ -54,6 +54,6 @@
 
 [Linux engine speedups](SPEEDUPS.md) · [Guest runtime, patches and benchmarks](research/ndk-perf/README.md)
 
-[Node TCP and Codex on Xiaomi](results/xiaomi-node-codex-20261228/README.md) · [Developer workbench](experiments/README.md)
+[Node TCP and Codex on Xiaomi](results/xiaomi-node-codex-20261228/README.md) · [Developer workbench](experiments/README.md) · [Detached jobs](experiments/detached/README.md)
 
 [Next steps and performance budgets](docs/next-steps.md) · [Xiaomi tests](results/xiaomi-20261228/README.md) · [Two-CPU Linux reference](results/linux-arm64-20261228/README.md)

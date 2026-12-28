@@ -4,6 +4,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import subprocess as sp
 import tempfile
 import unittest
 import zipfile
@@ -82,19 +83,210 @@ class Transfer(unittest.TestCase):
         (self.source / "a").write_text("one")
         self.submit(work.archive(self.request, self.source))
         cmd = ["sh", "-ec", 'cat a > "$HB_BUILD/output"; head -c 1025 /dev/zero']
-        with patch.object(controller, "LIMIT", 1024):
+        with patch.object(controller, "CHUNK", 256):
             self.assertEqual(
                 self.submit(
                     work.archive({"project": "demo", "action": "run", "argv": cmd})
                 ),
                 0,
             )
-        self.assertEqual((self.job / "log").stat().st_size, 1024)
+        info = json.loads((self.job / "progress").read_text())
+        self.assertEqual((info["logStart"], info["logEnd"]), (256, 1025))
+        self.assertFalse((self.job / "log.0").exists())
+        self.assertEqual((self.job / "log.1024").stat().st_size, 1)
         req = {"project": "demo", "action": "export", "file": "output"}
         self.assertEqual(self.submit(work.archive(req)), 0)
         self.assertEqual((self.job / "artifact").read_text(), "one")
         with self.assertRaisesRegex(ValueError, "invalid artifact"):
             self.submit(work.archive(dict(req, file="../current/src/a")))
+
+    def test_plan_fail_fast_and_silent_heartbeat(self):
+        (self.source / "a").write_text("one")
+        self.submit(work.archive(self.request, self.source))
+        plan = [
+            {"name": "one", "argv": ["sh", "-ec", "printf 'ok'"]},
+            {
+                "name": "two",
+                "argv": ["sh", "-ec", "exec 1>&- 2>&-; sleep 0.15; exit 23"],
+            },
+            {"name": "three", "argv": ["touch", "should-not-run"]},
+        ]
+        snapshots = []
+        original = controller.publish
+
+        def observe(job, info):
+            snapshots.append(info.copy())
+            original(job, info)
+
+        with (
+            patch.object(controller, "HEARTBEAT", 0.025),
+            patch.object(controller, "publish", observe),
+        ):
+            rc = self.submit(
+                work.archive({"project": "demo", "action": "plan", "stages": plan})
+            )
+        self.assertEqual(rc, 23)
+        self.assertFalse((self.current / "src/should-not-run").exists())
+        events = [
+            json.loads(line) for line in (self.job / "events").read_text().splitlines()
+        ]
+        self.assertEqual([e["exit"] for e in events], [0, 23])
+        self.assertEqual(events[-1]["completed"], 1)
+        self.assertGreater(
+            len(
+                {p["elapsedMs"] for p in snapshots if p["pid"] and p["stage"] == "two"}
+            ),
+            1,
+        )
+        self.assertEqual((self.job / "log.0").read_bytes(), b"ok")
+
+    def test_invalid_last_stage_prevents_first_stage(self):
+        (self.source / "a").touch()
+        self.submit(work.archive(self.request, self.source))
+        plan = [
+            {"name": "first", "argv": ["touch", "marker"]},
+            {"name": "second", "argv": []},
+        ]
+        with self.assertRaises(ValueError):
+            self.submit(
+                work.archive({"project": "demo", "action": "plan", "stages": plan})
+            )
+        self.assertFalse((self.current / "src/marker").exists())
+
+
+class Observer(unittest.TestCase):
+    def test_wait_reconnects_without_resubmitting(self):
+        client = work.Client("device")
+        failure = sp.CalledProcessError(1, "adb")
+        with (
+            patch.object(
+                client,
+                "status",
+                side_effect=[{"state": "running"}, failure, {"state": "done"}],
+            ) as read,
+            patch.object(client, "submit") as submit,
+            patch.object(work.time, "sleep"),
+        ):
+            self.assertEqual(client.wait("same"), {"state": "done"})
+            self.assertEqual(
+                [call.args for call in read.call_args_list], [("same",)] * 3
+            )
+            submit.assert_not_called()
+
+    def test_worker_loss_distinct_from_adb_loss(self):
+        client = work.Client("device")
+        with (
+            patch.object(
+                client, "shell", return_value=b'{"state":"running","workerPid":9}\n{}\n'
+            ),
+            patch.object(client, "worker", return_value="ready 10"),
+        ):
+            self.assertEqual(client.status("x")["state"], "interrupted")
+
+    def test_resume_absolute_offset_and_rotation(self):
+        client = work.Client("device")
+        with tempfile.TemporaryDirectory() as root:
+            job = Path(root) / "job"
+            job.mkdir()
+            for start, content in [(8, b"abcd"), (12, b"1234"), (16, b"XY")]:
+                (job / f"log.{start}").write_bytes(content)
+
+            def shell(script, timeout):
+                return sp.check_output(["sh", "-ec", script], timeout=timeout, cwd=root)
+
+            with patch.object(client, "shell", shell):
+                self.assertEqual(client.log("job", 0), (8, b"abcd1234XY"))
+                self.assertEqual(client.log("job", 11), (11, b"d1234XY"))
+                self.assertEqual(client.log("job", 18), (18, b""))
+
+
+class NodePlan(unittest.TestCase):
+    def test_build_continue_then_validate_bundle(self):
+        driver = load(ROOT / "experiments/detached/node/drive.py")
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(driver, "BUILD", Path(tmp)),
+        ):
+            steps = [
+                {"phase": "progress", "steps": 2},
+                {"phase": "linked", "sha256": "linked"},
+                {"modules": 301, "sha256": "linked"},
+                {"modules": 301, "sha256": "different"},
+                {"phase": "progress", "steps": 0},
+            ]
+            with patch.object(driver, "measure", side_effect=steps):
+                driver.compile_node()
+                driver.bundle()
+                with self.assertRaisesRegex(RuntimeError, "unexpected binary"):
+                    driver.bundle()
+                with self.assertRaisesRegex(RuntimeError, "stalled"):
+                    driver.compile_node()
+
+    def test_plan_rejects_nonzero_exit(self):
+        driver = load(ROOT / "experiments/detached/node/drive.py")
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "fail.sh"
+            path.write_text("echo stage=ok; echo failed >&2; exit 23")
+            with self.assertRaisesRegex(RuntimeError, "exited 23"):
+                driver.measure(str(path), "stage=ok")
+
+
+class DetachedResults(unittest.TestCase):
+    def test_disconnect_and_recovery(self):
+        folder = ROOT / "results/detached-20261228"
+
+        def read(name):
+            return json.loads((folder / name).read_text())
+
+        before, after, final = (
+            read(p) for p in ("pre.json", "post.json", "final.json")
+        )
+        for key in ("workerPid", "startedMs", "id", "image"):
+            self.assertEqual(len({record[key] for record in (before, after, final)}), 1)
+        self.assertEqual(before["progress"]["stage"], "prepare")
+        self.assertEqual(after["progress"]["stage"], "serve")
+        self.assertGreater(
+            after["progress"]["elapsedMs"] - before["progress"]["elapsedMs"], 60000
+        )
+        self.assertEqual(final["state"], "done")
+        self.assertEqual(final["progress"]["completed"], 3)
+        events = [
+            json.loads(line)
+            for line in (folder / "events.jsonl").read_text().splitlines()
+        ]
+        self.assertEqual([e["stage"] for e in events], ["prepare", "serve", "build"])
+        self.assertEqual([e["exit"] for e in events], [0, 0, 0])
+        data = (folder / "full.txt").read_bytes()
+        checks = [
+            line.split()[0] for line in (folder / "hashes.txt").read_text().splitlines()
+        ]
+        self.assertEqual([hashlib.sha256(data).hexdigest()] * 2, checks[:2])
+        self.assertEqual(len(data), final["progress"]["logEnd"])
+        self.assertEqual(json.loads(data.splitlines()[-2])["requests"], 72)
+        self.assertEqual(data.splitlines()[-1].decode().split()[0], checks[2])
+        self.assertEqual(read("cancelled.json")["state"], "cancelled")
+        self.assertEqual(read("roll.json")["progress"]["logStart"], 262144)
+
+    def test_long_job(self):
+        folder = ROOT / "results/detached-20261228"
+        status = json.loads((folder / "pixel.json").read_text())
+        retried = json.loads((folder / "retried.json").read_text())
+        for key in ("workerPid", "startedMs", "id", "image"):
+            self.assertEqual(status[key], retried[key])
+        self.assertEqual(status["state"], "done")
+        self.assertGreater(status["ns"], 600 * 10**9)
+        events = [
+            json.loads(line)
+            for line in (folder / "pixel-events.jsonl").read_text().splitlines()
+        ]
+        self.assertEqual([e["exit"] for e in events], [0, 0, 0])
+        self.assertGreater(events[1]["elapsedMs"] - events[0]["elapsedMs"], 600000)
+        data = (folder / "pixel-log.txt").read_bytes()
+        self.assertEqual(len(data), status["progress"]["logEnd"])
+        self.assertEqual(json.loads(data.splitlines()[-2])["requests"], 183)
+        self.assertEqual(
+            data.splitlines()[-1], (folder / "full.txt").read_bytes().splitlines()[-1]
+        )
 
 
 class HttpResults(unittest.TestCase):

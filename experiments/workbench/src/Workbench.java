@@ -6,6 +6,8 @@ import android.content.pm.PackageManager;
 import android.os.*;
 import java.io.*;
 import java.nio.file.*;
+import java.util.Arrays;
+import java.util.Comparator;
 import java.util.concurrent.*;
 import org.json.*;
 
@@ -24,12 +26,24 @@ public final class Workbench extends Instrumentation {
     private void runJob(Path job) throws Exception {
         String id = job.getFileName().toString();
         Path state = job.resolve("status");
-        if (Files.exists(state)) return;
+        if (Files.exists(state)) {
+            // A previous owner published the claim. Replaying could rerun a compiler.
+            JSONObject old = new JSONObject(Files.readString(state));
+            if (old.getString("state").equals("running"))
+                Workspace.write(state, old.put("state", "interrupted").toString());
+            return;
+        }
         int seconds = Integer.parseInt(Workspace.read(job.resolve("seconds")).trim());
         if (seconds < 1 || seconds > 86400) throw new IOException("invalid deadline");
         PowerManager power = app.getSystemService(PowerManager.class);
         JSONObject row = new JSONObject().put("id", id).put("state", "running")
             .put("thermalStart", power.getCurrentThermalStatus());
+        row.put("startedMs", System.currentTimeMillis()).put("timeoutSeconds", seconds)
+            .put("workerPid", android.os.Process.myPid()).put("image", gen.getFileName().toString().substring(2));
+        if (Files.exists(job.resolve("cancel"))) {
+            Workspace.write(state, row.put("state", "cancelled").toString());
+            return;
+        }
         Workspace.write(state, row.toString());
         long token = SystemClock.elapsedRealtimeNanos();
         int[] s = new int[9];
@@ -51,6 +65,9 @@ public final class Workbench extends Instrumentation {
         }
         String result = rc != 0 || s[4] != 0 ? "error" : s[2] != 0 ? "cancelled" :
             s[3] != 0 ? "timeout" : s[0] == 0 && s[1] == 0 ? "done" : "failed";
+        if (s[0] == 130 && Files.exists(job.resolve("cancel")) && result.equals("failed"))
+            result = "cancelled";
+        row.put("finishedMs", System.currentTimeMillis());
         row.put("state", result).put("ns", SystemClock.elapsedRealtimeNanos() - token)
             .put("thermalEnd", power.getCurrentThermalStatus()).put("error", rc)
             .put("exit", s[0]).put("signal", s[1]).put("cleanup", s[4])
@@ -79,15 +96,20 @@ public final class Workbench extends Instrumentation {
             Path pending = Files.createDirectories(jobs.resolve(".pending"));
             Workspace.write(base.resolve("worker"), "ready " + android.os.Process.myPid());
             while (!Files.exists(base.resolve("stop"))) {
-                try (DirectoryStream<Path> stream = Files.newDirectoryStream(pending)) {
-                    for (Path entry : stream) {
-                        String id = entry.getFileName().toString();
-                        if (!id.matches("[A-Za-z0-9_-]{1,64}")) throw new IOException("invalid job ID");
-                        runJob(jobs.resolve(id));
-                        Files.delete(entry);
-                    }
+                // A submission is one rename, including its ready marker. Never
+                // depend on a second ADB write to enqueue an accepted directory.
+                File[] queue = jobs.toFile().listFiles(file ->
+                    file.getName().matches("[A-Za-z0-9_-]{1,64}") &&
+                    (new File(file, "ready").exists() || Files.exists(pending.resolve(file.getName()))));
+                if (queue == null) throw new IOException("cannot read queue");
+                Arrays.sort(queue, Comparator.comparingLong(File::lastModified).thenComparing(File::getName));
+                for (File file : queue) {
+                    if (Files.exists(base.resolve("stop"))) break;
+                    runJob(file.toPath());
+                    Files.deleteIfExists(file.toPath().resolve("ready"));
+                    Files.deleteIfExists(pending.resolve(file.getName()));
                 }
-                SystemClock.sleep(200);
+                SystemClock.sleep(750);
             }
             Files.delete(base.resolve("stop"));
         }

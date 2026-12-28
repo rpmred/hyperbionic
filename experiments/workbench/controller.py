@@ -4,10 +4,12 @@ import hashlib
 import json
 import os
 import re
+import selectors
 import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import zipfile
 from pathlib import Path
 
@@ -53,6 +55,128 @@ def install(archive, project, revision):
         raise
 
 
+CHUNK = LIMIT // 4
+HEARTBEAT = 5
+
+
+def stages(request):
+    if request["action"] == "run":
+        steps = [{"name": "run", "argv": request["argv"]}]
+    else:
+        steps = request["stages"]
+    if not isinstance(steps, list) or not 1 <= len(steps) <= 256:
+        raise ValueError("expected 1 to 256 stages")
+    seen = set()
+    for step in steps:
+        key = name(step["name"])
+        args = step["argv"]
+        if key in seen or not isinstance(args, list) or not args or not args[0]:
+            raise ValueError("invalid or duplicate stage")
+        if not all(isinstance(arg, str) and "\0" not in arg for arg in args):
+            raise ValueError("invalid argument")
+        seen.add(key)
+    return steps
+
+
+def publish(job, progress):
+    tmp = job / ".progress"
+    tmp.write_text(json.dumps(progress))
+    tmp.replace(job / "progress")
+
+
+class Output:
+    """Fixed-size segments, named by absolute byte offset. Keep the newest four."""
+
+    def __init__(self, job):
+        self.job = job
+        self.end = 0
+        self.first = 0
+
+    def write(self, data):
+        while data:
+            pos = self.end % CHUNK
+            start = self.end - pos
+            if start - self.first >= 4 * CHUNK:
+                (self.job / f"log.{self.first}").unlink()
+                self.first += CHUNK
+            with (self.job / f"log.{start}").open("ab") as stream:
+                n = stream.write(data[: CHUNK - pos])
+            self.end += n
+            data = data[n:]
+
+
+def supervise(job, request, src, env):
+    plan = stages(request)
+    output = Output(job)
+    begin = time.monotonic()
+    info = {
+        "project": request["project"],
+        "stages": len(plan),
+        "completed": 0,
+        "revision": (job / "revision").read_text(),
+    }
+
+    def update():
+        info.update(
+            elapsedMs=int((time.monotonic() - begin) * 1000),
+            heartbeatMs=time.time_ns() // 1000000,
+            logStart=output.first,
+            logEnd=output.end,
+        )
+        publish(job, info)
+
+    for index, step in enumerate(plan, 1):
+        info.update(stage=step["name"], index=index, pid=None)
+        update()
+        if (job / "cancel").exists():
+            return 130
+        with subprocess.Popen(
+            step["argv"],
+            cwd=src,
+            env=env,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        ) as child:
+            info["pid"] = child.pid
+            update()
+            try:
+                with selectors.DefaultSelector() as selector:
+                    selector.register(child.stdout, selectors.EVENT_READ)
+                    due = time.monotonic() + HEARTBEAT
+                    while True:
+                        if selector.get_map():
+                            if selector.select(max(0, due - time.monotonic())):
+                                data = os.read(child.stdout.fileno(), 65536)
+                                if data:
+                                    output.write(data)
+                                else:
+                                    selector.unregister(child.stdout)
+                        else:
+                            try:
+                                child.wait(timeout=max(0, due - time.monotonic()))
+                                break
+                            except subprocess.TimeoutExpired:
+                                pass
+                        if time.monotonic() >= due:
+                            update()
+                            due = time.monotonic() + HEARTBEAT
+            except BaseException:
+                child.kill()
+                raise
+        rc = child.returncode
+        if not rc:
+            info["completed"] = index
+        info["pid"] = None
+        update()
+        with (job / "events").open("a") as events:
+            print(json.dumps({**info, "exit": rc}), file=events)
+        if rc:
+            return rc if rc > 0 else 128 - rc
+    print(json.dumps({"bytes": output.end, "truncated": bool(output.first)}))
+    return 0
+
+
 def execute(job):
     payload = job / "request.zip"
     with payload.open("rb") as f:
@@ -81,26 +205,12 @@ def execute(job):
         with (job / "artifact").open("rb") as f:
             print(hashlib.file_digest(f, "sha256").hexdigest())
         return 0
-    if request["action"] != "run" or not isinstance(request["argv"], list):
+    if request["action"] not in ("run", "plan"):
         raise ValueError("invalid request")
     env = dict(
         os.environ, HOME=str(home), HB_BUILD=str(build), GOCACHE=str(home / "go-cache")
     )
-    with subprocess.Popen(
-        request["argv"],
-        cwd=current / "src",
-        env=env,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-    ) as child:
-        offset = 0
-        with (job / "log").open("wb", buffering=0) as log:
-            while data := os.read(child.stdout.fileno(), 65536):
-                if offset < LIMIT:
-                    log.write(data[: LIMIT - offset])
-                offset += len(data)
-        print(json.dumps({"bytes": offset, "truncated": offset > LIMIT}))
-        return child.wait()
+    return supervise(job, request, current / "src", env)
 
 
 if __name__ == "__main__":

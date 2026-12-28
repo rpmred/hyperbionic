@@ -1,0 +1,5 @@
+[
+  {"name":"prepare","argv":["sh","-ec","node --version; sleep 25"]},
+  {"name":"serve","argv":["sh","-ec","node server.cjs 19754 & child=$!; trap 'kill -TERM $child 2>/dev/null || true' EXIT; sleep 2; i=0; while [ $i -lt 61 ]; do node test.cjs 19754; i=$((i+1)); echo batch=$i; sleep 10; done; kill -TERM $child; wait $child; trap - EXIT"]},
+  {"name":"build","argv":["sh","-ec","cd \"$HB_BUILD\"; printf 'int main(void){return 0;}' > main.c; gcc main.c -o offline; ./offline; sha256sum offline"]}
+]
