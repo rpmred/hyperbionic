@@ -16,7 +16,7 @@ export SERIAL='your-device-serial'
 ./hb exec --serial "$SERIAL" -- cat /usr/share/hyperbionic/tools.json
 ```
 
-* Runs inside `WorkService` (`FOREGROUND_SERVICE_TYPE_SPECIAL_USE`) so Android does not suspend long builds in Doze.
+* Runs inside `WorkService` (`FOREGROUND_SERVICE_TYPE_SPECIAL_USE`) to supervise long builds. Android may still suspend execution or kill the process. See the [developer preview](preview.md) for upgrade and recovery limits.
 * Streams stdout/stderr live via `SegmentedLog` and `hb_start_fd` (no 16 KiB truncation cap), with up to 24 h deadlines, detached recovery (`RecoveryService`), bounded `SIGKILL` retry limits, and automatic `project/versions/` pruning.
 * Resolves DNS across Node, Python, `curl`, `cargo`, and pure Go via host-assisted `DnsProxy` (`127.0.0.53:53` -> Android `DnsResolver`) and bundles TLS root certificates at `/etc/ssl/certs/ca-certificates.crt`.
 * Supports both `linux` (`HB_LINUX`) and `direct` (`HB_DIRECT`) routes natively in Java (`WorkEngine`), with no guest Python supervisor.

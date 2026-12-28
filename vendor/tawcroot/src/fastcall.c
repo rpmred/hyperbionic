@@ -326,31 +326,44 @@ static int resolve_bound(struct fpath *p)
 	return p->bound;
 }
 
-/* The directory key[0..n), in one that is known: a look at it says all that a
- * walk would. Its resolved form is in `out` then, and the cache. */
+/* A parallel walk may arrive before another reader publishes the parent.
+ * Start at a known ancestor. Check at most three directory components
+ * without following links, using one stack frame and no shared scratch. */
 static NOINLINE long learn_dir(struct fpath *p, size_t n)
 {
-	const size_t up = parent_end(p->key, n);
-	const char *name = p->key + (up ? up + 1 : 0);
-	const size_t len = n - (size_t)(name - p->key);
+	size_t ends[3], depth = 0, up = n;
 	int fl;
-	long r = tawcroot_pathcache_get(p->key, up, p->out, CAP, &fl, &p->names);
+	long r;
+	do {
+		ends[depth++] = up;
+		up = parent_end(p->key, up);
+		r = tawcroot_pathcache_get(p->key, up, p->out, CAP, &fl, &p->names);
+	} while (r < 0 && up && depth < 3);
+	if (r < 0 || special(p->out, (size_t)r)) return -1;
 	size_t at = (size_t)r;
-	if (r < 0 || at + len + 2 > CAP ||
-	    (len == 2 && name[0] == '.' && name[1] == '.'))
-		return -1;
-	if (at) p->out[at++] = '/';
-	memcpy(p->out + at, name, len);
-	at += len;
-	p->out[at] = 0;
-	struct stat st;
-	if (special(p->out, at) ||
-	    TAWC_RAW(TAWC_SYS_fstatat, p->root_fd, (long)p->out, (long)&st,
-		     AT_SYMLINK_NOFOLLOW, 0, 0) != 0 ||
-	    !S_ISDIR(st.st_mode))
-		return -1;
-	tawcroot_pathcache_put(p->key, n, p->now, p->seq, &p->names, p->out, at,
-			       TAWCROOT_PC_PLAIN);
+	while (depth) {
+		size_t end = ends[--depth];
+		size_t start = up ? up + 1 : 0;
+		const char *name = p->key + start;
+		size_t len = end - start;
+		if (at + len + 2 > CAP ||
+		    (len == 2 && name[0] == '.' && name[1] == '.'))
+			return -1;
+		if (at) p->out[at++] = '/';
+		memcpy(p->out + at, name, len);
+		at += len;
+		p->out[at] = 0;
+		struct stat st;
+		if (special(p->out, at) ||
+		    TAWC_RAW(TAWC_SYS_fstatat, p->root_fd, (long)p->out, (long)&st,
+			     AT_SYMLINK_NOFOLLOW, 0, 0) != 0 ||
+		    !S_ISDIR(st.st_mode) || tawcroot_pathcache_now() != p->now ||
+		    tawcroot_view_seq() != p->seq)
+			return -1;
+		tawcroot_pathcache_put(p->key, end, p->now, p->seq, &p->names,
+				       p->out, at, TAWCROOT_PC_PLAIN);
+		up = end;
+	}
 	return (long)at;
 }
 

@@ -1,6 +1,8 @@
 """Install pinned ARM64 tools without running binaries or package lifecycle scripts."""
 
 import json
+import os
+import re
 import shutil
 import subprocess as sp
 import zipfile
@@ -112,6 +114,16 @@ def install(tree, site):
     # never the current contents of a mutable workspace or an overridden PATH.
     inventory = tree / "usr/share/hyperbionic"
     inventory.mkdir()
+    # node-gyp checks the cache format before using the locked runtime headers.
+    node = tree / "opt/node"
+    header = (node / "include/node/node_version.h").read_text()
+    parts = dict(re.findall(r"^#define NODE_(MAJOR|MINOR|PATCH)_VERSION (\d+)$", header, re.M))
+    version = ".".join(parts[k] for k in ("MAJOR", "MINOR", "PATCH"))
+    gyp = node / "lib/node_modules/npm/node_modules/node-gyp/package.json"
+    seed = inventory / "node-gyp" / version
+    seed.mkdir(parents=True)
+    (seed / "installVersion").write_text(str(int(json.loads(gyp.read_text())["installVersion"])) + "\n")
+    (seed / "include").symlink_to(os.path.relpath(node / "include", seed))
     (inventory / "tools.json").write_text(
         json.dumps(describe(tree), sort_keys=True) + "\n"
     )

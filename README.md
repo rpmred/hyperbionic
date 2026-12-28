@@ -93,7 +93,20 @@ Built and run on a physical Pixel 11 Pro XL. Single observations, no speed ratin
 
 The [developer build](docs/ultra.md) puts Node, TypeScript, pnpm, Python, pytest, uv, Go, Rust, Cargo, Git, ripgrep, SQLite and the native build tools in one ARM64 Linux image. They are installed together. Android brings code pages into memory as programs use them. Put a different version earlier on PATH to override a default.
 
-Ultra has a separate Android package with internet access for trusted projects. The standard verification app stays permissionless. See the [phone measurements](results/ultra-20261228/README.md) for registry installation, coding agents, builds, edit loops and recovery tests.
+The foreground worker, Linux image and verification runner share one network-enabled APK. Projects share the app UID. Use trusted code only. The [earlier Ultra measurements](results/ultra-20261228/README.md) cover registry installation, coding agents, builds, edit loops and recovery tests.
+
+## First developer preview
+
+[0.1.0-alpha.1](docs/preview.md) is a locally signed ARM64 build for testing on a phone. It installs alongside the lab app under `dev.hyperbionic.preview` with its own data. [Pixel checks](results/preview-20261228/README.md) cover an image upgrade, offline package reuse, native builds, the encrypted HTTP server and syscall traces.
+
+```sh
+./hb fetch
+./hb preview
+./hb work --preview --serial "$SERIAL" install
+./hb exec --preview --serial "$SERIAL" -- node --version
+```
+
+Set `SERIAL` to an entry from `adb devices`. Use the same local signing key for upgrades. This build is for private evaluation.
 
 ## Where it stands
 

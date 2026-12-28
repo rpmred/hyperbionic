@@ -377,7 +377,12 @@ NAPI_MODULE_INIT() {
         "node",
         "/opt/node/lib/node_modules/npm/node_modules/node-gyp/bin/node-gyp.js",
     ]
-    run("gyp.build", *gyp, "rebuild", "--nodedir=/opt/node", "-j", "2")
+    headers = (
+        "--dist-url=http://127.0.0.1:1"
+        if "--cached-headers" in sys.argv[2:]
+        else "--nodedir=/opt/node"
+    )
+    run("gyp.build", *gyp, "rebuild", headers, "-j", "2")
     run(
         "gyp.load",
         "node",
