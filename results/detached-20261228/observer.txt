@@ -1,0 +1,4 @@
+adb: device '<xiaomi>' not found
+wireless1: ADB read failed, reconnecting
+wireless1: reconnected
+{"id": "wireless1", "state": "done", "thermalStart": 0, "startedMs": 1798426689404, "timeoutSeconds": 720, "workerPid": 31835, "image": "52d54d70507eb60df09b9cacc8bd09ed801ab9b4cea08343485a5f7984aa2b03", "finishedMs": 1798426958644, "ns": 269220127016, "thermalEnd": 0, "error": 0, "exit": 0, "signal": 0, "cleanup": 0, "stderr": "", "stdout": "{\"bytes\": 2082, \"truncated\": false}\n", "progress": {"project": "disconnected", "stages": 3, "completed": 3, "revision": "799a001372b284585bc40bde4bef1b269677761ef54ec40dd332362306e771ba", "stage": "build", "index": 3, "pid": null, "elapsedMs": 269146, "heartbeatMs": 1798426958617, "logStart": 0, "logEnd": 2082}}

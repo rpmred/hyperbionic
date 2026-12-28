@@ -4,6 +4,12 @@ The [project capture](projects.jsonl) uses the Xiaomi APK filesystem. Its SHA-25
 
 Apple container 1.2.2 reported two CPUs and 8,192 MiB. The guest exposed three logical CPUs including the extra CPU for the VM. The CPU quota was 200,000 µs per 100,000 µs and the memory limit was 8,589,934,592 bytes. The [runner](baseline.py) also restricted itself and its children to logical CPUs 0 and 1.
 
+## Node source build and Webpack
+
+The [source capture](source.jsonl) records 15 successful slices totaling 6,098.72 seconds (1 h 41 min 39 s). The resulting Linux ARM64 Node v26.15.1 binary ran Webpack 5.101.3 on Monaco 0.52.2. The link and bundle records agree on the executable SHA-256. Webpack reported 19.035 seconds for 1,195 modules and 204 assets with zero warnings. The outer process took 19.892 seconds.
+
+This was a functional run with a mid-build intervention. GCC 14.2 required [one Ada translation unit](../detached-20261228/vm-command.txt) to use `-O2`. That work overlapped a timed slice and the flag change was in place by slice 10. For a fresh repeat, apply the [preparation recipe](../../experiments/detached/node/prepare.sh) inside the source chroot before running the source loop. Record preparation separately. The original source image alone does not include that fix.
+
 ## What was measured
 
 The runner uses the manifest's arguments and environment inside a plain Linux chroot. Its monotonic timer includes process creation, stdout and stderr collection and waiting for exit. Checking exit status and expected stdout happens after the timer. Filesystem extraction, VM startup and Python runner startup are outside the measurement. Each project runs once on a fresh filesystem, then again with caches intact. The saved programs run after that. Each of the last three probes has a warmup numbered −1 and 60 measured launches.

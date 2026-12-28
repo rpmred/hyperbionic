@@ -1,0 +1,5 @@
+[
+  {"name":"prepare","argv":["sh","prepare.sh"]},
+  {"name":"build","argv":["python3","-I","drive.py","compile"]},
+  {"name":"webpack","argv":["python3","-I","drive.py","bundle"]}
+]

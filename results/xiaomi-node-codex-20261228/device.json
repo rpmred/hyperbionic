@@ -1,0 +1,15 @@
+{
+  "apk": "35c13ec7099316aa98decfa4df8c151556a3e62b016529e1c73fceb0f2eb975a",
+  "fingerprint": "Xiaomi/klimt_eea/klimt:17/CP2A.260605.016/OS4.0.7.0.XOSEUXM:user/release-keys",
+  "pageSize": 4096,
+  "image": "52d54d70507eb60df09b9cacc8bd09ed801ab9b4cea08343485a5f7984aa2b03",
+  "node": "62ef2e996f2243b00e542354359321a1fad6325906847ae49f6df1db3c2b5f5b",
+  "inputs": {
+    "experiments/pong/test.cjs": "c88cf68655b98ba6033b46b36e7be6765936d6a944340add4ed947780f6e8263",
+    "experiments/pong/server.cjs": "51717c6bc8b91d3480e5bd857f69a74b3636cf0278e58498e2c6961ddfa55294",
+    "experiments/coding-cli/install.sh": "1883259897e228ca1f6ffdda12061e46cabb6a507050d98e25cb375060cd1aa3",
+    "experiments/coding-cli/task.sh": "1580c237d7c35fdd76170fa0614df3deeede2c6c0d3f4380de3d6b674001b15f",
+    "experiments/coding-cli/package-lock.json": "59ae679b76e0717b2c30b922c8991d133695f5a734a4b47457d6ca50fa7d9046",
+    "experiments/coding-cli/package.json": "37ddc772def85a078dd0eb9ed033d5f1fc30524cf6d6b8d5d0f4e291dfd164f4"
+  }
+}

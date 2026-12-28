@@ -118,7 +118,8 @@ def manifest():
 
 
 def package(
-    out=OUT, source=ROOT / "app", test_java=ROOT / "tests/android", app=None
+    out=OUT, source=ROOT / "app", test_java=ROOT / "tests/android", app=None,
+    *, payload=("rootfs.tar.gz", "manifest.json"),
 ):
     lib = out / "lib/arm64-v8a"
     assets = out / "assets"
@@ -167,8 +168,7 @@ def package(
     with zipfile.ZipFile(base_apk, "a", compression=zipfile.ZIP_STORED) as z:
         for path in [
             out / "classes.dex",
-            assets / "rootfs.tar.gz",
-            assets / "manifest.json",
+            *(assets / name for name in payload),
             *sorted(lib.glob("*.so")),
         ]:
             info = zipfile.ZipInfo(str(path.relative_to(out)), (2026, 1, 1, 0, 0, 0))

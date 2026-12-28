@@ -1,0 +1,15 @@
+node-v26.15.1.tar.xz: OK
+ninja: no work to do.
+4065657c4e48818b4ceace883685bcbf3bd80c5cc72892af86c3daf1bbd5b4eb  obj/deps/ada/ada.ada.o
+[58/4390] CXX obj/deps/icu-small/source/common/icutools.locdistance.o
+[113/4390] CXX obj/deps/icu-small/source/common/icutools.ubrk.o
+[159/4390] CXX obj/deps/icu-small/source/common/icutools.ulist.o
+[205/4390] CXX obj/deps/icu-small/source/common/icutools.ustrcase.o
+      |                    ~~~^~~~
+[286/4390] CXX obj/deps/icu-small/source/i18n/icutools.double-conversion-double-to-string.o
+[318/4390] CXX obj/deps/icu-small/source/i18n/icutools.measunit_extra.o
+[338/4390] CXX obj/deps/icu-small/source/i18n/icutools.number_asformat.o
+{"phase": "progress", "elapsed": 85.09, "steps": 352, "last": "[352/4390] CXX obj/deps/icu-small/source/i18n/icutools.number_notation.o", "disk_gb": 65.55}
+[28/4038] CXX obj/deps/icu-small/source/i18n/icutools.pluralranges.o
+[55/4038] CXX obj/deps/icu-small/source/i18n/icutools.sharedbreakiterator.o
+[85/4038] CXX obj/deps/icu-small/source/i18n/icutools.ucol_sit.o

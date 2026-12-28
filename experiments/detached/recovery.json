@@ -1,0 +1,5 @@
+[
+  {"name":"compile","argv":["sh","-ec","cd \"$HB_BUILD\"; printf 'int main(void){return 0;}' > main.c; gcc main.c -o result; echo built; sha256sum result"]},
+  {"name":"traffic","argv":["node","test.cjs"]},
+  {"name":"verify","argv":["sh","-ec","cd \"$HB_BUILD\"; ./result; sha256sum result"]}
+]

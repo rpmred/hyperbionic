@@ -167,6 +167,26 @@ final class JournalTest {
         System.arraycopy(good, 4096, swapped, 0, 4096);
         Files.write(p, swapped);
         check(state(p).equals("job record damaged"), "swapped");
+        String claim = "work:compile:" + "a".repeat(64);
+        fresh(dir);
+        try (Journal j = Journal.open(p, BOOT)) {
+            j.begin(claim);
+        }
+        check(state(p).equals(claim), "ordinary worker claimed a build");
+        try (Journal j = Journal.open(p, BOOT, claim + "b")) {
+            throw new AssertionError("admitted a different claim");
+        } catch (Journal.Interrupted expected) {
+            check(expected.getMessage().equals(claim), "lost ownership");
+        }
+        try (Journal j = Journal.open(p, "next boot", claim)) {
+            j.begin(claim);
+        }
+        check(state(p).equals(claim), "second crash lost claim");
+        try (Journal j = Journal.open(p, "next boot", claim)) {
+            j.begin(claim);
+            j.finish();
+        }
+        check(state(p).equals("ended"), "terminal state lost on reboot");
         powerLoss(dir);
         kill(dir, "during");
         kill(dir, "between");

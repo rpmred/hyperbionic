@@ -23,11 +23,18 @@ final class Workspace implements AutoCloseable {
     // never comes to its end, the next one finds its record still open and stops.
     private final Map<Path, Journal> journals = new HashMap<>();
     private Journal running;
+    static final class Busy extends IOException {
+        Busy() { super("workspace busy"); }
+    }
     private static final long FREE_MARGIN = 64L * 1024 * 1024;
     private final long imageBytes;
 
     Workspace(Context context, String hash, long bytes) throws Exception {
-        app = context;
+        this(context, hash, bytes, context);
+    }
+
+    Workspace(Context context, String hash, long bytes, Context imageSource) throws Exception {
+        app = imageSource;
         image = hash;
         imageBytes = bytes;
         if (!image.matches("[a-f0-9]{64}"))
@@ -39,12 +46,12 @@ final class Workspace implements AutoCloseable {
         lock = lease.tryLock();
         if (lock == null) {
             lease.close();
-            throw new IOException("workspace busy");
+            throw new Busy();
         }
         Files.createDirectories(base.resolve("direct"));
     }
 
-    private static void sync(Path dir) throws Exception {
+    static void sync(Path dir) throws Exception {
         FileDescriptor fd = Os.open(dir.toString(), OsConstants.O_RDONLY, 0);
         try {
             Os.fsync(fd);
@@ -53,7 +60,7 @@ final class Workspace implements AutoCloseable {
         }
     }
 
-    private static void write(Path path, String content) throws Exception {
+    static void write(Path path, String content) throws Exception {
         Path tmp = Files.createTempFile(path.getParent(), "pending-", ".tmp");
         try (FileOutputStream stream = new FileOutputStream(tmp.toFile())) {
             stream.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));
@@ -120,12 +127,16 @@ final class Workspace implements AutoCloseable {
     }
 
     Path workspace(boolean linux) throws Exception {
+        return workspace(linux, null);
+    }
+
+    Path workspace(boolean linux, String claim) throws Exception {
         Path generation = linux ? base.resolve("g-" + image) : base;
         if (!journals.containsKey(generation) && Files.exists(generation)) {
             // Left by versions that marked a job with a file.
             if (Files.exists(generation.resolve("active-job")))
                 quarantine(generation, "interrupted " + read(generation.resolve("active-job")));
-            journal(generation);
+            journal(generation, claim);
         }
         if (Files.exists(generation.resolve("quarantine")))
             throw new IOException("workspace requires inspection after interruption");
@@ -140,7 +151,7 @@ final class Workspace implements AutoCloseable {
             linuxReady = true;
         }
         if (!journals.containsKey(generation))
-            journal(generation);
+            journal(generation, claim);
         return generation;
     }
 
@@ -148,7 +159,7 @@ final class Workspace implements AutoCloseable {
         write(dir.resolve("quarantine"), reason);
     }
 
-    private void journal(Path dir) throws Exception {
+    private void journal(Path dir, String claim) throws Exception {
         Path path = dir.resolve(Journal.NAME);
         if (!Files.exists(path)) {
             Path tmp = Files.createTempFile(dir, "pending-", ".tmp");
@@ -157,7 +168,7 @@ final class Workspace implements AutoCloseable {
             sync(dir);
         }
         try {
-            journals.put(dir, Journal.open(path, boot));
+            journals.put(dir, Journal.open(path, boot, claim));
         } catch (Journal.Interrupted e) {
             if (!Files.exists(dir.resolve("quarantine")))
                 quarantine(dir, "interrupted " + e.getMessage());
@@ -168,11 +179,16 @@ final class Workspace implements AutoCloseable {
         if (running != null)
             running.close();
         if (!journals.containsKey(dir))
-            journal(dir);
+            journal(dir, null);
         running = journals.remove(dir);
         if (running == null)
             throw new IOException("workspace requires inspection after interruption");
         running.begin(id);
+    }
+    void finish(Path dir) throws IOException {
+        running.finish();
+        journals.put(dir, running);
+        running = null;
     }
     void end(Path dir, boolean clean) throws Exception {
         if (!clean)

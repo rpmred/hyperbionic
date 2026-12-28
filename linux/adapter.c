@@ -7,7 +7,7 @@
 int hb_command_init(const hb_request* req, hb_command* cmd) {
     if (!req || req->version != HB_API_VERSION || !req->argv || !req->argv[0] || !req->env ||
         !req->workspace || !req->libs || req->workspace[0] != '/' || req->libs[0] != '/' ||
-        !req->timeout_ms || req->timeout_ms > 600000)
+        !req->timeout_ms || req->timeout_ms > (req->route == HB_LINUX ? 86400000U : 600000U))
         return -EINVAL;
     memset(cmd, 0, sizeof(*cmd));
     const char* entry = req->argv[0];

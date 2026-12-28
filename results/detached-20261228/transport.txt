@@ -1,0 +1,8 @@
+Mon Dec 28 02:58:16 UTC 2026
+disconnected <xiaomi>
+error: device '<xiaomi>' not found
+Mon Dec 28 02:58:16 UTC 2026
+Mon Dec 28 02:59:36 UTC 2026
+error: device '<xiaomi>' not found
+connected to <xiaomi>
+Mon Dec 28 02:59:45 UTC 2026
