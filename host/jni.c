@@ -164,3 +164,99 @@ JNIEXPORT jint JNICALL Java_dev_hyperbionic_lab_RuntimeService_executeStream(
     free(r);
     return rc;
 }
+
+JNIEXPORT jint JNICALL Java_dev_hyperbionic_lab_RuntimeService_startPty(
+    JNIEnv* env, jclass type, jlong token, jint route, jobjectArray config, jobjectArray args,
+    jobjectArray vars, jint timeout, jint cols, jint rows, jintArray out_fd_and_err) {
+    (void)type;
+    char *cfg[HB_MAX_ARGS + 1] = {0}, *argv[HB_MAX_ARGS + 1] = {0}, *envp[HB_MAX_ARGS + 1] = {0};
+    hb_job* job = NULL;
+    int master_fd = -1;
+    int rc = strings(env, config, cfg);
+    if (!rc) rc = strings(env, args, argv);
+    if (!rc) rc = strings(env, vars, envp);
+    hb_request req = {HB_API_VERSION, route, cfg[0], cfg[1], argv, envp, (unsigned)timeout};
+    if (!rc) {
+        uint16_t c = (cols > 0 && cols <= 1000) ? (uint16_t)cols : 80;
+        uint16_t r = (rows > 0 && rows <= 1000) ? (uint16_t)rows : 24;
+        rc = hb_start_pty(&req, c, r, &master_fd, &job);
+    }
+    for (int i = 0; i < HB_MAX_ARGS; i++) {
+        free(cfg[i]);
+        free(argv[i]);
+        free(envp[i]);
+    }
+    if (!rc) {
+        int slot = -1;
+        pthread_mutex_lock(&lock);
+        for (int i = 0; i < MAX_ACTIVE_JOBS; i++) {
+            if (!active[i].job) {
+                active[i].job = job;
+                active[i].token = token;
+                slot = i;
+                break;
+            }
+        }
+        pthread_mutex_unlock(&lock);
+        if (slot < 0) {
+            hb_cancel(job);
+            hb_result tmp;
+            (void)hb_wait(job, &tmp);
+            (void)hb_close(job);
+            if (master_fd >= 0) close(master_fd);
+            master_fd = -1;
+            rc = -EAGAIN;
+        }
+    }
+    if (!(*env)->ExceptionCheck(env)) {
+        jint out_vals[2] = {master_fd, rc};
+        (*env)->SetIntArrayRegion(env, out_fd_and_err, 0, 2, out_vals);
+    } else if (master_fd >= 0) {
+        close(master_fd);
+    }
+    return rc;
+}
+
+JNIEXPORT jint JNICALL Java_dev_hyperbionic_lab_RuntimeService_resizePty(
+    JNIEnv* env, jclass type, jint master_fd, jint cols, jint rows) {
+    (void)env;
+    (void)type;
+    uint16_t c = (cols > 0 && cols <= 1000) ? (uint16_t)cols : 80;
+    uint16_t r = (rows > 0 && rows <= 1000) ? (uint16_t)rows : 24;
+    return hb_pty_resize(master_fd, c, r);
+}
+
+JNIEXPORT void JNICALL Java_dev_hyperbionic_lab_RuntimeService_cancelPty(
+    JNIEnv* env, jclass type, jlong token) {
+    Java_dev_hyperbionic_lab_RuntimeService_interrupt(env, type, token);
+}
+
+JNIEXPORT jint JNICALL Java_dev_hyperbionic_lab_RuntimeService_waitAndClosePty(
+    JNIEnv* env, jclass type, jlong token, jintArray status) {
+    (void)type;
+    hb_job* job = NULL;
+    pthread_mutex_lock(&lock);
+    for (int i = 0; i < MAX_ACTIVE_JOBS; i++) {
+        if (active[i].job && active[i].token == token) {
+            job = active[i].job;
+            break;
+        }
+    }
+    pthread_mutex_unlock(&lock);
+    if (!job) return -EINVAL;
+    hb_result* r = calloc(1, sizeof(*r));
+    if (!r) return -ENOMEM;
+    r->exit_code = -1;
+    int rc = hb_wait(job, r);
+    // Unregister under mutex BEFORE closing/freeing so concurrent cancelPty can never UAF.
+    unregister_job(job);
+    int closed = hb_close(job);
+    if (!rc) rc = closed;
+    if (!(*env)->ExceptionCheck(env)) {
+        jint fields[] = {r->exit_code, r->signal, r->cancelled, r->timed_out, r->cleanup_error};
+        (*env)->SetIntArrayRegion(env, status, 0, 5, fields);
+    }
+    if (!rc) rc = r->error;
+    free(r);
+    return rc;
+}

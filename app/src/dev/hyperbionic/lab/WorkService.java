@@ -3,6 +3,7 @@ package dev.hyperbionic.lab;
 import android.app.*;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.net.Uri;
 import android.os.*;
 import java.io.*;
 import java.net.*;
@@ -12,6 +13,8 @@ import java.security.MessageDigest;
 import java.security.SecureRandom;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.json.*;
 
 /**
@@ -23,10 +26,22 @@ import org.json.*;
  */
 public final class WorkService extends Service {
     private static final String CHANNEL_ID = "hyperbionic_work";
+    private static final String BROWSER_CHANNEL_ID = "hyperbionic_browser";
     private static final int NOTIF_ID = 4101;
+    private static final int BROWSER_NOTIF_ID = 4102;
     private static final long MAX_UPLOAD_BYTES = ProjectStore.MAX_ARCHIVE_BYTES + (16L << 20);
+    private static final long MAX_CONTROL_JSON_BYTES = 65536L;
+
+    // PTY binary frame types for POST /v1/pty full-duplex streaming.
+    private static final int PTY_STDIN = 1;
+    private static final int PTY_STDOUT = 2;
+    private static final int PTY_RESIZE = 3;
+    private static final int PTY_EXIT = 4;
+    private static final int PTY_CANCEL = 5;
+    private static final int PTY_EOF = 6;
 
     static volatile WorkService INSTANCE;
+    private static volatile OpenUrlActivity FOREGROUND_ACTIVITY;
     private static final Object START_LOCK = new Object();
 
     private String imageHash;
@@ -35,8 +50,12 @@ public final class WorkService extends Service {
     private int port;
     private String tokenHex;
     private byte[] tokenBytes;
+    private String openUrlTokenHex;
+    private byte[] openUrlTokenBytes;
     private volatile boolean foregroundActive;
     private volatile boolean shuttingDown;
+    private final AtomicInteger openUrlSeq = new AtomicInteger(0);
+    private final AtomicReference<Map<String, Object>> lastOpenUrl = new AtomicReference<>(null);
 
     private final ExecutorService httpPool = Executors.newCachedThreadPool(r -> {
         Thread t = new Thread(r, "hb-http");
@@ -67,15 +86,38 @@ public final class WorkService extends Service {
     boolean isForeground() { return foregroundActive; }
     int dnsPort() { return dnsProxy != null ? dnsProxy.port() : 0; }
     String imageHash() { return imageHash; }
+    String openUrlEndpoint() { return port > 0 ? "http://127.0.0.1:" + port + "/v1/open-url" : null; }
+    String openUrlToken() { return openUrlTokenHex; }
+    int openUrlCount() { return openUrlSeq.get(); }
+
+    String lastOpenedUrl() {
+        Map<String, Object> rec = lastOpenUrl.get();
+        return rec != null ? String.valueOf(rec.get("url")) : null;
+    }
+
+    static void setForegroundActivity(OpenUrlActivity activity) {
+        FOREGROUND_ACTIVITY = activity;
+    }
+
+    static void clearForegroundActivity(OpenUrlActivity activity) {
+        if (FOREGROUND_ACTIVITY == activity) {
+            FOREGROUND_ACTIVITY = null;
+        }
+    }
 
     @Override public void onCreate() {
         super.onCreate();
         try {
             imageHash = RuntimeService.load(this).getString("image");
+            SecureRandom rng = new SecureRandom();
             byte[] raw = new byte[32];
-            new SecureRandom().nextBytes(raw);
+            rng.nextBytes(raw);
             tokenHex = ProjectStore.hex(raw);
             tokenBytes = tokenHex.getBytes(StandardCharsets.US_ASCII);
+            byte[] openRaw = new byte[32];
+            rng.nextBytes(openRaw);
+            openUrlTokenHex = ProjectStore.hex(openRaw);
+            openUrlTokenBytes = openUrlTokenHex.getBytes(StandardCharsets.US_ASCII);
             try {
                 dnsProxy = new DnsProxy();
             } catch (IOException e) {
@@ -89,6 +131,8 @@ public final class WorkService extends Service {
                 INSTANCE = this;
                 START_LOCK.notifyAll();
             }
+            OpenUrlActivity act = FOREGROUND_ACTIVITY;
+            if (act != null) act.refreshState();
         } catch (Exception e) {
             android.util.Log.e("Hyperbionic", "WorkService init failed", e);
             stopSelf();
@@ -187,7 +231,8 @@ public final class WorkService extends Service {
             synchronized (lock) {
                 if (ready && !stopRequested) return;
             }
-            WorkEngine init = new WorkEngine(WorkService.this, session, false, dnsProxy);
+            WorkEngine init = new WorkEngine(
+                WorkService.this, session, false, dnsProxy, openUrlEndpoint(), openUrlToken());
             init.prepareWorkspace();
             synchronized (lock) {
                 if (!ready) {
@@ -246,7 +291,8 @@ public final class WorkService extends Service {
                     }
                     wake = false;
                 }
-                WorkEngine engine = new WorkEngine(WorkService.this, session, false, dnsProxy);
+                WorkEngine engine = new WorkEngine(
+                    WorkService.this, session, false, dnsProxy, openUrlEndpoint(), openUrlToken());
                 activeEngine = engine;
                 try {
                     engine.drainOnce();
@@ -318,7 +364,17 @@ public final class WorkService extends Service {
                 }
             }
 
-            if (!authorized(headers.get("authorization"))) {
+            String path = fullTarget;
+            Map<String, String> query = new HashMap<>();
+            int q = fullTarget.indexOf('?');
+            if (q >= 0) {
+                path = fullTarget.substring(0, q);
+                parseQuery(fullTarget.substring(q + 1), query);
+            }
+
+            String authHeader = headers.get("authorization");
+            boolean isOpenUrlPost = "POST".equals(method) && "/v1/open-url".equals(path);
+            if (!(authorized(authHeader) || (isOpenUrlPost && authorizedOpenUrl(authHeader)))) {
                 sendJson(out, 401, Map.of("error", "unauthorized"));
                 return;
             }
@@ -332,15 +388,8 @@ public final class WorkService extends Service {
                 }
             }
 
-            String path = fullTarget;
-            Map<String, String> query = new HashMap<>();
-            int q = fullTarget.indexOf('?');
-            if (q >= 0) {
-                path = fullTarget.substring(0, q);
-                parseQuery(fullTarget.substring(q + 1), query);
-            }
             String session = query.getOrDefault("session", "");
-            dispatch(method, path, query, session, rawIn, contentLength, out);
+            dispatch(s, method, path, query, session, rawIn, contentLength, out);
         } catch (Exception e) {
             android.util.Log.w("Hyperbionic", "HTTP request error", e);
         }
@@ -352,8 +401,16 @@ public final class WorkService extends Service {
         return MessageDigest.isEqual(tokenBytes, got);
     }
 
-    private void dispatch(String method, String path, Map<String, String> query, String session,
-                          InputStream body, long contentLength, OutputStream out) throws Exception {
+    private boolean authorizedOpenUrl(String authHeader) {
+        if (authHeader == null || !authHeader.startsWith("Bearer ") || openUrlTokenBytes == null)
+            return false;
+        byte[] got = authHeader.substring(7).getBytes(StandardCharsets.US_ASCII);
+        return MessageDigest.isEqual(openUrlTokenBytes, got);
+    }
+
+    private void dispatch(Socket sock, String method, String path, Map<String, String> query,
+                          String session, InputStream body, long contentLength, OutputStream out)
+                          throws Exception {
         try {
             if ("GET".equals(method) && "/v1/health".equals(path)) {
                 SessionController sc = ensureSession(session);
@@ -364,7 +421,26 @@ public final class WorkService extends Service {
                 resp.put("dnsPort", dnsPort());
                 resp.put("image", imageHash);
                 resp.put("session", session);
+                resp.put("openUrlCount", (long) openUrlSeq.get());
+                resp.put("foregroundActivity", FOREGROUND_ACTIVITY != null);
                 sendJson(out, 200, resp);
+                return;
+            }
+            if ("POST".equals(method) && "/v1/open-url".equals(path)) {
+                handleOpenUrl(body, contentLength, out);
+                return;
+            }
+            if ("GET".equals(method) && "/v1/open-url".equals(path)) {
+                Map<String, Object> rec = lastOpenUrl.get();
+                if (rec == null) {
+                    sendJson(out, 200, Map.of("count", 0L));
+                } else {
+                    sendJson(out, 200, rec);
+                }
+                return;
+            }
+            if ("POST".equals(method) && "/v1/pty".equals(path)) {
+                handlePty(sock, session, body, contentLength, out);
                 return;
             }
             if ("POST".equals(method) && "/v1/stop".equals(path)) {
@@ -463,6 +539,239 @@ public final class WorkService extends Service {
         } catch (Exception err) {
             android.util.Log.e("Hyperbionic", "dispatch failed for " + path, err);
             sendJson(out, 500, Map.of("error", err.toString()));
+        }
+    }
+
+    private static byte[] readExact(InputStream in, int length) throws IOException {
+        byte[] buf = new byte[length];
+        int off = 0;
+        while (off < length) {
+            int n = in.read(buf, off, length - off);
+            if (n < 0) throw new EOFException("unexpected eof");
+            off += n;
+        }
+        return buf;
+    }
+
+    private void handleOpenUrl(InputStream body, long contentLength, OutputStream out) throws Exception {
+        if (contentLength <= 0 || contentLength > MAX_CONTROL_JSON_BYTES) {
+            sendJson(out, 400, Map.of("error", "invalid open-url payload length"));
+            return;
+        }
+        JSONObject req = new JSONObject(new String(readExact(body, (int) contentLength), StandardCharsets.UTF_8));
+        String url = UrlValidator.validateHttpUrl(req.optString("url", null));
+        int seq = openUrlSeq.incrementAndGet();
+        long openedAtMs = System.currentTimeMillis();
+
+        Intent view = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
+        view.addCategory(Intent.CATEGORY_BROWSABLE);
+        view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+
+        boolean notificationPosted = false;
+        try {
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            if (nm != null) {
+                if (nm.getNotificationChannel(BROWSER_CHANNEL_ID) == null) {
+                    NotificationChannel ch = new NotificationChannel(
+                        BROWSER_CHANNEL_ID, "Hyperbionic Browser OAuth", NotificationManager.IMPORTANCE_HIGH);
+                    ch.setDescription("Opens browser sign-in URLs requested by Linux CLIs");
+                    nm.createNotificationChannel(ch);
+                }
+                PendingIntent pi = PendingIntent.getActivity(
+                    this, seq, view, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+                Notification notif = new Notification.Builder(this, BROWSER_CHANNEL_ID)
+                    .setContentTitle("Open in browser")
+                    .setContentText(url)
+                    .setSmallIcon(android.R.drawable.ic_menu_compass)
+                    .setAutoCancel(true)
+                    .setContentIntent(pi)
+                    .build();
+                nm.notify(BROWSER_NOTIF_ID, notif);
+                notificationPosted = true;
+            }
+        } catch (RuntimeException e) {
+            android.util.Log.w("Hyperbionic", "browser notification failed", e);
+        }
+
+        boolean launchedFromActivity = false;
+        boolean launchedDirect = false;
+        String launchError = "";
+        OpenUrlActivity act = FOREGROUND_ACTIVITY;
+        if (act != null && !act.isFinishing() && !act.isDestroyed()) {
+            CountDownLatch done = new CountDownLatch(1);
+            AtomicReference<String> errRef = new AtomicReference<>("");
+            act.runOnUiThread(() -> {
+                try {
+                    act.launchBrowser(url);
+                } catch (RuntimeException e) {
+                    errRef.set(e.toString());
+                } finally {
+                    done.countDown();
+                }
+            });
+            if (done.await(2000L, TimeUnit.MILLISECONDS)) {
+                launchError = errRef.get();
+                launchedFromActivity = launchError.isEmpty();
+            } else {
+                launchError = "ui thread launch timed out";
+            }
+        } else {
+            try {
+                startActivity(view);
+                launchedDirect = true;
+            } catch (RuntimeException e) {
+                launchError = e.toString();
+            }
+        }
+
+        Map<String, Object> record = new LinkedHashMap<>();
+        record.put("seq", (long) seq);
+        record.put("url", url);
+        record.put("openedAtMs", openedAtMs);
+        record.put("launchedFromActivity", launchedFromActivity);
+        record.put("launchedDirect", launchedDirect);
+        record.put("notificationPosted", notificationPosted);
+        record.put("launchError", launchError);
+        lastOpenUrl.set(record);
+        if (act != null) act.refreshState();
+        sendJson(out, 200, record);
+    }
+
+    private static void writePtyFrame(OutputStream out, int type, byte[] payload, int len) throws IOException {
+        synchronized (out) {
+            byte[] hdr = new byte[5];
+            hdr[0] = (byte) type;
+            hdr[1] = (byte) ((len >>> 24) & 0xff);
+            hdr[2] = (byte) ((len >>> 16) & 0xff);
+            hdr[3] = (byte) ((len >>> 8) & 0xff);
+            hdr[4] = (byte) (len & 0xff);
+            out.write(hdr);
+            if (len > 0) out.write(payload, 0, len);
+            out.flush();
+        }
+    }
+
+    private void handlePty(Socket sock, String session, InputStream body,
+                           long contentLength, OutputStream out) throws Exception {
+        if (contentLength <= 0 || contentLength > MAX_CONTROL_JSON_BYTES) {
+            sendJson(out, 400, Map.of("error", "invalid pty request length"));
+            return;
+        }
+        JSONObject req = new JSONObject(new String(readExact(body, (int) contentLength), StandardCharsets.UTF_8));
+        String project = req.optString("project", "_exec");
+        boolean direct = "direct".equals(req.optString("route", "linux"));
+        int cols = Math.max(10, Math.min(500, req.optInt("cols", 80)));
+        int rows = Math.max(4, Math.min(200, req.optInt("rows", 24)));
+        int timeoutSec = Math.max(1, Math.min(86400, req.optInt("timeout", 600)));
+        String term = req.optString("term", "xterm-256color");
+        JSONArray rawArgv = req.getJSONArray("argv");
+        List<String> argv = new ArrayList<>(rawArgv.length());
+        for (int i = 0; i < rawArgv.length(); i++) argv.add(rawArgv.getString(i));
+
+        ensureSession(session);
+        WorkEngine engine = new WorkEngine(
+            this, session, false, dnsProxy, openUrlEndpoint(), openUrlToken());
+        WorkEngine.InteractiveSpec spec = engine.prepareInteractive(project, direct, argv, term);
+
+        int[] outFdAndErr = new int[2];
+        int deadlineMs = (int) Math.min(Integer.MAX_VALUE, timeoutSec * 1000L);
+        long ptyToken = SystemClock.elapsedRealtimeNanos();
+        int rc = RuntimeService.startPty(
+            ptyToken, spec.route, spec.config, spec.argv, spec.env, deadlineMs, cols, rows, outFdAndErr);
+        if (rc != 0 || outFdAndErr[0] < 0) {
+            sendJson(out, 500, Map.of("error", "startPty failed: " + rc));
+            return;
+        }
+
+        ParcelFileDescriptor masterPfd = ParcelFileDescriptor.adoptFd(outFdAndErr[0]);
+        sock.setSoTimeout(0);
+        String hdr = "HTTP/1.1 200 OK\r\n"
+            + "Content-Type: application/octet-stream\r\n"
+            + "X-Hyperbionic-Pty: 1\r\n"
+            + "Connection: close\r\n\r\n";
+        out.write(hdr.getBytes(StandardCharsets.US_ASCII));
+        out.flush();
+
+        FileInputStream ptyIn = new FileInputStream(masterPfd.getFileDescriptor());
+        FileOutputStream ptyOut = new FileOutputStream(masterPfd.getFileDescriptor());
+
+        Thread outPump = new Thread(() -> {
+            byte[] buf = new byte[8192];
+            try {
+                for (int n; (n = ptyIn.read(buf)) != -1;) {
+                    writePtyFrame(out, PTY_STDOUT, buf, n);
+                }
+            } catch (IOException ignored) {
+            }
+        }, "hb-pty-out");
+        outPump.setDaemon(true);
+        outPump.start();
+
+        Thread inPump = new Thread(() -> {
+            byte[] fhdr = new byte[5];
+            try {
+                while (true) {
+                    int off = 0;
+                    while (off < 5) {
+                        int n = body.read(fhdr, off, 5 - off);
+                        if (n < 0) {
+                            RuntimeService.cancelPty(ptyToken);
+                            return;
+                        }
+                        off += n;
+                    }
+                    int type = fhdr[0] & 0xff;
+                    int len = ((fhdr[1] & 0xff) << 24)
+                        | ((fhdr[2] & 0xff) << 16)
+                        | ((fhdr[3] & 0xff) << 8)
+                        | (fhdr[4] & 0xff);
+                    if (len < 0 || len > 1_048_576) {
+                        RuntimeService.cancelPty(ptyToken);
+                        return;
+                    }
+                    byte[] payload = len > 0 ? readExact(body, len) : new byte[0];
+                    if (type == PTY_STDIN) {
+                        ptyOut.write(payload);
+                        ptyOut.flush();
+                    } else if (type == PTY_RESIZE && len == 4) {
+                        int c = ((payload[0] & 0xff) << 8) | (payload[1] & 0xff);
+                        int r = ((payload[2] & 0xff) << 8) | (payload[3] & 0xff);
+                        RuntimeService.resizePty(masterPfd.getFd(), c, r);
+                    } else if (type == PTY_CANCEL) {
+                        RuntimeService.cancelPty(ptyToken);
+                    } else if (type == PTY_EOF) {
+                        ptyOut.write(0x04);
+                        ptyOut.flush();
+                    }
+                }
+            } catch (IOException ignored) {
+                RuntimeService.cancelPty(ptyToken);
+            }
+        }, "hb-pty-in");
+        inPump.setDaemon(true);
+        inPump.start();
+
+        int[] status = new int[5];
+        try {
+            RuntimeService.waitAndClosePty(ptyToken, status);
+            try { outPump.join(2000L); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+            byte[] exitPayload = new byte[8];
+            int exitCode = status[0];
+            int signal = status[1];
+            exitPayload[0] = (byte) ((exitCode >>> 24) & 0xff);
+            exitPayload[1] = (byte) ((exitCode >>> 16) & 0xff);
+            exitPayload[2] = (byte) ((exitCode >>> 8) & 0xff);
+            exitPayload[3] = (byte) (exitCode & 0xff);
+            exitPayload[4] = (byte) ((signal >>> 24) & 0xff);
+            exitPayload[5] = (byte) ((signal >>> 16) & 0xff);
+            exitPayload[6] = (byte) ((signal >>> 8) & 0xff);
+            exitPayload[7] = (byte) (signal & 0xff);
+            try {
+                writePtyFrame(out, PTY_EXIT, exitPayload, 8);
+            } catch (IOException ignored) {
+            }
+        } finally {
+            try { masterPfd.close(); } catch (IOException ignored) {}
         }
     }
 

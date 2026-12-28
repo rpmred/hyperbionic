@@ -43,6 +43,8 @@ final class WorkEngine {
     private final String session;
     private final boolean recovery;
     private final DnsProxy dnsProxy;
+    private final String openUrlEndpoint;
+    private final String openUrlToken;
     private final Path base;
     private final ActionLog.DirSync dirSync = dir -> {
         try {
@@ -60,14 +62,80 @@ final class WorkEngine {
     private volatile String activeJobId;
 
     WorkEngine(Context app, String session, boolean recovery, DnsProxy dnsProxy) {
+        this(app, session, recovery, dnsProxy, null, null);
+    }
+
+    WorkEngine(Context app, String session, boolean recovery, DnsProxy dnsProxy,
+               String openUrlEndpoint, String openUrlToken) {
         if (!session.isEmpty() && (session.length() > 32 || !session.matches(ID_PATTERN)))
             throw new IllegalArgumentException("invalid session");
         this.app = app;
         this.session = session;
         this.recovery = recovery;
         this.dnsProxy = dnsProxy;
+        this.openUrlEndpoint = openUrlEndpoint;
+        this.openUrlToken = openUrlToken;
         Path root = app.getFilesDir().toPath();
         this.base = session.isEmpty() ? root : root.resolve("s-" + session);
+    }
+
+    static final class InteractiveSpec {
+        final int route;
+        final String[] config;
+        final String[] argv;
+        final String[] env;
+        InteractiveSpec(int route, String[] config, String[] argv, String[] env) {
+            this.route = route;
+            this.config = config;
+            this.argv = argv;
+            this.env = env;
+        }
+    }
+
+    InteractiveSpec prepareInteractive(String projectName, boolean direct,
+                                       List<String> argv, String term) throws Exception {
+        String cleanProject = ProjectStore.checkName(projectName);
+        if (argv == null || argv.isEmpty() || argv.size() > 120)
+            throw new IllegalArgumentException("invalid argv");
+        for (int i = 0; i < argv.size(); i++) {
+            String a = argv.get(i);
+            if (a == null || a.indexOf('\0') >= 0 || (i == 0 && a.isEmpty()))
+                throw new IllegalArgumentException("invalid argv element");
+        }
+        JSONObject manifest = RuntimeService.load(app);
+        String image = manifest.getString("image");
+        Path gen = resolveGeneration(app, session, image);
+        Path rootfs = gen.resolve("rootfs");
+        if (!Files.isDirectory(rootfs)) {
+            prepareWorkspace();
+        } else if (dnsProxy != null) {
+            dnsProxy.configure(rootfs);
+        }
+        Path projectDir = rootfs.resolve("work/spaces").resolve(cleanProject);
+        Path build = Files.createDirectories(projectDir.resolve("build"));
+        Path home = Files.createDirectories(projectDir.resolve("home"));
+        String guestSrc = "/work/spaces/" + cleanProject;
+        Path currentSrc = projectDir.resolve("current/src");
+        if (Files.isDirectory(currentSrc)) {
+            guestSrc = "/work/spaces/" + cleanProject + "/current/src";
+        }
+        String guestBuild = "/work/spaces/" + cleanProject + "/build";
+        String guestHome = "/work/spaces/" + cleanProject + "/home";
+        String[] baseEnv = direct ? loadDirectEnv(manifest, base) : loadGuestEnv(manifest);
+        String[] execArgv = buildExecArgv(direct, guestSrc, argv);
+        String[] execEnv = buildExecEnv(
+            baseEnv,
+            direct ? home.toString() : guestHome,
+            direct ? build.toString() : guestBuild,
+            "pty",
+            openUrlEndpoint,
+            openUrlToken,
+            term != null && !term.isEmpty() ? term : "xterm-256color");
+        String[] config = {
+            app.getApplicationInfo().nativeLibraryDir,
+            direct ? base.toString() : gen.toString()
+        };
+        return new InteractiveSpec(direct ? 1 : 2, config, execArgv, execEnv);
     }
 
     Path baseDir() { return base; }
@@ -540,7 +608,10 @@ final class WorkEngine {
             String[] execEnv = buildExecEnv(direct ? directEnv : guestEnv,
                 direct ? home.toString() : guestHome,
                 direct ? build.toString() : guestBuild,
-                actId);
+                actId,
+                openUrlEndpoint,
+                openUrlToken,
+                null);
             String[] config = {
                 app.getApplicationInfo().nativeLibraryDir,
                 direct ? base.toString() : gen.toString()
@@ -698,7 +769,9 @@ final class WorkEngine {
         return out;
     }
 
-    private static String[] buildExecEnv(String[] baseEnv, String home, String build, String actionId) {
+    private static String[] buildExecEnv(String[] baseEnv, String home, String build,
+                                         String actionId, String openUrlEndpoint,
+                                         String openUrlToken, String termOverride) {
         Map<String, String> map = new LinkedHashMap<>();
         for (String entry : baseEnv) {
             int eq = entry.indexOf('=');
@@ -708,6 +781,9 @@ final class WorkEngine {
         if (!basePath.startsWith(home + "/.local/bin:")) {
             map.put("PATH", home + "/.local/bin:" + home + "/.cargo/bin:" + basePath);
         }
+        if (termOverride != null && !termOverride.isEmpty()) {
+            map.put("TERM", termOverride);
+        }
         map.put("HOME", home);
         map.put("HB_BUILD", build);
         map.put("GOCACHE", home + "/go-cache");
@@ -715,6 +791,11 @@ final class WorkEngine {
         map.put("SSL_CERT_FILE", "/etc/ssl/certs/ca-certificates.crt");
         map.put("CURL_CA_BUNDLE", "/etc/ssl/certs/ca-certificates.crt");
         map.put("HB_ACTION_ID", actionId);
+        if (openUrlEndpoint != null && openUrlToken != null) {
+            map.put("BROWSER", "/usr/bin/xdg-open");
+            map.put("HB_OPEN_URL_ENDPOINT", openUrlEndpoint);
+            map.put("HB_OPEN_URL_TOKEN", openUrlToken);
+        }
         String[] out = new String[map.size()];
         int i = 0;
         for (Map.Entry<String, String> e : map.entrySet())

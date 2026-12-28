@@ -12,10 +12,19 @@ import hashlib
 import http.client
 import io
 import json
+import os
 import re
+import select
+import shutil
+import signal
+import socket
+import struct
 import subprocess as sp
 import sys
+import termios
+import threading
 import time
+import tty
 import urllib.parse
 import uuid
 import zipfile
@@ -249,6 +258,152 @@ class Client:
         _, _, data = self._request("GET", "/v1/health", timeout=30)
         return json.loads(data.decode("utf-8"))
 
+    def open_url_status(self):
+        _, _, data = self._request("GET", "/v1/open-url", timeout=30)
+        return json.loads(data.decode("utf-8"))
+
+    def run_pty(
+        self,
+        argv,
+        project="_exec",
+        timeout=600,
+        route="linux",
+        cols=None,
+        rows=None,
+        term=None,
+        stdin_fd=None,
+        stdout_write=None,
+    ):
+        """Attach an interactive PTY session over POST /v1/pty (framed duplex stream)."""
+        self._ensure_connected(auto_start=True)
+        is_tty = stdin_fd is None and sys.stdin.isatty()
+        if cols is None or rows is None:
+            ts = shutil.get_terminal_size((80, 24))
+            cols = cols or ts.columns
+            rows = rows or ts.lines
+        payload = json.dumps(
+            {
+                "project": identifier(project),
+                "argv": list(argv),
+                "route": route,
+                "cols": int(cols),
+                "rows": int(rows),
+                "timeout": int(timeout),
+                "term": term or os.environ.get("TERM", "xterm-256color"),
+            }
+        ).encode("utf-8")
+        target = "/v1/pty"
+        if self.session:
+            target += "?" + urllib.parse.urlencode({"session": self.session})
+
+        sock = socket.create_connection(("127.0.0.1", self._local_port), timeout=30)
+        sock.settimeout(None)
+        send_lock = threading.Lock()
+
+        def send_frame(ftype, data=b""):
+            hdr = struct.pack(">BI", ftype, len(data))
+            with send_lock:
+                sock.sendall(hdr + data)
+
+        req = (
+            f"POST {target} HTTP/1.1\r\n"
+            f"Host: 127.0.0.1:{self._local_port}\r\n"
+            f"Authorization: Bearer {self._token}\r\n"
+            f"Content-Type: application/json\r\n"
+            f"Content-Length: {len(payload)}\r\n"
+            f"Connection: close\r\n\r\n"
+        ).encode("ascii") + payload
+        sock.sendall(req)
+
+        # Read HTTP response header line-by-line before switching to binary frames.
+        buf = bytearray()
+        while b"\r\n\r\n" not in buf:
+            chunk = sock.recv(4096)
+            if not chunk:
+                sock.close()
+                raise TransportError("PTY connection closed before response headers")
+            buf.extend(chunk)
+        sep = buf.index(b"\r\n\r\n")
+        header_bytes = bytes(buf[:sep])
+        extra = bytes(buf[sep + 4 :])
+        status_line = header_bytes.split(b"\r\n", 1)[0].decode("ascii", errors="replace")
+        parts = status_line.split(" ", 2)
+        code = int(parts[1]) if len(parts) >= 2 and parts[1].isdigit() else 500
+        if code != 200:
+            body_rest = extra + sock.recv(4096)
+            sock.close()
+            raise HttpError(code, body_rest.decode("utf-8", errors="replace"))
+
+        r_buf = bytearray(extra)
+
+        def recv_exact(n):
+            while len(r_buf) < n:
+                chunk = sock.recv(max(4096, n - len(r_buf)))
+                if not chunk:
+                    raise EOFError("PTY stream closed")
+                r_buf.extend(chunk)
+            out = bytes(r_buf[:n])
+            del r_buf[:n]
+            return out
+
+        stop_in = threading.Event()
+        in_fd = stdin_fd if stdin_fd is not None else sys.stdin.fileno()
+        out_fn = stdout_write if stdout_write is not None else (
+            lambda b: (sys.stdout.buffer.write(b), sys.stdout.buffer.flush())
+        )
+        old_termios = None
+        old_winch = None
+        if is_tty:
+            old_termios = termios.tcgetattr(in_fd)
+            tty.setraw(in_fd)
+
+            def on_winch(_sig, _frame):
+                ts_now = shutil.get_terminal_size((80, 24))
+                with contextlib.suppress(OSError):
+                    send_frame(3, struct.pack(">HH", ts_now.columns, ts_now.lines))
+
+            old_winch = signal.signal(signal.SIGWINCH, on_winch)
+
+        def stdin_pump():
+            try:
+                while not stop_in.is_set():
+                    ready, _, _ = select.select([in_fd], [], [], 0.1)
+                    if not ready:
+                        continue
+                    data = os.read(in_fd, 4096)
+                    if not data:
+                        with contextlib.suppress(OSError):
+                            send_frame(6, b"")
+                        return
+                    send_frame(1, data)
+            except OSError:
+                pass
+
+        pump = threading.Thread(target=stdin_pump, name="hb-tty-in", daemon=True)
+        pump.start()
+        exit_code = 1
+        sig = 0
+        try:
+            while True:
+                fhdr = recv_exact(5)
+                ftype, flen = struct.unpack(">BI", fhdr)
+                fdata = recv_exact(flen) if flen > 0 else b""
+                if ftype == 2:
+                    out_fn(fdata)
+                elif ftype == 4 and len(fdata) == 8:
+                    exit_code, sig = struct.unpack(">ii", fdata)
+                    break
+        except EOFError:
+            pass
+        finally:
+            stop_in.set()
+            if old_winch is not None:
+                signal.signal(signal.SIGWINCH, old_winch)
+            if old_termios is not None:
+                termios.tcsetattr(in_fd, termios.TCSADRAIN, old_termios)
+            sock.close()
+        return (128 + sig) if sig > 0 else exit_code
+
     def worker(self):
         try:
             info = self._content_call("endpoint", timeout=30)
@@ -456,24 +611,42 @@ class Client:
             time.sleep(2)
 
 
-def run_exec(argv):
-    parser = argparse.ArgumentParser(prog="hb exec")
+def run_exec(argv, force_tty=False):
+    parser = argparse.ArgumentParser(prog="hb tty" if force_tty else "hb exec")
     parser.add_argument("--serial", required=True)
     parser.add_argument("--beside", action="store_true")
     parser.add_argument("--session", default="")
     parser.add_argument("--project", default="_exec")
     parser.add_argument("--timeout", type=int, default=600)
     parser.add_argument("--route", choices=["linux", "direct"], default="linux")
+    parser.add_argument("--tty", "-t", action="store_true", default=force_tty)
+    parser.add_argument("--cols", type=int, default=None)
+    parser.add_argument("--rows", type=int, default=None)
     parser.add_argument("cmd", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
     cmd = list(args.cmd)
     if cmd and cmd[0] == "--":
         cmd = cmd[1:]
     if not cmd:
-        parser.error("command required (use -- CMD...)")
+        if force_tty or args.tty:
+            cmd = ["/usr/bin/bash", "-i"]
+        else:
+            parser.error("command required (use -- CMD...)")
     pkg = BESIDE if args.beside else PACKAGE
     c = Client(args.serial, None, args.session, pkg=pkg)
     try:
+        if force_tty or args.tty:
+            rc = c.run_pty(
+                cmd,
+                project=args.project,
+                timeout=args.timeout,
+                route=args.route,
+                cols=args.cols,
+                rows=args.rows,
+            )
+            if rc != 0:
+                sys.exit(rc)
+            return
         c._ensure_connected(auto_start=True)
         job_id = uuid.uuid4().hex
         req = {
@@ -502,7 +675,9 @@ def run_exec(argv):
 
 def main():
     if len(sys.argv) >= 2 and sys.argv[1] == "exec":
-        return run_exec(sys.argv[2:])
+        return run_exec(sys.argv[2:], force_tty=False)
+    if len(sys.argv) >= 2 and sys.argv[1] == "tty":
+        return run_exec(sys.argv[2:], force_tty=True)
     parser = argparse.ArgumentParser()
     parser.add_argument("--serial")
     parser.add_argument(

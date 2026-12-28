@@ -5,8 +5,9 @@ import shutil
 import subprocess as sp
 import zipfile
 from pathlib import Path
+import urllib.parse
 
-from inputs import CACHE, LOCK, digest
+from inputs import CACHE, LOCK, ROOT, digest
 
 COMMANDS = (
     "bash",
@@ -38,6 +39,11 @@ COMMANDS = (
     "rustc",
     "rustdoc",
     "cargo",
+    "xdg-open",
+    "hb-apt",
+    "apt-get",
+    "apt",
+    "dpkg",
 )
 
 
@@ -102,6 +108,27 @@ def install(tree, site):
     pytest = bins / "pytest"
     pytest.write_text('#!/bin/sh\nexec /opt/python/bin/python3 -m pytest "$@"\n')
     pytest.chmod(0o755)
+    for helper in ("xdg-open", "hb-apt"):
+        dst = bins / helper
+        shutil.copyfile(ROOT / "linux/bin" / helper, dst)
+        dst.chmod(0o755)
+    for alias in ("apt-get", "apt", "apt-cache", "dpkg"):
+        (bins / alias).symlink_to("hb-apt")
+    state_dir = tree / "var/lib/hyperbionic"
+    state_dir.mkdir(parents=True, exist_ok=True)
+    base_pkgs = {}
+    for artifact, spec in LOCK["artifacts"].items():
+        if not artifact.endswith(".deb"):
+            continue
+        fname = urllib.parse.unquote(spec["url"].rsplit("/", 1)[-1])
+        parts = fname[:-4].split("_")
+        if len(parts) >= 2:
+            base_pkgs[parts[0]] = parts[1]
+        else:
+            base_pkgs[artifact[:-4]] = "base"
+    (state_dir / "base-packages.json").write_text(
+        json.dumps(base_pkgs, sort_keys=True, indent=2) + "\n"
+    )
     certs = tree / "etc/ssl/certs"
     certs.mkdir(parents=True)
     shutil.copyfile(

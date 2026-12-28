@@ -121,13 +121,31 @@ def runtimes():
 
 
 def base():
-    key = digest(ROOT / "inputs.lock") + digest(Path(__file__)) + digest(Path(preload.__file__))
+    key = (
+        digest(ROOT / "inputs.lock")
+        + digest(Path(__file__))
+        + digest(Path(preload.__file__))
+        + digest(ROOT / "linux/bin/xdg-open")
+        + digest(ROOT / "linux/bin/hb-apt")
+    )
     stamp = OUT / "base.id"
     if stamp.exists() and stamp.read_text() == key and TREE.is_dir() and SQL.is_dir():
         return
     stamp.unlink(missing_ok=True)
     shutil.rmtree(TREE, ignore_errors=True)
-    for name in ("usr/lib", "usr/bin", "tmp", "work", "etc", "root", "dev", "proc"):
+    for name in (
+        "usr/lib",
+        "usr/bin",
+        "usr/sbin",
+        "tmp",
+        "work",
+        "etc",
+        "root",
+        "dev",
+        "proc",
+        "var/lib/hyperbionic",
+        "var/cache/hb-apt",
+    ):
         (TREE / name).mkdir(parents=True, exist_ok=True)
     SQL.mkdir(exist_ok=True)
     debs = [CACHE / name for name in LOCK["artifacts"] if name.endswith(".deb")]
@@ -135,7 +153,7 @@ def base():
     for path in debs:
         deb(path)
     runtimes()
-    for name in ("bin", "lib"):
+    for name in ("bin", "lib", "sbin"):
         (TREE / name).symlink_to("usr/" + name)
     # Mostly what the packages' installers would do.
     for name, target in {

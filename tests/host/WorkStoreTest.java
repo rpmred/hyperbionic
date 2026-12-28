@@ -140,9 +140,35 @@ final class WorkStoreTest {
         check(escapeBlocked, "export path escape was not blocked");
     }
 
+    private static void testUrlValidator() {
+        check(
+            "http://127.0.0.1:8080/callback?code=abc&state=xyz".equals(
+                UrlValidator.validateHttpUrl("  http://127.0.0.1:8080/callback?code=abc&state=xyz  ")),
+            "valid loopback http rejected");
+        check(
+            "https://github.com/login/oauth/authorize?client_id=1".equals(
+                UrlValidator.validateHttpUrl("https://github.com/login/oauth/authorize?client_id=1")),
+            "valid https rejected");
+        String[] bad = {
+            null, "", "   ", "file:///etc/passwd", "javascript:alert(1)",
+            "intent://scan/#Intent;end", "content://dev.hyperbionic.lab.work/x",
+            "http://127.0.0.1/a\nb", "https:///nohost", "ftp://example.com/a"
+        };
+        for (String u : bad) {
+            boolean rejected = false;
+            try {
+                UrlValidator.validateHttpUrl(u);
+            } catch (IllegalArgumentException expected) {
+                rejected = true;
+            }
+            check(rejected, "unsafe url accepted: " + u);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         Path dir = Path.of(args[0]);
         testCanonicalJson();
+        testUrlValidator();
         testSegmentedLog(dir);
         testActionLogAndTornRecovery(dir);
         testProjectStorePruningAndExport(dir);

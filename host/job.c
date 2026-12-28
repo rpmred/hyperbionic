@@ -8,9 +8,11 @@
 #include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/syscall.h>
 #include <sys/wait.h>
+#include <termios.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -240,6 +242,97 @@ end:
 
 int hb_start(const hb_request* request, hb_job** out) {
     return hb_start_fd(request, -1, out);
+}
+
+static int spawn_pty(hb_command* c, char* const env[], const char* slave_path, pid_t* pid) {
+    posix_spawnattr_t attr;
+    posix_spawn_file_actions_t actions;
+    int e = posix_spawnattr_init(&attr);
+    if (e) return -e;
+    if ((e = posix_spawn_file_actions_init(&actions))) {
+        posix_spawnattr_destroy(&attr);
+        return -e;
+    }
+    sigset_t empty, defaults;
+    sigemptyset(&empty);
+    sigemptyset(&defaults);
+    sigaddset(&defaults, SIGPIPE);
+    sigaddset(&defaults, SIGTERM);
+    sigaddset(&defaults, SIGCHLD);
+    sigaddset(&defaults, SIGINT);
+    sigaddset(&defaults, SIGQUIT);
+    sigaddset(&defaults, SIGHUP);
+    sigaddset(&defaults, SIGWINCH);
+    sigaddset(&defaults, SIGTSTP);
+#define TRY_PTY(expr)               \
+    do {                            \
+        if ((e = (expr))) goto end; \
+    } while (0)
+    // POSIX_SPAWN_SETSID makes the child a session leader (pgid == pid), so opening
+    // slave_path without O_NOCTTY assigns it as the controlling terminal (/dev/tty).
+    TRY_PTY(posix_spawnattr_setflags(
+        &attr, POSIX_SPAWN_SETSID | POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF |
+                   POSIX_SPAWN_CLOEXEC_DEFAULT));
+    TRY_PTY(posix_spawnattr_setsigmask(&attr, &empty));
+    TRY_PTY(posix_spawnattr_setsigdefault(&attr, &defaults));
+    TRY_PTY(posix_spawn_file_actions_addchdir_np(&actions, c->cwd));
+    TRY_PTY(posix_spawn_file_actions_addopen(&actions, 0, slave_path, O_RDWR, 0));
+    TRY_PTY(posix_spawn_file_actions_adddup2(&actions, 0, 1));
+    TRY_PTY(posix_spawn_file_actions_adddup2(&actions, 0, 2));
+    TRY_PTY(posix_spawn(pid, c->tool, &actions, &attr, c->args, env));
+end:
+    posix_spawn_file_actions_destroy(&actions);
+    posix_spawnattr_destroy(&attr);
+    return -e;
+#undef TRY_PTY
+}
+
+int hb_pty_resize(int master_fd, uint16_t cols, uint16_t rows) {
+    if (master_fd < 0) return -EINVAL;
+    struct winsize ws;
+    memset(&ws, 0, sizeof(ws));
+    ws.ws_col = cols ? cols : 80;
+    ws.ws_row = rows ? rows : 24;
+    return ioctl(master_fd, TIOCSWINSZ, &ws) < 0 ? -errno : 0;
+}
+
+int hb_start_pty(const hb_request* request, uint16_t cols, uint16_t rows, int* master_fd_out,
+                 hb_job** out) {
+    if (!out || !master_fd_out) return -EINVAL;
+    *out = NULL;
+    *master_fd_out = -1;
+    hb_command command;
+    int rc = hb_command_init(request, &command);
+    if (rc) return rc;
+    int master = posix_openpt(O_RDWR | O_NOCTTY | O_CLOEXEC);
+    if (master < 0) return -errno;
+    char slave_path[64];
+    if (grantpt(master) != 0 || unlockpt(master) != 0 ||
+        ptsname_r(master, slave_path, sizeof(slave_path)) != 0) {
+        rc = -errno;
+        close(master);
+        return rc ? rc : -EIO;
+    }
+    (void)hb_pty_resize(master, cols, rows);
+    hb_job* job = calloc(1, sizeof(*job));
+    if (!job) {
+        close(master);
+        return -ENOMEM;
+    }
+    job->out[0] = job->out[1] = -1;
+    atomic_init(&job->cancel, 0);
+    job->result.exit_code = -1;
+    job->deadline = now() + request->timeout_ms;
+    rc = spawn_pty(&command, request->env, slave_path, &job->pid);
+    if (rc) {
+        close(master);
+        free(job);
+        return rc;
+    }
+    job->pidfd = syscall(SYS_pidfd_open, job->pid, 0);
+    *master_fd_out = master;
+    *out = job;
+    return 0;
 }
 
 static void drain(hb_job* job, int i) {

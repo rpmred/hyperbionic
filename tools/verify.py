@@ -33,6 +33,7 @@ def validate():
         "android.permission.INTERNET",
         "android.permission.ACCESS_NETWORK_STATE",
         "android.permission.RECEIVE_BOOT_COMPLETED",
+        "android.permission.POST_NOTIFICATIONS",
     }
     check(
         "targetSdkVersion:'37'" in meta

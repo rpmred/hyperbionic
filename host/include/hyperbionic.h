@@ -31,6 +31,8 @@ typedef struct {
  * Error returns are negative errno. The job owns the two bounded capture pipes. */
 int hb_start(const hb_request*, hb_job**);
 int hb_start_fd(const hb_request*, int output_fd, hb_job**);
+int hb_start_pty(const hb_request*, uint16_t cols, uint16_t rows, int* master_fd_out, hb_job**);
+int hb_pty_resize(int master_fd, uint16_t cols, uint16_t rows);
 int hb_poll(hb_job*, int timeout_ms);
 int hb_ready(const hb_job*);
 int hb_cancel(hb_job*);

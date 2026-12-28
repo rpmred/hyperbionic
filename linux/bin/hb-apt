@@ -1,0 +1,606 @@
+#!/opt/python/bin/python3
+"""On-demand rootless Debian 13 (trixie) arm64 package manager for Hyperbionic.
+
+Provides `hb-apt`, `apt-get`, `apt`, `apt-cache`, and `dpkg` (-l/-i) inside the
+stock Android guest rootfs without root, postinst scripts, or hardlinks.
+All repository indexes and .deb archives are verified by SHA-256 over HTTPS.
+"""
+
+from __future__ import annotations
+
+import bz2
+import gzip
+import hashlib
+import io
+import json
+import lzma
+import os
+from pathlib import Path
+import re
+import shutil
+import ssl
+import subprocess as sp
+import sys
+import tarfile
+import urllib.parse
+import urllib.request
+import uuid
+
+try:
+    from compression import zstd as _stdlib_zstd
+except ImportError:
+    _stdlib_zstd = None
+
+ARCH = "arm64"
+REPOS = (
+    ("trixie", "https://deb.debian.org/debian", "dists/trixie", "main/binary-arm64/Packages.xz"),
+    (
+        "trixie-updates",
+        "https://deb.debian.org/debian",
+        "dists/trixie-updates",
+        "main/binary-arm64/Packages.xz",
+    ),
+    (
+        "trixie-security",
+        "https://security.debian.org/debian-security",
+        "dists/trixie-security",
+        "main/binary-arm64/Packages.xz",
+    ),
+)
+
+STATE_DIR = Path(os.environ.get("HB_APT_STATE", "/var/lib/hyperbionic"))
+CACHE_DIR = Path(os.environ.get("HB_APT_CACHE", "/var/cache/hb-apt"))
+ROOT_DIR = Path(os.environ.get("HB_APT_ROOT", "/"))
+BASE_STATUS = STATE_DIR / "base-packages.json"
+INSTALLED_STATUS = STATE_DIR / "installed.json"
+INDEX_FILE = CACHE_DIR / "index.json"
+ARCHIVES_DIR = CACHE_DIR / "archives"
+
+SKIP_DOC_PREFIXES = (
+    "usr/share/doc/",
+    "usr/share/doc-base/",
+    "usr/share/man/",
+    "usr/share/info/",
+    "usr/share/locale/",
+    "usr/share/lintian/",
+    "usr/share/bug/",
+)
+
+# Core runtime/toolchain packages baked into the signed base image.
+CORE_PROTECTED = frozenset(
+    {
+        "libc6",
+        "libc-bin",
+        "libgcc-s1",
+        "libstdc++6",
+        "base-files",
+        "dash",
+        "coreutils",
+    }
+)
+
+# Pure OS/init/packaging hooks that cannot and should not run rootless on Android.
+SKIP_VIRTUAL_OR_INIT = frozenset(
+    {
+        "debconf",
+        "debconf-2.0",
+        "dpkg",
+        "init-system-helpers",
+        "systemd",
+        "sysv-rc",
+        "adduser",
+        "ucf",
+        "man-db",
+        "install-info",
+        "sensible-utils",
+        "cdebconf",
+    }
+)
+
+
+def ssl_context() -> ssl.SSLContext:
+    cafile = os.environ.get("SSL_CERT_FILE", "/etc/ssl/certs/ca-certificates.crt")
+    if Path(cafile).is_file():
+        return ssl.create_default_context(cafile=cafile)
+    return ssl.create_default_context()
+
+
+def http_get(url: str, timeout: int = 120) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": "hyperbionic-apt/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout, context=ssl_context()) as resp:
+        return resp.read()
+
+
+def parse_release_sha256(release_text: str, rel_path: str) -> str | None:
+    in_sha256 = False
+    for line in release_text.splitlines():
+        if line.startswith("SHA256:"):
+            in_sha256 = True
+            continue
+        if in_sha256:
+            if not line.startswith(" "):
+                if line.startswith("-----BEGIN PGP SIGNATURE"):
+                    break
+                if line and not line[0].isspace():
+                    in_sha256 = False
+                    continue
+            parts = line.strip().split()
+            if len(parts) >= 3 and parts[2] == rel_path:
+                return parts[0].lower()
+    return None
+
+
+def parse_packages(text: str, base_url: str) -> tuple[dict[str, dict], dict[str, list[str]]]:
+    pkgs: dict[str, dict] = {}
+    provides: dict[str, list[str]] = {}
+    cur: dict[str, str] = {}
+    last_key: str | None = None
+
+    def flush():
+        if not cur or "Package" not in cur or "Filename" not in cur or "SHA256" not in cur:
+            return
+        name = cur["Package"]
+        rec = {
+            "package": name,
+            "version": cur.get("Version", ""),
+            "depends": cur.get("Depends", ""),
+            "pre_depends": cur.get("Pre-Depends", ""),
+            "provides": cur.get("Provides", ""),
+            "filename": cur["Filename"],
+            "url": base_url.rstrip("/") + "/" + cur["Filename"].lstrip("/"),
+            "sha256": cur["SHA256"].lower(),
+            "size": int(cur.get("Size", "0") or "0"),
+            "description": cur.get("Description", "").splitlines()[0] if cur.get("Description") else "",
+        }
+        pkgs[name] = rec
+        if rec["provides"]:
+            for item in rec["provides"].split(","):
+                vname = item.strip().split()[0].split(":")[0]
+                if vname:
+                    provides.setdefault(vname, []).append(name)
+
+    for line in text.splitlines():
+        if not line.strip():
+            flush()
+            cur = {}
+            last_key = None
+            continue
+        if line[0].isspace() and last_key:
+            cur[last_key] += "\n" + line.strip()
+            continue
+        if ":" in line:
+            k, v = line.split(":", 1)
+            last_key = k.strip()
+            cur[last_key] = v.strip()
+    flush()
+    return pkgs, provides
+
+
+def load_json(path: Path, default):
+    if path.is_file():
+        return json.loads(path.read_text(encoding="utf-8"))
+    return default
+
+
+def save_json_atomic(path: Path, data) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.parent / f".{path.name}.{uuid.uuid4().hex}"
+    tmp.write_text(json.dumps(data, sort_keys=True, indent=2) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def installed_map() -> dict[str, dict]:
+    base = load_json(BASE_STATUS, {})
+    extra = load_json(INSTALLED_STATUS, {})
+    merged = {k: {"version": v, "source": "base"} for k, v in base.items()}
+    for k, rec in extra.items():
+        merged[k] = {"version": rec.get("version", ""), "source": "installed", "files": rec.get("files", [])}
+    return merged
+
+
+def cmd_update() -> int:
+    CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    all_pkgs: dict[str, dict] = {}
+    all_provides: dict[str, list[str]] = {}
+    for suite, base_url, dist_dir, pkg_rel in REPOS:
+        inrel_url = f"{base_url}/{dist_dir}/InRelease"
+        rel_url = f"{base_url}/{dist_dir}/Release"
+        try:
+            rel_text = http_get(inrel_url).decode("utf-8", errors="replace")
+        except Exception:
+            rel_text = http_get(rel_url).decode("utf-8", errors="replace")
+        expected_sha = parse_release_sha256(rel_text, pkg_rel)
+        if not expected_sha:
+            sys.stderr.write(f"hb-apt: {suite}: missing SHA256 for {pkg_rel} in Release\n")
+            return 1
+        pkg_url = f"{base_url}/{dist_dir}/{pkg_rel}"
+        print(f"Get: {suite} {pkg_url}", flush=True)
+        raw = http_get(pkg_url)
+        actual_sha = hashlib.sha256(raw).hexdigest()
+        if actual_sha != expected_sha:
+            sys.stderr.write(
+                f"hb-apt: {suite}: SHA256 mismatch ({actual_sha} != {expected_sha})\n"
+            )
+            return 1
+        text = lzma.decompress(raw).decode("utf-8", errors="replace")
+        pkgs, prov = parse_packages(text, base_url)
+        # Later suites (trixie-updates, trixie-security) supersede base trixie entries.
+        all_pkgs.update(pkgs)
+        for vname, providers in prov.items():
+            lst = all_provides.setdefault(vname, [])
+            for p in providers:
+                if p not in lst:
+                    lst.append(p)
+        print(f"  Verified {len(pkgs)} packages from {suite}", flush=True)
+    save_json_atomic(INDEX_FILE, {"arch": ARCH, "packages": all_pkgs, "provides": all_provides})
+    print(f"Indexed {len(all_pkgs)} Debian trixie ({ARCH}) packages.", flush=True)
+    return 0
+
+
+def load_index() -> dict:
+    if not INDEX_FILE.is_file():
+        rc = cmd_update()
+        if rc != 0:
+            raise RuntimeError("Failed to update Debian package index")
+    return json.loads(INDEX_FILE.read_text(encoding="utf-8"))
+
+
+def parse_depends(dep_str: str) -> list[list[str]]:
+    clauses: list[list[str]] = []
+    if not dep_str:
+        return clauses
+    for raw_clause in dep_str.split(","):
+        alts: list[str] = []
+        for alt in raw_clause.split("|"):
+            tok = alt.strip()
+            if not tok:
+                continue
+            name = re.split(r"[\s(]", tok, maxsplit=1)[0].split(":")[0]
+            if name:
+                alts.append(name)
+        if alts:
+            clauses.append(alts)
+    return clauses
+
+
+def resolve_closure(
+    requested: list[str],
+    index: dict,
+    installed: dict[str, dict],
+    reinstall: bool = False,
+    allow_core: bool = False,
+) -> list[dict]:
+    pkgs = index["packages"]
+    provides = index.get("provides", {})
+    ordered: list[dict] = []
+    visited: set[str] = set()
+
+    def resolve_name(name: str) -> str | None:
+        if name in pkgs:
+            return name
+        for p in provides.get(name, []):
+            if p in pkgs:
+                return p
+        return None
+
+    def visit(pkg_name: str, explicit: bool) -> None:
+        if pkg_name in visited:
+            return
+        if not explicit and pkg_name in SKIP_VIRTUAL_OR_INIT:
+            return
+        if pkg_name in installed and not (explicit and reinstall):
+            return
+        if pkg_name in CORE_PROTECTED and not allow_core:
+            if explicit and pkg_name not in installed:
+                pass
+            else:
+                return
+        resolved = resolve_name(pkg_name)
+        if not resolved:
+            if explicit:
+                raise KeyError(f"Package not found in Debian trixie/{ARCH}: {pkg_name}")
+            return
+        if resolved in visited:
+            return
+        if resolved in installed and not (explicit and reinstall):
+            return
+        if resolved in CORE_PROTECTED and not allow_core and resolved in installed:
+            return
+        visited.add(resolved)
+        rec = pkgs[resolved]
+        for field in ("pre_depends", "depends"):
+            for alts in parse_depends(rec.get(field, "")):
+                if any(a in installed or a in visited or a in SKIP_VIRTUAL_OR_INIT for a in alts):
+                    continue
+                chosen = next((resolve_name(a) for a in alts if resolve_name(a)), None)
+                if chosen:
+                    visit(chosen, explicit=False)
+        ordered.append(rec)
+
+    for name in requested:
+        visit(name, explicit=True)
+    return ordered
+
+
+def read_deb_data_tar(deb_bytes: bytes) -> tuple[str, bytes]:
+    if not deb_bytes.startswith(b"!<arch>\n"):
+        raise ValueError("Not a valid Debian .deb (ar) archive")
+    pos = 8
+    n = len(deb_bytes)
+    while pos + 60 <= n:
+        hdr = deb_bytes[pos : pos + 60]
+        if hdr[58:60] != b"`\n":
+            raise ValueError("Corrupt ar member header")
+        name = hdr[0:16].decode("ascii", errors="replace").strip().rstrip("/")
+        size = int(hdr[48:58].decode("ascii").strip())
+        data_start = pos + 60
+        data_end = data_start + size
+        if data_end > n:
+            raise ValueError("Truncated ar member")
+        if name.startswith("data.tar"):
+            return name, deb_bytes[data_start:data_end]
+        pos = data_end + (size & 1)
+    raise ValueError("Missing data.tar.* inside .deb archive")
+
+
+def decompress_data_tar(name: str, payload: bytes) -> bytes:
+    if name == "data.tar":
+        return payload
+    if name.endswith(".xz"):
+        return lzma.decompress(payload)
+    if name.endswith(".gz"):
+        return gzip.decompress(payload)
+    if name.endswith(".bz2"):
+        return bz2.decompress(payload)
+    if name.endswith(".zst"):
+        if _stdlib_zstd is not None:
+            return _stdlib_zstd.decompress(payload)
+        proc = sp.run(["/usr/bin/zstd", "-dc"], input=payload, stdout=sp.PIPE, stderr=sp.PIPE, check=True)
+        return proc.stdout
+    raise ValueError(f"Unsupported .deb data archive format: {name}")
+
+
+def normalize_rel_path(member_name: str) -> str | None:
+    rel = member_name.lstrip("./").lstrip("/")
+    if not rel or rel == ".":
+        return None
+    parts = Path(rel).parts
+    if ".." in parts:
+        raise ValueError(f"Unsafe path traversal in .deb: {member_name}")
+    for prefix in ("bin/", "lib/", "sbin/", "lib64/"):
+        if rel.startswith(prefix):
+            rel = "usr/" + rel
+            break
+    if rel in ("bin", "lib", "sbin", "lib64"):
+        return None
+    for doc_prefix in SKIP_DOC_PREFIXES:
+        if rel.startswith(doc_prefix):
+            return None
+    return rel
+
+
+def extract_deb(deb_path: Path, root: Path = ROOT_DIR) -> list[str]:
+    data_name, comp_bytes = read_deb_data_tar(deb_path.read_bytes())
+    tar_bytes = decompress_data_tar(data_name, comp_bytes)
+    written: list[str] = []
+    deferred_hardlinks: list[tuple[Path, Path]] = []
+
+    with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r:") as tf:
+        for member in tf.getmembers():
+            rel = normalize_rel_path(member.name)
+            if not rel:
+                continue
+            dest = root / rel
+            if member.isdir():
+                dest.mkdir(parents=True, exist_ok=True)
+                continue
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            if member.issym():
+                tmp = dest.parent / f".{dest.name}.hb-{uuid.uuid4().hex}"
+                os.symlink(member.linkname, tmp)
+                if dest.is_dir() and not dest.is_symlink():
+                    tmp.unlink(missing_ok=True)
+                    continue
+                os.replace(tmp, dest)
+                written.append("/" + rel)
+            elif member.islnk():
+                link_rel = normalize_rel_path(member.linkname)
+                if link_rel:
+                    deferred_hardlinks.append((root / link_rel, dest))
+                    written.append("/" + rel)
+            elif member.isfile():
+                src = tf.extractfile(member)
+                if src is None:
+                    continue
+                tmp = dest.parent / f".{dest.name}.hb-{uuid.uuid4().hex}"
+                with src, open(tmp, "wb") as out:
+                    shutil.copyfileobj(src, out, length=131072)
+                mode = (member.mode & 0o777) | 0o600
+                os.chmod(tmp, mode)
+                os.replace(tmp, dest)
+                written.append("/" + rel)
+
+    for src_path, dst_path in deferred_hardlinks:
+        if src_path.is_file():
+            tmp = dst_path.parent / f".{dst_path.name}.hb-{uuid.uuid4().hex}"
+            shutil.copy2(src_path, tmp)
+            os.chmod(tmp, (src_path.stat().st_mode & 0o777) | 0o600)
+            os.replace(tmp, dst_path)
+
+    return written
+
+
+def install_local_deb(deb_path: Path) -> int:
+    if not deb_path.is_file():
+        sys.stderr.write(f"hb-apt: file not found: {deb_path}\n")
+        return 1
+    files = extract_deb(deb_path)
+    extra = load_json(INSTALLED_STATUS, {})
+    pkg_key = deb_path.stem.split("_")[0]
+    extra[pkg_key] = {"version": deb_path.stem, "files": files}
+    save_json_atomic(INSTALLED_STATUS, extra)
+    print(f"Installed {deb_path.name} ({len(files)} files)", flush=True)
+    return 0
+
+
+def cmd_install(args: list[str]) -> int:
+    reinstall = False
+    allow_core = False
+    targets: list[str] = []
+    for a in args:
+        if a in ("-y", "--yes", "-q", "--quiet", "--no-install-recommends"):
+            continue
+        if a == "--reinstall":
+            reinstall = True
+            continue
+        if a == "--allow-core":
+            allow_core = True
+            continue
+        if a.startswith("-"):
+            continue
+        targets.append(a)
+    if not targets:
+        sys.stderr.write("hb-apt: no packages specified\n")
+        return 2
+
+    local_debs = [t for t in targets if t.endswith(".deb") and Path(t).is_file()]
+    repo_pkgs = [t for t in targets if t not in local_debs]
+    for deb_str in local_debs:
+        rc = install_local_deb(Path(deb_str))
+        if rc != 0:
+            return rc
+    if not repo_pkgs:
+        return 0
+
+    index = load_index()
+    installed = installed_map()
+    plan = resolve_closure(repo_pkgs, index, installed, reinstall=reinstall, allow_core=allow_core)
+    if not plan:
+        print("All requested packages are already installed.", flush=True)
+        return 0
+
+    total_kb = sum(r["size"] for r in plan) / 1024.0
+    print(
+        f"Installing {len(plan)} package(s) ({total_kb:.1f} KiB download): "
+        + ", ".join(r["package"] for r in plan),
+        flush=True,
+    )
+    ARCHIVES_DIR.mkdir(parents=True, exist_ok=True)
+    extra = load_json(INSTALLED_STATUS, {})
+    for rec in plan:
+        deb_file = ARCHIVES_DIR / f"{rec['package']}_{rec['sha256'][:12]}.deb"
+        if not deb_file.is_file() or hashlib.sha256(deb_file.read_bytes()).hexdigest() != rec["sha256"]:
+            print(f"  Fetch {rec['package']} ({rec['version']})", flush=True)
+            raw = http_get(rec["url"])
+            actual = hashlib.sha256(raw).hexdigest()
+            if actual != rec["sha256"]:
+                sys.stderr.write(
+                    f"hb-apt: SHA256 mismatch for {rec['package']} ({actual} != {rec['sha256']})\n"
+                )
+                return 1
+            tmp = deb_file.with_suffix(".part")
+            tmp.write_bytes(raw)
+            os.replace(tmp, deb_file)
+        files = extract_deb(deb_file)
+        extra[rec["package"]] = {
+            "version": rec["version"],
+            "sha256": rec["sha256"],
+            "files": files,
+        }
+        save_json_atomic(INSTALLED_STATUS, extra)
+        print(f"  Unpacked {rec['package']} ({len(files)} files)", flush=True)
+    print(f"Done: installed {len(plan)} package(s).", flush=True)
+    return 0
+
+
+def cmd_search(terms: list[str]) -> int:
+    if not terms:
+        sys.stderr.write("Usage: hb-apt search <query>\n")
+        return 2
+    index = load_index()
+    q = " ".join(terms).lower()
+    hits = []
+    for name, rec in sorted(index["packages"].items()):
+        if q in name.lower() or q in rec.get("description", "").lower():
+            hits.append((name, rec["version"], rec.get("description", "")))
+    for name, ver, desc in hits[:80]:
+        print(f"{name}/{ver} - {desc}")
+    if len(hits) > 80:
+        print(f"... ({len(hits) - 80} more matches)")
+    return 0
+
+
+def cmd_show(names: list[str]) -> int:
+    if not names:
+        sys.stderr.write("Usage: hb-apt show <package>\n")
+        return 2
+    index = load_index()
+    rc = 0
+    for name in names:
+        rec = index["packages"].get(name)
+        if not rec:
+            sys.stderr.write(f"hb-apt: package not found: {name}\n")
+            rc = 1
+            continue
+        print(f"Package: {rec['package']}")
+        print(f"Version: {rec['version']}")
+        print(f"Size: {rec['size']}")
+        print(f"SHA256: {rec['sha256']}")
+        if rec.get("depends"):
+            print(f"Depends: {rec['depends']}")
+        print(f"URL: {rec['url']}")
+        print(f"Description: {rec.get('description', '')}\n")
+    return rc
+
+
+def cmd_list() -> int:
+    merged = installed_map()
+    for name in sorted(merged):
+        rec = merged[name]
+        print(f"ii  {name:34s} {rec['version']:28s} [{rec['source']}]")
+    return 0
+
+
+def cmd_clean() -> int:
+    removed = 0
+    if ARCHIVES_DIR.is_dir():
+        for p in ARCHIVES_DIR.glob("*.deb"):
+            p.unlink(missing_ok=True)
+            removed += 1
+    print(f"Cleaned {removed} cached archive(s).", flush=True)
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    prog = Path(argv[0]).name
+    args = argv[1:]
+    if prog == "dpkg":
+        if not args or args[0] in ("-l", "--list"):
+            return cmd_list()
+        if args[0] in ("-i", "--install") and len(args) >= 2:
+            return cmd_install(args[1:])
+        sys.stderr.write("Usage: dpkg -l | dpkg -i <file.deb>\n")
+        return 2
+    if not args or args[0] in ("-h", "--help"):
+        print("Usage: hb-apt|apt-get|apt <update|install|search|show|list|clean> [args...]")
+        return 0
+    cmd = args[0]
+    rest = args[1:]
+    if cmd == "update":
+        return cmd_update()
+    if cmd == "install":
+        return cmd_install(rest)
+    if cmd == "search":
+        return cmd_search(rest)
+    if cmd in ("show", "info"):
+        return cmd_show(rest)
+    if cmd in ("list", "installed"):
+        return cmd_list()
+    if cmd == "clean":
+        return cmd_clean()
+    sys.stderr.write(f"hb-apt: unknown command: {cmd}\n")
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))
