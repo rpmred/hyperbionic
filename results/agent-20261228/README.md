@@ -4,6 +4,10 @@
 
 **An incremental TypeScript build plus the focused test and Git checks took 579 ms median.** A new TypeScript process with nothing to build still took 373 ms. The repeated cost deserves attention before tuning a full toolchain build.
 
+## Follow-up
+
+[The Ultra trials](../ultra-20261228/README.md) revisit the missing measurements below with a real coding agent, a larger checkout, multi-package TypeScript, npm recovery, Go, Rust, Python, HTTP and database tests. The original table records what was still open at the time of this first survey.
+
 ## Workload priorities
 
 These are engineering priorities for a product that ships Node, Go and Python. We have no fleet frequency data. Rank by how often a developer waits, what the wait costs and how much the platform can change. Count a dependency install once per environment change and an edit check once per iteration. A broken install or incorrect result takes precedence over a latency win.

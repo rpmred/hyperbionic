@@ -20,6 +20,7 @@ public final class RuntimeService extends Service {
         new ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, new ArrayBlockingQueue<>(8));
     private JSONObject manifest;
     private Workspace workspace;
+    private AndroidResolver resolver;
     private String libs;
     static final int RUN = 1, STOP = 2;
     static final long SETTLE_MS = 250;
@@ -52,19 +53,49 @@ public final class RuntimeService extends Service {
         return result;
     }
 
-    private Bundle run(String id, long token) throws Exception {
+    // Only the separately packaged developer build accepts a caller's argv.
+    // No shell interpolation, direct ABI selection or host path expansion.
+    private String[] developerArgs(String encoded) throws Exception {
+        if (!"dev.hyperbionic.ultra".equals(getPackageName()) || encoded.length() > 48000)
+            throw new IllegalArgumentException("Developer package required");
+        byte[] raw = android.util.Base64.decode(encoded, android.util.Base64.URL_SAFE);
+        JSONArray args = new JSONArray(new String(raw, StandardCharsets.UTF_8));
+        if (args.length() == 0 || args.length() > 60)
+            throw new IllegalArgumentException("Invalid argument count");
+        String[] result = new String[args.length() + 4];
+        result[0] = "/bin/sh";
+        result[1] = "-c";
+        result[2] = "cd /work && exec \"$@\"";
+        result[3] = "hb";
+        for (int i = 0; i < args.length(); i++) {
+            String s = args.getString(i);
+            if (s.indexOf(0) >= 0)
+                throw new IllegalArgumentException("Invalid argument");
+            result[i + 4] = s;
+        }
+        return result;
+    }
+
+    private Bundle run(String id, long token, String command) throws Exception {
         open();
         if (id.startsWith("faults."))
             return FaultTest.run(this, id);
+        boolean developer = id.equals("ultra.exec") && command != null;
         JSONObject spec = manifest.getJSONObject("jobs").getJSONObject(id);
         int route = spec.getInt("route");
         Path gen = workspace.workspace(route == 2);
         String dir = gen.toString();
-        String[] argv = expand(spec.getJSONArray("argv"), libs, dir);
+        String[] argv = developer ? developerArgs(command) : expand(spec.getJSONArray("argv"), libs, dir);
         String[] env = expand(spec.getJSONArray("env"), libs, dir);
+        if (developer) {
+            if (resolver == null)
+                resolver = new AndroidResolver();
+            env = java.util.Arrays.copyOf(env, env.length + 1);
+            env[env.length - 1] = "HB_RESOLVER=" + resolver.name;
+        }
         byte[] stdout = new byte[16384], stderr = new byte[16384];
         int[] s = new int[9];
-        int ms = spec.optInt("timeout", 30000);
+        int ms = developer ? 600000 : spec.optInt("timeout", 30000);
         boolean record = route != 0;
         if (record)
             workspace.begin(gen, id);
@@ -72,10 +103,16 @@ public final class RuntimeService extends Service {
             spec.optBoolean("cancel"), s, stdout, stderr);
         if (record)
             workspace.end(gen, s[4] == 0);
-        String out = new String(stdout, 0, s[5], StandardCharsets.UTF_8).trim();
-        String err = new String(stderr, 0, s[6], StandardCharsets.UTF_8).trim();
+        String out = new String(stdout, 0, s[5], StandardCharsets.UTF_8);
+        String err = new String(stderr, 0, s[6], StandardCharsets.UTF_8);
+        if (!developer) {
+            out = out.trim();
+            err = err.trim();
+        }
         boolean ok = rc == 0 && s[4] == 0;
-        if (spec.optBoolean("cancel"))
+        if (developer)
+            ok &= route == 2 && s[0] == 0 && s[1] == 0 && s[2] == 0 && s[3] == 0 && s[7] == 0 && s[8] == 0;
+        else if (spec.optBoolean("cancel"))
             ok &= s[2] == 1 && s[3] == 0 && (s[1] == 15 || s[0] == 143) && out.equals("ready");
         else if (spec.optBoolean("expire"))
             ok &= s[3] == 1 && s[1] == 9;
@@ -96,8 +133,8 @@ public final class RuntimeService extends Service {
                              .put("cancel", s[2])
                              .put("timeout", s[3])
                              .put("cleanup", s[4])
-                             .put("out", clip(out))
-                             .put("err", clip(err))
+                             .put("out", developer ? out : clip(out))
+                             .put("err", developer ? err : clip(err))
                              .put("stdoutTruncated", s[7])
                              .put("stderrTruncated", s[8])
                              .put("uid", android.os.Process.myUid())
@@ -160,13 +197,14 @@ public final class RuntimeService extends Service {
         }
         Messenger reply = m.replyTo;
         String id = m.getData().getString("job");
+        String command = m.getData().getString("command");
         if (reply == null || m.what != RUN || id == null)
             return false;
         try {
             queue.execute(() -> {
                 Bundle result;
                 try {
-                    result = run(id, token);
+                    result = run(id, token, command);
                 } catch (Exception e) {
                     result = new Bundle();
                     result.putString("failure", e.toString());
@@ -189,6 +227,11 @@ public final class RuntimeService extends Service {
     @Override
     public void onDestroy() {
         queue.execute(() -> {
+            if (resolver != null)
+                try {
+                    resolver.close();
+                } catch (IOException ignored) {
+                }
             if (workspace != null)
                 try {
                     workspace.close();

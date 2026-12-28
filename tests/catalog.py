@@ -197,6 +197,7 @@ def catalog():
 
 # Independent requirements include programs and plugins opened after initial startup.
 ELF_ROOTS = [
+    "/usr/lib/aarch64-linux-gnu/libnss_hb.so.2",
     "/usr/bin/probe",
     "/usr/bin/hello",
     "/bin/sh",
@@ -215,7 +216,7 @@ ELF_ROOTS = [
         for name in """bash awk sed grep find xargs diff cmp tar gzip bzip2 xz zstd patch
         file make ninja cmake ctest perl m4 bison flex pkg-config git msgfmt ps getopt flock
         ls cp mv rm mkdir ln cat install sort env uname tr head tail readelf strip ranlib
-        objcopy getconf iconv""".split()
+        objcopy getconf iconv rg curl sqlite3 openssl rustc rustdoc cargo uv uvx""".split()
     ],
     "/opt/node/bin/node",
     "/opt/python/bin/python3",

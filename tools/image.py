@@ -9,6 +9,7 @@ import tarfile
 import zipfile
 from projects import projects
 import layout
+import preload
 from inputs import CACHE, LOCK, ROOT, digest
 
 OUT = ROOT / ".build"
@@ -120,7 +121,7 @@ def runtimes():
 
 
 def base():
-    key = digest(ROOT / "inputs.lock") + digest(Path(__file__))
+    key = digest(ROOT / "inputs.lock") + digest(Path(__file__)) + digest(Path(preload.__file__))
     stamp = OUT / "base.id"
     if stamp.exists() and stamp.read_text() == key and TREE.is_dir() and SQL.is_dir():
         return
@@ -163,9 +164,11 @@ def base():
     # Where Debian's packages of Python programs, such as meson, have their modules.
     site = next(TREE.glob("opt/python/lib/python3.*/site-packages"))
     (site / "debian.pth").write_text("/usr/lib/python3/dist-packages\n")
+    preload.install(TREE, site)
     (TREE / "etc/passwd").write_text("root:x:0:0:root:/root:/bin/sh\n")
     (TREE / "etc/group").write_text("root:x:0:\n")
     (TREE / "etc/hosts").write_text("127.0.0.1 localhost\n::1 localhost\n")
+    (TREE / "etc/nsswitch.conf").write_text("hosts: files hb\n")
     (TREE / "etc/fixture").write_text("hyperbionic\n")
     # Android refuses apps hard links, which git would otherwise make and remove for
     # every object. Emulating those takes longer than the rest of a commit.
@@ -182,6 +185,7 @@ def pack(startup, programs):
         + digest(Path(layout.__file__))
         + json.dumps([startup, programs], sort_keys=True)
         + digest(control)
+        + digest(TREE / "usr/lib/aarch64-linux-gnu/libnss_hb.so.2")
         + "".join(
             str(p.relative_to(inputs)) + digest(p)
             for p in sorted(inputs.rglob("*"))

@@ -21,9 +21,9 @@ export ANDROID_SERIAL='your-attached-phone-serial'
 ./hb run project.example --serial "$ANDROID_SERIAL" --no-install
 ```
 
-Fetch populates the Gradle cache and verifies the 151 inputs and vendored source against [inputs.lock](../inputs.lock). Offline builds use those caches. The signed APK is at `.build/hyperbionic.apk`, with the generated catalog at `.build/assets/manifest.json` and native symbols in `.build/symbols/`. Keep the generated research key in `.cache/research.jks` local and preserve it for upgrades. Its development password is in the build script. Do not use it for distribution.
+Fetch populates the Gradle cache and verifies the 178 inputs and vendored source against [inputs.lock](../inputs.lock). Offline builds use those caches. The signed APK is at `.build/hyperbionic.apk`, with the generated catalog at `.build/assets/manifest.json` and native symbols in `.build/symbols/`. Keep the generated research key in `.cache/research.jks` local and preserve it for upgrades. Its development password is in the build script. Do not use it for distribution.
 
-Use a stock ARM64 phone with API 34 or later. Only the [tested device](qualification.md) has execution evidence. The APK is about 359 MB. Allow space for the extracted Linux image (around 974 MiB), compiler caches, build outputs and previous image generations. The first Linux job expands the image. Direct jobs can run without extracting it. By default run and qualify update the app in place. Both check the installed APK hash. Use `--no-install` to require an exact existing install. `./hb beside` packages the last build again under the name `dev.hyperbionic.beside`. Adding `--beside` to run or qualify uses that copy and leaves an installed app and its data alone. The copy has its own image, so it needs the same space again.
+Use a stock ARM64 phone with API 34 or later. Only the [tested device](qualification.md) has execution evidence. The APK is about 558 MB. Allow space for the extracted Linux image (around 1.56 GB), compiler caches, build outputs and previous image generations. The first Linux job expands the image. Direct jobs can run without extracting it. By default run and qualify update the app in place. Both check the installed APK hash. Use `--no-install` to require an exact existing install. `./hb beside` packages the last build again under the name `dev.hyperbionic.beside`. Adding `--beside` to run or qualify uses that copy and leaves an installed app and its data alone. The copy has its own image, so it needs the same space again.
 
 ## Add a project
 
@@ -38,16 +38,18 @@ Direct Android jobs require a packaged binary. Add the target in [CMake](../CMak
 
 ## What the image can build
 
-A project needs its tools inside the image, since the app has no network permission. The image has 451 programs.
+The verification app needs its tools inside the image because it has no network permission. [Ultra](ultra.md) uses the same Linux image in a separate developer package with internet access.
 
 | Kind | Included |
 | --- | --- |
-| Compilers | GCC 14 for C and C++, binutils, TinyCC, CPython 3.15.3, Node.js 26.15.1 with npm, Go 1.27.5 with cgo |
+| Compilers | GCC 14 for C and C++, binutils, TinyCC, CPython 3.15.3, Node.js 26.15.1 with npm, Go 1.27.5 with cgo, Rust 1.85.1, TypeScript 5.9.3 |
+| Package and test tools | npm, pnpm, pip, pytest, uv, Cargo |
+| Data, search and network tools | SQLite CLI, ripgrep, curl, OpenSSL |
 | Build systems | Make, CMake with CTest, Ninja, Meson, Autoconf, Automake, Libtool, pkg-config |
 | Generators | Bison, Flex, M4, Perl, gettext |
 | Sources and archives | Git, patch, diff, tar, gzip, bzip2, xz, zstd, file |
 
-**Not included:** Rust, Clang, Java, Ruby, gdb, strace, zip and unzip, rsync, bc, makeinfo, curl and wget. There is no dpkg or apt, so a missing Debian package has to be added to [inputs.lock](../inputs.lock) and the image rebuilt. GCC's sanitizer libraries are absent, so `-fsanitize` does not link.
+**Not included:** Clang, Java, Ruby, gdb, strace, zip and unzip, rsync, bc, makeinfo and wget. There is no dpkg or apt, so a missing Debian package has to be added to [inputs.lock](../inputs.lock) and the image rebuilt. GCC's sanitizer libraries are absent, so `-fsanitize` does not link.
 
 The `tools` suite creates an Autotools, a CMake and a Meson project, each with a shared library, a threaded C++ program and tests, builds and installs them, and takes a Git repository through commit, merge, clone and fsck. Run it with `./hb run tools --serial "$ANDROID_SERIAL"`. These four jobs passed in the app on the Pixel on [27 December](../results/pixel-20261227.md#project-runs).
 

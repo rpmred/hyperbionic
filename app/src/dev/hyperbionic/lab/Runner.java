@@ -12,12 +12,16 @@ public final class Runner extends Instrumentation implements ServiceConnection {
     private volatile Messenger service;
     private Messenger reply;
     private String suite;
+    private String command;
     private int pairs, failures;
     private PowerManager power;
 
     @Override
     public void onCreate(Bundle args) {
         suite = args.getString("suite", "smoke");
+        command = args.getString("command");
+        if (command != null && !suite.equals("ultra.exec"))
+            throw new IllegalArgumentException("Unexpected command");
         pairs = Integer.parseInt(args.getString("pairs", "0"));
         if (pairs < 0 || pairs > 100)
             throw new IllegalArgumentException("Invalid pair count");
@@ -48,6 +52,8 @@ public final class Runner extends Instrumentation implements ServiceConnection {
         m.replyTo = reply;
         m.getData().putLong("token", start);
         m.getData().putString("job", id);
+        if (command != null)
+            m.getData().putString("command", command);
         service.send(m);
         Bundle data = replies.poll(720, TimeUnit.SECONDS);
         long elapsed = SystemClock.elapsedRealtimeNanos() - start;

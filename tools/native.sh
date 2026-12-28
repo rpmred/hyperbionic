@@ -16,3 +16,9 @@ rm -rf "$out/tawc"
 python3 tools/prepare.py "$out/linux" "$out/tawc"
 make -s -j4 -f vendor/tawcroot/Makefile ABI=aarch64 NDK_BIN="$llvm" OUT="$out/tawc" EXTRA_CFLAGS="-DTAWC_PREPARED -I.build/tawc" PROD_CC_STAMP= PROD_LD_STAMP= tawcroot
 cp "$out/tawc/libtawcroot.so" "$abi/"
+# Linux NSS plugin, linked against the image's glibc, never Android's libc.
+guest_lib="$out/linux/usr/lib/aarch64-linux-gnu"
+"$llvm/clang" --target=aarch64-linux-gnu --sysroot="$out/linux" \
+    -isystem "$out/linux/usr/include/aarch64-linux-gnu" -O2 -Wall -Wextra -Werror \
+    -fPIC -shared -nostdlib -Wl,-z,defs,-z,max-page-size=65536,-soname,libnss_hb.so.2 \
+    linux/nss_hb.c "$guest_lib/libc.so.6" -o "$guest_lib/libnss_hb.so.2"

@@ -606,6 +606,116 @@
     "python-linux.tar.gz": {
       "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20261215/cpython-3.15.3%2B20261215-aarch64-unknown-linux-gnu-install_only_stripped.tar.gz",
       "digest": "f3cc37a6c2bc9e6e7b1dbae6c4b831a9c40721e06030b8421d0dc1669057e46d"
+    },
+    "curl.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/c/curl/curl_8.14.1-2+deb13u7_arm64.deb",
+      "digest": "74ebbb84889bc8f06cdf62e1b4bd34a1d08a6a17a0451e53ec1a04e31af52648"
+    },
+    "openssl.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/o/openssl/openssl_3.5.9-1~deb13u1_arm64.deb",
+      "digest": "fe9c979716871f260fa50a920298036896677dd0a74a34c5589c18635cdef4b5"
+    },
+    "sqlite3.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/s/sqlite3/sqlite3_3.46.1-7+deb13u2_arm64.deb",
+      "digest": "ee924a55337dcb0a017122ccee0f7587de355154455f774eff33f09b36cdd2c6"
+    },
+    "ripgrep.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/r/rust-ripgrep/ripgrep_14.1.1-1+b4_arm64.deb",
+      "digest": "9b4f347ba2320b22cba217cc4b078536596cc6a1409df001fc560ad3fa396609"
+    },
+    "rustc.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/r/rustc/rustc_1.85.1+dfsg1-1+deb13u1_arm64.deb",
+      "digest": "0c718093e5fc52ab45d1f76ae87906e4640983c6b226951beb4b961d2414bd40"
+    },
+    "cargo.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/r/rustc/cargo_1.85.1+dfsg1-1+deb13u1_arm64.deb",
+      "digest": "4d30794490c7db799216f35e09fcf84cc05a198efd0c013f498bc4674dac6c4a"
+    },
+    "libreadline8t64.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/r/readline/libreadline8t64_8.2-6_arm64.deb",
+      "digest": "f78ff432b2a627bc04f7eef0e6e2696501c9e06feca748a5b741d5e594429033"
+    },
+    "libstd-rust-dev.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/r/rustc/libstd-rust-dev_1.85.1+dfsg1-1+deb13u1_arm64.deb",
+      "digest": "176facb3ae2ee70d8f7e3a7c2f6c2b0fca16211ae2edadad9e6ce133dedd2ad1"
+    },
+    "libgit2-1.9.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/libg/libgit2/libgit2-1.9_1.9.0+ds-2+deb13u1_arm64.deb",
+      "digest": "067cf8d040b279c244ce9c9e4b5aa112e628b643dbccb60caa595d91414c4bdf"
+    },
+    "libstd-rust-1.85.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/r/rustc/libstd-rust-1.85_1.85.1+dfsg1-1+deb13u1_arm64.deb",
+      "digest": "e3edb07a8e8f6e428f07bf366f1006f00223d204a5ff9938675ff192e9dde3a7"
+    },
+    "libhttp-parser2.9.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/h/http-parser/libhttp-parser2.9_2.9.4-6+b2_arm64.deb",
+      "digest": "b83c393474812e969b6eb8847e2d8a6210f0f5708c21f5e9b94971127f0bdae4"
+    },
+    "libmbedcrypto16.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/m/mbedtls/libmbedcrypto16_3.6.6-0.1~deb13u1_arm64.deb",
+      "digest": "5b30446d96fac946849bfc74c67c85b0d30c1f760eea0bd08a2ee14956f304c7"
+    },
+    "libmbedtls21.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/m/mbedtls/libmbedtls21_3.6.6-0.1~deb13u1_arm64.deb",
+      "digest": "8a7d2124f53a7162f309f5fe7a882b885884e0dd0fb95ba3da7170e4a72005e8"
+    },
+    "libmbedx509-7.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/m/mbedtls/libmbedx509-7_3.6.6-0.1~deb13u1_arm64.deb",
+      "digest": "e3650fb2652a32e415d2518811b76b57056c07680eef868ba84313997c5b03cf"
+    },
+    "libllvm19.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/l/llvm-toolchain-19/libllvm19_19.1.7-3+b1_arm64.deb",
+      "digest": "8a48e1a49f7fcc3be74e697767d72902f4b03041401d1529bcfad1849df39148"
+    },
+    "libedit2.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/libe/libedit/libedit2_3.1-20250104-1_arm64.deb",
+      "digest": "496c31df89fac9cb7e98102fcc21daf887376dcd9914f6322c86dd5bd4360ff1"
+    },
+    "libz3-4.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/z/z3/libz3-4_4.13.3-1_arm64.deb",
+      "digest": "29a7b924a5a38c9ac4e2a64aa11586a9c54f26b579b18e4f75adf8f7c1106e45"
+    },
+    "libbsd0.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/libb/libbsd/libbsd0_0.12.2-2_arm64.deb",
+      "digest": "6827c1b3ad8dcbf3478803f9150359433e3376a3bde01c4503888a22eb3924e3"
+    },
+    "libmd0.deb": {
+      "url": "https://deb.debian.org/debian/pool/main/libm/libmd/libmd0_1.1.0-2+b1_arm64.deb",
+      "digest": "772e86842fd3fa1816a0cfee4833a73996aaa550461491543b886b9c8f999052"
+    },
+    "typescript.tgz": {
+      "url": "https://registry.npmjs.org/typescript/-/typescript-5.9.3.tgz",
+      "algorithm": "sha512",
+      "digest": "8e5d6f6733c38a72ebf5e52ddc9feded5e8580d130f508ef04f772b33f4a7d00c3e357d0ac2d98e2f290762694a454f86d795bd511e12e9a7cc2d9ba3394e04b"
+    },
+    "pnpm.tgz": {
+      "url": "https://registry.npmjs.org/pnpm/-/pnpm-10.33.0.tgz",
+      "algorithm": "sha512",
+      "digest": "10568bb4a6afb58c9eb3630da90cc9516417abebd3fabbe6739f0ae795728da1491e9db5a544c76ad8eb7570f5c4bb3d6c637b2cb41bfdcdb47fa823c8649319"
+    },
+    "uv-0.9.30-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64.whl": {
+      "url": "https://files.pythonhosted.org/packages/8b/3f/76b44e2a224f4c4a8816fc92686ef6d4c2656bc5fc9d4f673816162c994d/uv-0.9.30-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64.whl",
+      "digest": "93049ba3c41fa2cc38b467cb78ef61b2ddedca34b6be924a5481d7750c8111c6"
+    },
+    "pytest-9.0.2-py3-none-any.whl": {
+      "url": "https://files.pythonhosted.org/packages/3b/ab/b3226f0bd7cdcf710fbede2b3548584366da3b19b5021e74f5bde2a8fa3f/pytest-9.0.2-py3-none-any.whl",
+      "digest": "711ffd45bf766d5264d487b917733b453d917afd2b0ad65223959f59089f875b"
+    },
+    "pluggy-1.6.0-py3-none-any.whl": {
+      "url": "https://files.pythonhosted.org/packages/54/20/4d324d65cc6d9205fabedc306948156824eb9f0ee1633355a8f7ec5c66bf/pluggy-1.6.0-py3-none-any.whl",
+      "digest": "e920276dd6813095e9377c0bc5566d94c932c33b27a3e3945d8389c374dd4746"
+    },
+    "iniconfig-2.3.0-py3-none-any.whl": {
+      "url": "https://files.pythonhosted.org/packages/cb/b1/3846dd7f199d53cb17f49cba7e651e9ce294d8497c8c150530ed11865bb8/iniconfig-2.3.0-py3-none-any.whl",
+      "digest": "f631c04d2c48c52b84d0d0549c99ff3859c98df65b3101406327ecc7d53fbf12"
+    },
+    "packaging-26.0-py3-none-any.whl": {
+      "url": "https://files.pythonhosted.org/packages/b7/b9/c538f279a4e237a006a2c98387d081e9eb060d203d8ed34467cc0f0b9b53/packaging-26.0-py3-none-any.whl",
+      "digest": "b36f1fef9334a5588b4166f8bcd26a14e521f2b55e6b9de3aaa80d3ff7a37529"
+    },
+    "pygments-2.19.2-py3-none-any.whl": {
+      "url": "https://files.pythonhosted.org/packages/c7/21/705964c7812476f378728bdf590ca4b771ec72385c533964653c68e86bdc/pygments-2.19.2-py3-none-any.whl",
+      "digest": "86540386c03d588bb81d44bc3928634ff26449851e99741617ecb9037ee5ec0b"
     }
   },
   "toolchain": {

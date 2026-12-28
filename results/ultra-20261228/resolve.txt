@@ -1,0 +1,1 @@
+localhost, negative response, 8 concurrent lookups, absent resolver, Node lookup, curl TLS passed
