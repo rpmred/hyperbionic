@@ -304,14 +304,18 @@ static long cached_prefix(char *suf, size_t cap, size_t from, int follow,
 	size_t end = len;
 	if (!follow) end = parent_len(suf, end);
 	while (end > from) {
-		int fl;
-		long n = tawcroot_pathcache_get(
-			suf, end, tmp, TAWCROOT_PATH_SCRATCH_SIZE, &fl, names);
+		int fl, same;
+		long n = tawcroot_pathcache_lookup(
+			suf, end, tmp, TAWCROOT_PATH_SCRATCH_SIZE, &fl, names, &same);
+		if (same) {
+			*plain = end == len && (fl & TAWCROOT_PC_PLAIN);
+			return n;
+		}
 		if (n >= 0) {
 			size_t r = (size_t)n;
 			const char *rest = suf + end;
 			if (r == 0 && *rest == '/') rest++;
-			size_t rl = tawc_strlen(rest);
+			size_t rl = len - (size_t)(rest - suf);
 			if (r + rl + 1 > cap) return -1;
 			memmove(suf + r, rest, rl + 1);
 			memcpy(suf, tmp, r);

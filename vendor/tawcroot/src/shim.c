@@ -57,7 +57,7 @@ int tawcroot_shim_open(int fd, const struct stat *st, enum tawc_shim kind)
 
 #else
 
-#define FORMAT 9          /* of the patching below; part of the name */
+#define FORMAT 10         /* of the patching below; part of the name */
 #define MAX_SIZE (16u << 20)
 #define MAX_COPIES 256
 #define SVC 0xd4000001u
@@ -210,6 +210,21 @@ static int wanted(const uint32_t *code, size_t i, size_t n)
 	if (nr == TAWC_SYS_munmap) return !unmaps_stack(code, i, n);
 	if (nr == TAWC_SYS_clone) return plain_fork(code, i);
 	return tawcroot_fast_nr[nr] != 0;
+}
+
+/* glibc's variadic syscall(2) wrapper. Only redirect statx. In particular
+ * clone must still see the original svc with the caller's stack untouched.
+ * The following cmn overwrites NZCV before the wrapper uses it. */
+static int glibc_syscall(const uint32_t *w, size_t i, size_t n)
+{
+	static const uint32_t pre[] = {
+		0xd503245fu, 0x2a0003e8u, /* bti c; mov w8, w0 */
+		0xaa0103e0u, 0xaa0203e1u, 0xaa0303e2u, 0xaa0403e3u,
+		0xaa0503e4u, 0xaa0603e5u, 0xaa0703e6u,
+	};
+	return i >= 9 && i + 3 < n && w[i + 1] == 0xb13ffc1fu &&
+	       w[i + 2] == 0x54000042u && w[i + 3] == 0xd65f03c0u &&
+	       !memcmp(w + i - 9, pre, sizeof pre);
 }
 
 /* musl's sccp(), which makes the cancellable calls of a program without
@@ -430,6 +445,30 @@ static int build(const uint8_t *f, size_t size, enum tawc_shim kind, int out)
 			    write_at(out, &b, sizeof b, site + moved) != 0)
 				return -1;
 			n += 2;
+		}
+		if (kind == TAWC_SHIM_LIBC) {
+			for (size_t k = 0; k < nw; k++) {
+				if (w[k] != SVC || !glibc_syscall(w, k, nw)) continue;
+				uint64_t stub = start + 32 + 16 * n;
+				if (stub + 32 > limit) break;
+				uint64_t site = sh[i].offset + 4 * k;
+				const uint32_t s[8] = {
+					w[k - 1], /* mov x6, x7 */
+					0x7100011fu | (TAWC_SYS_statx << 10), /* cmp w8, #statx */
+					0x54000040u, /* b.eq +8 */
+					branch(0x14000000u, stub + 12, site),
+					0xf81f0ffeu, /* str x30, [sp, #-16]! */
+					branch(0x94000000u, stub + 20, start),
+					0xf84107feu, /* ldr x30, [sp], #16 */
+					branch(0x14000000u, stub + 28, site + 4),
+				};
+				const uint32_t b = branch(0x14000000u, site - 4, stub);
+				if (write_at(out, s, sizeof s, stub) != 0 ||
+				    write_at(out, &b, sizeof b, site - 4) != 0)
+					return -1;
+				n += 2;
+				break;
+			}
 		}
 		for (size_t k = 0; k < nw; k++) {
 			if (w[k] != SVC || !(wanted(w, k, nw) || (single && k == single) ||

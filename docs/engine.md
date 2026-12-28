@@ -1,6 +1,6 @@
 # The Linux engine and what was changed in it
 
-[Costs](performance.md) · [Running jobs](implementation.md) · [Source](../vendor/tawcroot)
+[Costs](performance.md) · [P0 and P1 work](early.md) · [Running jobs](implementation.md) · [Source](../vendor/tawcroot)
 
 `vendor/tawcroot` began as TAWC's tawcroot (revision `dbbb002`, in [inputs.lock](../inputs.lock)). It runs a Linux program as an ordinary Android process and corrects the system calls that would otherwise see the wrong files, users or links. Upstream has the kernel stop the program at each such call. The changes here avoid most of those stops and shorten the rest.
 

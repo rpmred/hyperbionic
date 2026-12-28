@@ -80,11 +80,12 @@ def manifest():
         spec["route"] = route(spec)
     reader = ndk / "toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-readelf"
     elf.android(lib, reader)
-    deps = elf.linux(TREE, required_elfs(jobs), reader)
     image = ASSETS / "rootfs.tar.gz"
-    total = sum(
-        p.stat().st_size for p in TREE.rglob("*") if not p.is_symlink() and p.is_file()
-    )
+    index = json.loads((OUT / "layout.json").read_bytes())
+    if index["image"] != digest(image):
+        raise ValueError("stale archive index")
+    deps = index["programs"]
+    total = sum(f[2] for f in index["files"].values() if f[0] == "f")
     info = dict(
         format=1,
         size=total,
@@ -92,7 +93,7 @@ def manifest():
         target=cfg["sdk"],
         minimum=cfg["minimum"],
         architecture="arm64-v8a",
-        image=digest(image),
+        image=index["image"],
         inputs=digest(ROOT / "inputs.lock"),
         jobs=jobs,
         suites=suites,
@@ -233,6 +234,10 @@ if __name__ == "__main__":
     OUT.mkdir(exist_ok=True)
     base()
     sp.run(["bash", "tools/native.sh"], check=True)
-    pack()
+    shutil.copy2(lib / "libprobe.so", TREE / "usr/bin/probe")
+    providers = {}
+    reader = ndk / "toolchains/llvm/prebuilt/darwin-x86_64/bin/llvm-readelf"
+    closure = elf.linux(TREE, required_elfs(catalog()[0]), reader, providers)
+    pack(closure, providers)
     manifest()
     package()

@@ -766,14 +766,14 @@ static long direct_classify(struct exec_scratch *s, int *fdp, int *ld_fd,
 		long n = tawc_pread64(*fdp, s->pbuf, TAWC_LOADER_HEAD, 0);
 		if (n < 0) return n;
 		if (n < 2 || s->pbuf[0] != '#' || s->pbuf[1] != '!') {
-			if (tawc_loader_parse_head(*fdp, n, page, s->pbuf,
-			                           &s->img) < 0 ||
-			    s->img.e_machine != TAWC_EM_HOST)
+			const struct tawc_loader_image *img =
+				tawc_loader_plan(*fdp, n, page, s->pbuf, &s->img);
+			if (!img || img->e_machine != TAWC_EM_HOST)
 				return TAWC_ENOEXEC;
 			long r = direct_mount_ok(*fdp, st);
 			if (r < 0) return r;
 			s->used += tawc_strlen(s->exe) + 1;
-			if (!s->img.interp_present) {
+			if (!img->interp_present) {
 				int shim = tawcroot_shim_open(*fdp, st,
 				                              TAWC_SHIM_PROGRAM);
 				if (shim < 0) return 0;
@@ -782,15 +782,15 @@ static long direct_classify(struct exec_scratch *s, int *fdp, int *ld_fd,
 				return 0;
 			}
 			s->interp = s->dir + s->used;
-			if (s->img.interp_offset < (uint64_t)n &&
-			    s->img.interp_size > 0 &&
-			    s->img.interp_size <= (uint64_t)n - s->img.interp_offset &&
-			    s->pbuf[s->img.interp_offset +
-			            s->img.interp_size - 1] == 0)
-				memcpy(s->interp, s->pbuf + s->img.interp_offset,
-				       s->img.interp_size);
+			if (img->interp_offset < (uint64_t)n &&
+			    img->interp_size > 0 &&
+			    img->interp_size <= (uint64_t)n - img->interp_offset &&
+			    s->pbuf[img->interp_offset +
+			            img->interp_size - 1] == 0)
+				memcpy(s->interp, s->pbuf + img->interp_offset,
+				       img->interp_size);
 			else
-				r = tawc_loader_read_interp(*fdp, &s->img, s->interp,
+				r = tawc_loader_read_interp(*fdp, img, s->interp,
 				                            EXEC_PATH_MAX);
 			if (r < 0) return r;
 			s->used += tawc_strlen(s->interp) + 1;
@@ -816,10 +816,10 @@ static long direct_classify(struct exec_scratch *s, int *fdp, int *ld_fd,
 	*ld_fd = (int)fd;
 	long n = tawc_pread64((int)fd, s->pbuf, TAWC_LOADER_HEAD, 0);
 	/* The loader maps ld.so as a plain ET_DYN. */
-	if (n < 0 || tawc_loader_parse_head((int)fd, n, page, s->pbuf,
-	                                    &s->img) < 0 ||
-	    s->img.e_machine != TAWC_EM_HOST || s->img.e_type != TAWC_ET_DYN ||
-	    s->img.interp_present)
+	const struct tawc_loader_image *ld =
+		tawc_loader_plan((int)fd, n, page, s->pbuf, &s->img);
+	if (!ld || ld->e_machine != TAWC_EM_HOST || ld->e_type != TAWC_ET_DYN ||
+	    ld->interp_present)
 		return TAWC_ENOEXEC;
 	long r = direct_mount_ok((int)fd, st);
 	int shim = r < 0 ? -1 : tawcroot_shim_open((int)fd, st, TAWC_SHIM_LD);

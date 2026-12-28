@@ -328,7 +328,15 @@ static uint64_t entry_sum(uint64_t kh, const char *res, size_t rn,
 long tawcroot_pathcache_get(const char *key, size_t n, char *out, size_t cap,
 			    int *flags, struct tawcroot_pc_names *add)
 {
+	return tawcroot_pathcache_lookup(key, n, out, cap, flags, add, 0);
+}
+
+long tawcroot_pathcache_lookup(const char *key, size_t n, char *out, size_t cap,
+			    int *flags, struct tawcroot_pc_names *add,
+			    int *same)
+{
 	*flags = 0;
+	if (same) *same = 0;
 	if (n == 0) {
 		if (cap == 0) return -1;
 		out[0] = 0;
@@ -353,15 +361,19 @@ long tawcroot_pathcache_get(const char *key, size_t n, char *out, size_t cap,
 		uint32_t gen = e->gen;
 		int fl = e->flags;
 		if (gen != names_gen(names.id, names.n)) continue;
-		memcpy(out, e->data + at, rn);
+		/* Validate the bytes the caller will actually use. A writer may
+		 * replace the shared slot after the key comparison. */
+		int borrow = same && !at;
+		if (!borrow) memcpy(out, e->data + at, rn);
 		if (__atomic_load_n(&e->sum, __ATOMIC_ACQUIRE) !=
-		    entry_sum(kh, out, rn, gen, fl, &names))
+		    entry_sum(kh, borrow ? key : out, rn, gen, fl, &names))
 			continue;
 		if (add)
 			for (unsigned i = 0; i < names.n; i++)
 				add_id(add, names.id[i]);
 		*flags = fl;
-		out[rn] = 0;
+		if (borrow) *same = 1;
+		else out[rn] = 0;
 		return (long)rn;
 	}
 	return -1;

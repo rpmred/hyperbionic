@@ -59,6 +59,14 @@ long tawc_loader_read_image(int fd, size_t page_size, void *pbuf,
 long tawc_loader_parse_head(int fd, long n, size_t page_size, void *pbuf,
                             struct tawc_loader_image *img);
 
+/* For callers that only need a validated read-only view. Returns an
+ * immutable prepared image, the caller's parsed fallback, or NULL. */
+const struct tawc_loader_image *tawc_loader_plan(int fd, long n, size_t page_size,
+						void *pbuf, struct tawc_loader_image *fallback);
+
+const struct tawc_loader_image *tawc_loader_read_plan(int fd, size_t page_size,
+					void *pbuf, struct tawc_loader_image *fallback);
+
 /* Map every PT_LOAD of `img` from `fd`. ET_EXEC segments go at their
  * absolute p_vaddr with MAP_FIXED_NOREPLACE, failing on overlap;
  * ET_DYN gets one PROT_NONE reservation of `addr_max` bytes wherever

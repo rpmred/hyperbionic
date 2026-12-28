@@ -10,6 +10,7 @@ import tarfile
 import unittest
 import zipfile
 
+import layout
 from build import apk, lib, ndk, tools, TREE, route, catalog, required_elfs
 from inputs import ROOT, LOCK, digest, fetch
 from elf import check, android, linux
@@ -29,7 +30,9 @@ def validate():
         "unexpected package policy",
     )
     android(lib, reader)
-    closure = linux(TREE, required_elfs(catalog()[0]), reader)
+    roots = required_elfs(catalog()[0])
+    programs = {}
+    closure = linux(TREE, roots, reader, programs)
     with zipfile.ZipFile(apk) as z:
         names = z.namelist()
         check(len(names) == len(set(names)), "duplicate APK members")
@@ -76,6 +79,7 @@ def validate():
                 "wrong fixture image",
             )
         seen = set()
+        files = {}
         with (
             z.open("assets/rootfs.tar.gz") as image,
             tarfile.open(fileobj=image, mode="r|gz") as archive,
@@ -89,6 +93,7 @@ def validate():
                     "invalid archive entry " + entry.name,
                 )
                 seen.add(entry.name)
+                files[entry.name] = layout.describe(entry)
                 if entry.name in required:
                     check(entry.isfile(), "unexpected link")
                     h = hashlib.sha256()
@@ -105,6 +110,22 @@ def validate():
                         "link mismatch",
                     )
         check(not required, f"missing packaged dependencies {required}")
+        check(
+            (TREE.parent / "layout.json").read_bytes()
+            == layout.encode(manifest["image"], files, programs),
+            "archive index drift",
+        )
+        check(
+            sum(entry[2] for entry in files.values() if entry[0] == "f")
+            == manifest["size"],
+            "unpacked size drift",
+        )
+        for path in roots:
+            expected = (TREE / path.lstrip("/")).resolve().relative_to(TREE)
+            check(layout.resolve(files, path) == str(expected), "archive path " + path)
+        check(
+            list(files.items()) == layout.order(files.items(), closure), "archive order"
+        )
     print(
         f"Verified signature, Android manifest, {len(libs)} native artifacts and {len(closure)} Linux objects"
     )

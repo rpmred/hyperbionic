@@ -1,0 +1,31 @@
+{
+  "id": "earnative02",
+  "state": "done",
+  "thermalStart": 0,
+  "startedMs": 1798468665482,
+  "timeoutSeconds": 600,
+  "workerPid": 15667,
+  "image": "02bfe289af72fb656e016aa48e821d336f7e51939ec4739199076da1f61f1dfb",
+  "finishedMs": 1798468666407,
+  "ns": 909774745,
+  "thermalEnd": 0,
+  "error": 0,
+  "exit": 0,
+  "signal": 0,
+  "cleanup": 0,
+  "stderr": "",
+  "stdout": "{\"bytes\": 1095, \"truncated\": false}\n",
+  "progress": {
+    "project": "earnew",
+    "stages": 1,
+    "completed": 1,
+    "revision": "85e7e11e1cc1fca05a382ad6838085ce76f0317139f79aac1c9b8fd852d3f666",
+    "stage": "run",
+    "index": 1,
+    "pid": null,
+    "elapsedMs": 699,
+    "heartbeatMs": 1798468666336,
+    "logStart": 0,
+    "logEnd": 1095
+  }
+}

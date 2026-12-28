@@ -1,6 +1,7 @@
 """Static checks for the two explicit ABI domains. Never execute an inspected file."""
 
 from functools import lru_cache
+import mmap
 import os
 import re
 import struct
@@ -51,7 +52,12 @@ def geometry(data, label):
 
 @lru_cache(maxsize=256)
 def inspect(file, reader):
-    geometry(file.read_bytes(), file.name)
+    # Geometry touches the ELF and program headers. Leave the remaining
+    # bytes file-backed, including large compiler and runtime text segments.
+    with file.open("rb") as stream:
+        check(os.fstat(stream.fileno()).st_size > 0, f"{file.name}: empty ELF")
+        with mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
+            geometry(data, file.name)
     info = sp.run(
         [reader, "-lWdV", file],
         capture_output=True,
@@ -98,7 +104,7 @@ def android(lib, reader):
             check(not interps and names == [f.name], f"{f.name}: wrong SONAME")
 
 
-def linux(tree, entries, reader):
+def linux(tree, entries, reader, programs=None):
     tree = tree.resolve()
     todo = [tree / name.lstrip("/") for name in entries]
     seen = set()
@@ -123,6 +129,7 @@ def linux(tree, entries, reader):
                 )
                 dirs.append(path.parent / part.split("/", 1)[1])
         dirs.extend((tree / "usr/lib/aarch64-linux-gnu", tree / "usr/lib"))
+        providers = {}
         for dep in sorted(set(deps) | set(needs)):
             check(
                 "/" not in dep and dep not in (".", ".."), f"invalid dependency {dep}"
@@ -138,5 +145,10 @@ def linux(tree, entries, reader):
             check(provider[4] == [dep], f"{path.name}: unexpected SONAME for {dep}")
             missing = needs.get(dep, set()) - provider[2]
             check(not missing, f"{path.name}: {dep} lacks {sorted(missing)}")
+            providers[dep] = str(target.relative_to(tree))
             todo.append(target)
+        if programs is not None:
+            programs[str(path.relative_to(tree))] = dict(
+                interpreter=interps, needed=deps, search=paths, providers=providers
+            )
     return sorted(str(p.relative_to(tree)) for p in seen)

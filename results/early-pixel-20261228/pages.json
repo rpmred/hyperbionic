@@ -1,0 +1,31 @@
+{
+  "id": "earpp01",
+  "state": "done",
+  "thermalStart": 0,
+  "startedMs": 1798468214947,
+  "timeoutSeconds": 480,
+  "workerPid": 4801,
+  "image": "02bfe289af72fb656e016aa48e821d336f7e51939ec4739199076da1f61f1dfb",
+  "finishedMs": 1798468224039,
+  "ns": 9086800246,
+  "thermalEnd": 0,
+  "error": 0,
+  "exit": 0,
+  "signal": 0,
+  "cleanup": 0,
+  "stderr": "",
+  "stdout": "{\"bytes\": 1426, \"truncated\": false}\n",
+  "progress": {
+    "project": "earpage",
+    "stages": 1,
+    "completed": 1,
+    "revision": "65db3d60bd7d28fd22ebf9a8fb63a72832025513d369f151f30db6e274ae5d91",
+    "stage": "run",
+    "index": 1,
+    "pid": null,
+    "elapsedMs": 4720,
+    "heartbeatMs": 1798468223993,
+    "logStart": 0,
+    "logEnd": 1426
+  }
+}

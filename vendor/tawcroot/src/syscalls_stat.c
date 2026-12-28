@@ -198,6 +198,24 @@ static void set_nlink(struct statx *sx, unsigned long n)
 	sx->stx_mask |= STATX_NLINK;
 }
 
+int tawcroot_statx_may_link(const struct statx *sx)
+{
+	return tawcroot_store_link_fd >= 0 && sx->stx_nlink == 1 &&
+	    TAWC_MKDEV(sx->stx_dev_major, sx->stx_dev_minor) ==
+		    tawcroot_store_dev &&
+	    (S_ISREG(sx->stx_mode) || S_ISLNK(sx->stx_mode)) &&
+	    tawcroot_pathcache_may_be_object(sx->stx_ino);
+}
+
+long tawcroot_finish_statx(struct statx *sx, void *out)
+{
+	sx->stx_uid = 0;
+	sx->stx_gid = 0;
+	sx->stx_mask |= STATX_UID | STATX_GID;
+	long ce = tawc_copy_to_guest(out, sx, sizeof *sx);
+	return ce < 0 ? ce : 0;
+}
+
 /* fd-based stats of an open link OBJECT report the sidecar count too:
  * GNU tar registers hardlinks from the fstat of the fd it opened. Only
  * S_ISREG/S_ISLNK fds with kernel nlink 1 on the store's fs pay the
@@ -209,11 +227,7 @@ static long stat_fd(int fd, const char *p, int flags, unsigned int mask,
 	long rv = stat_raw(fd, p, flags, mask, sx, sx_mode);
 	if (rv) return rv;
 	char tok[TAWCROOT_LINK_TOKEN_MAX];
-	if (tawcroot_store_link_fd >= 0 && sx->stx_nlink == 1 &&
-	    TAWC_MKDEV(sx->stx_dev_major, sx->stx_dev_minor) ==
-		    tawcroot_store_dev &&
-	    (S_ISREG(sx->stx_mode) || S_ISLNK(sx->stx_mode)) &&
-	    tawcroot_pathcache_may_be_object(sx->stx_ino)) {
+	if (tawcroot_statx_may_link(sx)) {
 		TAWCROOT_PATH_SCRATCH_AUTO(scratch);
 		char *hostp = scratch->buf[0];
 		if (tawcroot_proc_fd_to_host_path(
@@ -391,11 +405,7 @@ static long handle_statx(const tawcroot_syscall_args *args, ucontext_t *uc)
 	long rv = stat_core((int)args->a, (const char *)(uintptr_t)args->b,
 			    (int)args->c, mask, &sx, 1);
 	if (rv) return rv;
-	sx.stx_uid = 0;
-	sx.stx_gid = 0;
-	sx.stx_mask |= STATX_UID | STATX_GID;
-	long ce = tawc_copy_to_guest(out, &sx, sizeof sx);
-	return ce < 0 ? ce : 0;
+	return tawcroot_finish_statx(&sx, out);
 }
 
 void tawcroot_fs_stat_register(void)

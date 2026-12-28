@@ -21,6 +21,10 @@ tawcroot_path_intent tawcroot_openat_intent(int flags);
 struct stat;
 struct statx;
 
+/* Shared with the no-trap statx path. */
+int tawcroot_statx_may_link(const struct statx *sx);
+long tawcroot_finish_statx(struct statx *sx, void *out);
+
 /* statx(2) with raw-syscall semantics on every kernel. statx is 4.11+
  * (many Android 11 phones run 4.9): the first ENOSYS latches
  * tawcroot_no_statx and from then on the call is newfstatat +

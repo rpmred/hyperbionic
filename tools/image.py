@@ -8,6 +8,7 @@ import subprocess as sp
 import tarfile
 import zipfile
 from projects import projects
+import layout
 from inputs import CACHE, LOCK, ROOT, digest
 
 OUT = ROOT / ".build"
@@ -170,12 +171,14 @@ def base():
     stamp.write_text(key)
 
 
-def pack():
+def pack(startup, programs):
     ASSETS.mkdir(exist_ok=True)
     inputs = ROOT / "tests/workloads"
     control = OUT / "lib/arm64-v8a/libprobe.so"
     key = (
         (OUT / "base.id").read_text()
+        + digest(Path(layout.__file__))
+        + json.dumps([startup, programs], sort_keys=True)
         + digest(control)
         + "".join(
             str(p.relative_to(inputs)) + digest(p)
@@ -191,10 +194,15 @@ def pack():
         )
     stamp = OUT / "image.id"
     image = ASSETS / "rootfs.tar.gz"
-    if stamp.exists() and image.exists() and stamp.read_text() == key + digest(image):
+    index = OUT / "layout.json"
+    if (
+        stamp.exists()
+        and image.exists()
+        and index.exists()
+        and stamp.read_text() == key + digest(image) + digest(index)
+    ):
         return
     stamp.unlink(missing_ok=True)
-    shutil.copy2(control, TREE / "usr/bin/probe")
     shutil.rmtree(TREE / "work/tests", ignore_errors=True)
     shutil.copytree(inputs, TREE / "work/tests")
     shutil.copytree(SQL, TREE / "work/sqlite", dirs_exist_ok=True)
@@ -203,12 +211,15 @@ def pack():
         shutil.copytree(src, TREE / "work/projects" / name)
 
     # Dereference hard links only. Android's system tar cannot create hard links in app data.
+    files = {}
+
     def normalize(info):
         if info.islnk():
             raise ValueError(f"hardlink in image {info.name}")
         info.mtime = info.uid = info.gid = 0
         info.uname = info.gname = ""
         info.pax_headers = {}
+        files[info.name] = layout.describe(info)
         return info
 
     with (
@@ -223,10 +234,12 @@ def pack():
         entries = [(str(p.relative_to(TREE)), p) for p in sorted(TREE.rglob("*"))]
         entries = [e for e in entries if e[0].lower() not in lower]
         entries += [(name, CLASHES / file) for name, file in aside.items()]
-        for name, path in entries:
+        for name, path in layout.order(entries, startup):
             archive.inodes.clear()
             archive.add(path, arcname=name, recursive=False, filter=normalize)
-    stamp.write_text(key + digest(image))
+    image_hash = digest(image)
+    index.write_bytes(layout.encode(image_hash, files, programs))
+    stamp.write_text(key + image_hash + digest(index))
 
 
 if __name__ == "__main__":

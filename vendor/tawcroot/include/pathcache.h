@@ -70,6 +70,11 @@ uint32_t tawcroot_pathcache_now(void);
  * unless that is NULL. */
 long tawcroot_pathcache_get(const char *key, size_t n, char *out, size_t cap,
 			    int *flags, struct tawcroot_pc_names *add);
+/* Like get, but if the resolved prefix equals the caller's own key,
+ * set *same to 1 without writing out. Never returns shared memory. */
+long tawcroot_pathcache_lookup(const char *key, size_t n, char *out, size_t cap,
+			    int *flags, struct tawcroot_pc_names *add,
+			    int *same);
 /* `names`: of the walk, in which those of `key` need not be. NULL: `key`
  * was found to hold no symlink. `view`: tawcroot_view_seq() from before the
  * walk; nothing is added when a chroot came since, for the answer is the

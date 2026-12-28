@@ -22,6 +22,8 @@
 #include "shim.h"
 #include "signal_shadow.h"
 #include "syscalls_control.h"
+#include "syscalls_fs.h"
+#include "syscalls_fs_internal.h"
 #include "sysnr.h"
 #include "tawc_string.h"
 #include "tawc_uapi.h"
@@ -385,15 +387,15 @@ static NOINLINE int resolve_full(struct fpath *p, int dirfd, const char *g,
 	}
 	follow |= p->dir;
 	p->now = tawcroot_pathcache_now();
-	int fl;
+	int fl, same;
 	if (follow) {
-		long r = tawcroot_pathcache_get(p->key, n, p->out, CAP, &fl, 0);
+		long r = tawcroot_pathcache_lookup(p->key, n, p->out, CAP, &fl, 0, &same);
 		if (r == 0) return 0;
 		if (r > 0) {
 			p->known = 1;
 			p->plain = (fl & TAWCROOT_PC_PLAIN) != 0;
-			p->full = p->out;
-			return !special(p->out, (size_t)r);
+			p->full = same ? p->key : p->out;
+			return same || !special(p->out, (size_t)r);
 		}
 	}
 	size_t dir = parent_end(p->key, n);
@@ -403,7 +405,13 @@ static NOINLINE int resolve_full(struct fpath *p, int dirfd, const char *g,
 		p->full = p->key;
 		return 1;
 	}
-	long r = tawcroot_pathcache_get(p->key, dir, p->out, CAP, &fl, &p->names);
+	long r = tawcroot_pathcache_lookup(p->key, dir, p->out, CAP, &fl,
+					 &p->names, &same);
+	if (same) {
+		/* The complete key, including the leaf, passed special() above. */
+		p->full = p->key;
+		return 1;
+	}
 	if (r < 0) r = learn_dir(p, dir);
 	if (r < 0) return 0;
 	size_t ll = n - (size_t)(leaf - p->key), at = (size_t)r;
@@ -738,6 +746,46 @@ static NOINLINE struct tawc_fast_ret fast_stat(int dirfd, const char *g,
 	return DONE(0);
 }
 
+static NOINLINE struct tawc_fast_ret statx_path(int fd, const char *path,
+					       int flags, unsigned mask, struct statx *sx)
+{
+	struct fpath p;
+	if (!resolve(&p, fd, path, !(flags & AT_SYMLINK_NOFOLLOW)) ||
+	    p.bound || !same_view(&p))
+		return BAIL;
+	long rv = tawc_statx(p.root_fd, p.res, flags | AT_SYMLINK_NOFOLLOW,
+			     mask, sx);
+	if (rv) return finish(rv);
+	if (!(sx->stx_mask & STATX_TYPE) || S_ISLNK(sx->stx_mode) ||
+	    (p.dir && !S_ISDIR(sx->stx_mode)))
+		return BAIL;
+	return DONE(0);
+}
+
+/* No scratch slots, temporary fds or unchecked guest stores. Revalidate
+ * an open file on each call: fd numbers can be reused by another thread. */
+static NOINLINE struct tawc_fast_ret fast_statx(int fd, const char *path,
+					       int flags, unsigned mask, void *out)
+{
+	if (!out || !(mask & STATX_TYPE) || tawcroot_rescue_active() ||
+	    (flags & ~(AT_EMPTY_PATH | AT_SYMLINK_NOFOLLOW | AT_NO_AUTOMOUNT)))
+		return BAIL;
+	struct statx sx;
+	if (flags & AT_EMPTY_PATH) {
+		if (tawcroot_fd_is_reserved(fd) ||
+		    tawcroot_fs_path_is_empty(path) != 1)
+			return BAIL;
+		long rv = tawc_statx(fd, "", flags, mask, &sx);
+		if (rv) return finish(rv);
+		if (tawcroot_statx_may_link(&sx)) return BAIL;
+	} else {
+		struct tawc_fast_ret r = statx_path(fd, path, flags, mask, &sx);
+		if (!r.done || r.rv) return r;
+	}
+	if ((mask & STATX_MNT_ID) && !(sx.stx_mask & STATX_MNT_ID)) return BAIL;
+	return DONE(tawcroot_finish_statx(&sx, out));
+}
+
 static NOINLINE struct tawc_fast_ret fast_access(int dirfd, const char *g, int mode)
 {
 	if ((mode & 2) && tawcroot_root_ro) return BAIL;
@@ -865,6 +913,7 @@ const uint8_t tawcroot_fast_nr[TAWC_FAST_NRS] = {
 	[TAWC_SYS_openat] = 1, [TAWC_SYS_fstatat] = 1, [TAWC_SYS_fstat] = 1,
 	[TAWC_SYS_faccessat] = 1, [TAWC_SYS_faccessat2] = 1,
 	[TAWC_SYS_readlinkat] = 1, [TAWC_SYS_getcwd] = 1, [TAWC_SYS_dup3] = 1,
+	[TAWC_SYS_statx] = 1,
 	[TAWC_SYS_getuid] = 1, [TAWC_SYS_geteuid] = 1, [TAWC_SYS_getgid] = 1,
 	[TAWC_SYS_getegid] = 1, [TAWC_SYS_rt_sigaction] = 1,
 	[TAWC_SYS_rt_sigprocmask] = 1, [TAWC_SYS_clone] = 1,
@@ -876,7 +925,7 @@ const uint8_t tawcroot_fast_nr[TAWC_FAST_NRS] = {
 	[TAWC_SYS_symlinkat] = 2, [TAWC_SYS_linkat] = 2,
 	[TAWC_SYS_renameat] = 2, [TAWC_SYS_renameat2] = 2,
 	[TAWC_SYS_fchmodat] = 2, [TAWC_SYS_utimensat] = 2,
-	[TAWC_SYS_chdir] = 2, [TAWC_SYS_statfs] = 2, [TAWC_SYS_statx] = 2,
+	[TAWC_SYS_chdir] = 2, [TAWC_SYS_statfs] = 2,
 	[TAWC_SYS_uname] = 2, [TAWC_SYS_fchmod] = 2, [TAWC_SYS_fchown] = 2,
 	[TAWC_SYS_fchownat] = 2, [TAWC_SYS_dup] = 2,
 };
@@ -893,6 +942,9 @@ static struct tawc_fast_ret quick(const long *r, long from_ld)
 	case TAWC_SYS_openat:
 		return (from_ld ? ld_open : fast_open)(
 			(int)r[0], (const char *)r[1], (int)r[2], (int)r[3]);
+	case TAWC_SYS_statx:
+		return fast_statx((int)r[0], (const char *)r[1], (int)r[2],
+				  (unsigned)r[3], (void *)r[4]);
 	case TAWC_SYS_fstatat:
 		return fast_stat((int)r[0], (const char *)r[1],
 				 (struct stat *)r[2], (int)r[3]);

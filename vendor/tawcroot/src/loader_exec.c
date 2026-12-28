@@ -99,14 +99,16 @@ void load_and_jump(int fd, const char *exec_path, int argc,
 {
 	const size_t PAGE = g_host_page_size;
 
-	struct tawc_loader_image bin_img;
+	struct tawc_loader_image bin_img_buf;
 	uint8_t pbuf[TAWC_LOADER_PHDR_MAX];
-	if (tawc_loader_read_image(fd, PAGE, pbuf, &bin_img) != 0)
+	const struct tawc_loader_image *bin_img = tawc_loader_read_plan(
+		fd, PAGE, pbuf, &bin_img_buf);
+	if (!bin_img)
 		LOADER_FAIL(61);
-	if (bin_img.e_machine != TAWC_EM_HOST) LOADER_FAIL(63);
+	if (bin_img->e_machine != TAWC_EM_HOST) LOADER_FAIL(63);
 
 	struct tawc_loader_placement bin_pl;
-	if (tawc_loader_map(&bin_img, fd, &bin_pl) != 0)
+	if (tawc_loader_map(bin_img, fd, &bin_pl) != 0)
 		LOADER_FAIL(68);
 	/* No PT_PHDR and phdrs outside the first PT_LOAD: no AT_PHDR. */
 	if (bin_pl.phdr_addr == 0)
@@ -114,9 +116,9 @@ void load_and_jump(int fd, const char *exec_path, int argc,
 
 	uintptr_t at_base = 0;
 	uintptr_t entry   = bin_pl.entry;
-	if (bin_img.interp_present) {
+	if (bin_img->interp_present) {
 		char interp_path[4096];
-		if (tawc_loader_read_interp(fd, &bin_img, interp_path,
+		if (tawc_loader_read_interp(fd, bin_img, interp_path,
 		                            sizeof interp_path) != 0)
 			LOADER_FAIL(64);
 		long ld_fd = tawcroot_rescue_open_in_view(interp_path);
@@ -129,15 +131,17 @@ void load_and_jump(int fd, const char *exec_path, int argc,
 			ld_fd = shim;
 		}
 
-		struct tawc_loader_image ld_img;
-		if (tawc_loader_read_image((int)ld_fd, PAGE, pbuf, &ld_img) != 0)
+		struct tawc_loader_image ld_img_buf;
+		const struct tawc_loader_image *ld_img = tawc_loader_read_plan(
+			(int)ld_fd, PAGE, pbuf, &ld_img_buf);
+		if (!ld_img)
 			LOADER_FAIL(66);
-		if (ld_img.e_machine != TAWC_EM_HOST ||
-		    ld_img.e_type != TAWC_ET_DYN || ld_img.interp_present)
+		if (ld_img->e_machine != TAWC_EM_HOST ||
+		    ld_img->e_type != TAWC_ET_DYN || ld_img->interp_present)
 			LOADER_FAIL(67);
 
 		struct tawc_loader_placement ld_pl;
-		if (tawc_loader_map(&ld_img, (int)ld_fd, &ld_pl) != 0)
+		if (tawc_loader_map(ld_img, (int)ld_fd, &ld_pl) != 0)
 			LOADER_FAIL(69);
 		tawc_close((int)ld_fd);
 

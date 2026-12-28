@@ -89,13 +89,14 @@ static const char *load(int fd, uintptr_t *below,
 {
 	/* On the stack, whose pages ld.so uses next. */
 	_Alignas(16) uint8_t pbuf[TAWC_LOADER_PHDR_MAX];
-	struct tawc_loader_image img;
-	if (tawc_loader_read_image(fd, tawcroot_host_page_size(), pbuf, &img) != 0 ||
-	    img.e_machine != TAWC_EM_HOST ||
-	    tawc_loader_map_below(&img, fd, *below, pl) != 0 ||
+	struct tawc_loader_image fallback;
+	const struct tawc_loader_image *img = tawc_loader_read_plan(
+		fd, tawcroot_host_page_size(), pbuf, &fallback);
+	if (!img || img->e_machine != TAWC_EM_HOST ||
+	    tawc_loader_map_below(img, fd, *below, pl) != 0 ||
 	    pl->phdr_addr == 0)
 		return "";
-	if (*below && img.e_type == TAWC_ET_DYN) *below = pl->base;
+	if (*below && img->e_type == TAWC_ET_DYN) *below = pl->base;
 	tawc_close(fd);
 	return 0;
 }
