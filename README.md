@@ -66,6 +66,8 @@ A stock Android phone is the most capable computer most people own, and it will 
 
 Hyperbionic takes the fourth door. An ordinary app answers Linux system calls from inside its own process, so the guest and the host live as one organism: nothing emulated, nothing virtualised, ARM64 instructions executed natively on the phone's CPU.
 
+Ideally, an application runs directly on the Android kernel wherever the two environments agree. Hyperbionic intervenes only where their behavior differs.
+
 ## How a call is answered
 
 A Linux program asks for something the kernel will not give it. Upstream stops the program at every such call. The engine here answers most of them without stopping at all.
