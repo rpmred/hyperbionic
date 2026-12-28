@@ -4,6 +4,10 @@
 
 [Running jobs](implementation.md) · [Xiaomi measurements](../results/xiaomi-20261228/README.md) · [Linux reference](../results/linux-arm64-20261228/README.md) · [Acceptance rules](../SOLUTION.md#performance-acceptance)
 
+## New workload evidence
+
+[The Xiaomi HTTP and Codex runs](../results/xiaomi-node-codex-20261228/README.md) exercise a persistent Node server and an actual CLI edit. The [developer workbench](../experiments/README.md) supplies a separate development-only path for import, job tracking, cancellation and export. The first priorities are normal CLI sandbox support and DNS, followed by profiling sustained request handling against a matched phone control. Separate model wait time from local tool latency. Keep the eight-exit measurement as a diagnostic. At 48 ms once per six-second HTTP job, even removing server startup entirely saves less than 1%.
+
 ## Work that can start independently
 
 | Group | Start with | What counts as done |
@@ -22,7 +26,7 @@ A and D can use separate phones. Do not benchmark a phone during a build or file
 3. **A + B + C → a repeatable demonstration.** On a clean install, import the pinned Node source, build with the same options, then run the new binary after restarting the app. Build and load an addon, spawn a child and build Monaco using that path. Verify all hashes and exported artifacts. Repeat with a one-file change. Keep prebuilt Node off the test command path. The current script uses GCC `-O1` and disables Temporal and LIEF. Label that configuration explicitly.
 4. **D + the demonstration → release decision.** Measure first import, first build, no-change build, one-file edit, restart and export separately. Record peak storage, memory, CPU time, thermal status and elapsed time. Confirm on an older supported phone and a physical 16 KiB phone before broadening compatibility claims. Both phones tested so far use 4 KiB pages.
 
-For C, update the [project validator](../tools/projects.py), [native request limit](../linux/adapter.c), [instrumentation wait](../app/src/dev/hyperbionic/lab/Runner.java) and [supervisor](../host/job.c) together. The current limits are 600 s per job, 720 s for a response and 16 KiB per output stream. The Node driver interrupts Ninja after 450 s. A link step longer than the slice could fail to finish before the driver stops on zero progress. Preserve that detection and add an explicit overall deadline to the long-job contract.
+For C, update the [project validator](../tools/projects.py), [native request limit](../linux/adapter.c), [instrumentation wait](../app/src/dev/hyperbionic/lab/Runner.java) and [supervisor](../host/job.c) together. The fixture limits are 600 s per project, 720 s for a response and 16 KiB per output stream. The separate workbench can request up to 24 h on the Linux route. A continuous job above ten minutes still needs qualification. The Node driver interrupts Ninja after 450 s. A link step longer than the slice could fail to finish before the driver stops on zero progress. Preserve that detection and add an explicit overall deadline to the long-job contract.
 
 Projects run under one Android UID. This plan assumes trusted code, offline inputs and the Linux ARM64 ABI. A project folder is an organizational boundary. Running untrusted code or granting package networking needs a separate isolation and permission review.
 

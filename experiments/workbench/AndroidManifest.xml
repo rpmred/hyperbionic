@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="dev.hyperbionic.workbench" android:versionCode="1" android:versionName="0.1">
+    <uses-sdk android:minSdkVersion="34" android:targetSdkVersion="37"/>
+    <uses-permission android:name="android.permission.INTERNET"/>
+    <queries><package android:name="dev.hyperbionic.lab"/></queries>
+    <application android:allowBackup="false" android:debuggable="true"
+        android:extractNativeLibs="true" android:label="Hyperbionic Workbench"/>
+    <instrumentation android:name="dev.hyperbionic.lab.Workbench"
+        android:targetPackage="dev.hyperbionic.workbench" android:functionalTest="true"/>
+</manifest>

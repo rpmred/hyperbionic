@@ -27,7 +27,11 @@ final class Workspace implements AutoCloseable {
     private final long imageBytes;
 
     Workspace(Context context, String hash, long bytes) throws Exception {
-        app = context;
+        this(context, hash, bytes, context);
+    }
+
+    Workspace(Context context, String hash, long bytes, Context imageSource) throws Exception {
+        app = imageSource;
         image = hash;
         imageBytes = bytes;
         if (!image.matches("[a-f0-9]{64}"))
@@ -53,7 +57,7 @@ final class Workspace implements AutoCloseable {
         }
     }
 
-    private static void write(Path path, String content) throws Exception {
+    static void write(Path path, String content) throws Exception {
         Path tmp = Files.createTempFile(path.getParent(), "pending-", ".tmp");
         try (FileOutputStream stream = new FileOutputStream(tmp.toFile())) {
             stream.write(content.getBytes(java.nio.charset.StandardCharsets.UTF_8));

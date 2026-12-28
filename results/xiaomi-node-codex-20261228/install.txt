@@ -1,0 +1,16 @@
+{"id": "cliinstall", "state": "done", "thermalStart": 0, "ns": 65187036619, "thermalEnd": 0, "error": 0, "exit": 0, "signal": 0, "cleanup": 0, "stderr": "", "stdout": "{\"bytes\": 786, \"truncated\": false}\n"}
+v26.15.1
+11.21.3
+npm http cache @openai/codex-linux-arm64@https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-linux-arm64.tgz 0ms (cache hit)
+npm http cache @openai/codex@https://registry.npmjs.org/@openai/codex/-/codex-0.180.0.tgz 0ms (cache hit)
+npm http fetch GET 200 https://registry.npmjs.org/@openai/codex/-/codex-0.180.0.tgz 2561ms (cache miss)
+npm http fetch GET 200 https://registry.npmjs.org/npm 4893ms
+npm http fetch GET 200 https://registry.npmjs.org/@openai/codex/-/codex-0.180.0-linux-arm64.tgz 64435ms (cache miss)
+
+added 2 packages in 1m
+npm notice
+npm notice New major version of npm available! 11.21.3 -> 12.2.3
+npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
+npm notice To update run: npm install -g npm@12.2.3
+npm notice
+codex-cli 0.180.0
