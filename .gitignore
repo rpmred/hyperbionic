@@ -12,3 +12,5 @@ __pycache__/
 *.jks
 /local.properties
 .DS_Store
+
+.superdesign/tmp/
