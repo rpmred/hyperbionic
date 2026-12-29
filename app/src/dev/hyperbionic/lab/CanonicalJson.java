@@ -8,10 +8,10 @@ import java.util.*;
  * {@code json.dumps(obj, sort_keys=True, separators=(",", ":"))}.
  * Zero Android dependencies so host JVM tests exercise the exact same code.
  */
-final class CanonicalJson {
+public final class CanonicalJson {
     private CanonicalJson() {}
 
-    static byte[] encodeBytes(Object value) {
+    public static byte[] encodeBytes(Object value) {
         return encode(value).getBytes(StandardCharsets.UTF_8);
     }
 
@@ -94,7 +94,7 @@ final class CanonicalJson {
     }
 
     @SuppressWarnings("unchecked")
-    static Map<String, Object> parseObject(String text) {
+    public static Map<String, Object> parseObject(String text) {
         Object v = parse(text);
         if (!(v instanceof Map)) throw new IllegalArgumentException("expected JSON object");
         return (Map<String, Object>) v;

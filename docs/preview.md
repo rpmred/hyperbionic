@@ -1,10 +1,10 @@
-# Hyperbionic 0.1.0-alpha.2
+# Hyperbionic 0.1.0-alpha.3
 
-This is a private developer preview for trusted projects on stock ARM64 Android. Use a developer machine with ADB. The launcher activity shows service status, browser requests and an optional Linux display. The APK includes the [Linux image](ultra.md), the foreground job service and the test runner. It can access the network. Every project in the app shares its Android UID and private files. Guest sandbox features can be incomplete. Keep credentials and untrusted code out of the installation.
+This is a private developer preview for trusted projects on stock ARM64 Android. After installation, open **Run Linux command** in Hyperbionic and enter a trusted shell command such as `node --version`. Closing the dialog leaves the job running. Reopen it to see the last submitted job, read output or request cancellation. The dialog uses the [Android library API](android-sdk.md). The developer CLI remains available through ADB. The APK includes the [Linux image](ultra.md), the foreground job service and the test runner. It can access the network. Every project in the app shares its Android UID and private files. Guest sandbox features can be incomplete. Keep credentials and untrusted code out of the installation.
 
 ## Build and try it
 
-Use the [Mac toolchain](implementation.md#build-and-run) and an authorized phone. The manifest requires API 34 or later. [Release evidence](../results/compat-20261228/README.md) covers a Pixel with 4 KiB pages. Budget at least 558 MB for the APK and 1.56 GB for image contents, plus filesystem overhead, app installation space, caches, build outputs and any previous generations.
+Use the [Mac toolchain](implementation.md#build-and-run) and an authorized phone. The manifest requires API 34 or later. [Earlier alpha.2 evidence](../results/compat-20261228/README.md) covers a Pixel with 4 KiB pages. Budget at least 558 MB for the APK and 1.56 GB for image contents, plus filesystem overhead, app installation space, caches, build outputs and any previous generations.
 
 ```sh
 export SERIAL='your-adb-serial'

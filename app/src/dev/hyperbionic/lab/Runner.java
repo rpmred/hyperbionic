@@ -44,7 +44,7 @@ public final class Runner extends Instrumentation implements ServiceConnection {
 
     private void job(String id, int pair) throws Exception {
         long start = SystemClock.elapsedRealtimeNanos();
-        Message m = Message.obtain(null, RuntimeService.RUN);
+        Message m = Message.obtain(null, BenchmarkService.RUN);
         m.replyTo = reply;
         m.getData().putLong("token", start);
         m.getData().putString("job", id);
@@ -91,7 +91,7 @@ public final class Runner extends Instrumentation implements ServiceConnection {
             replies.add(m.getData());
             return true;
         }));
-        if (!c.bindService(new Intent(c, RuntimeService.class), this, Context.BIND_AUTO_CREATE))
+        if (!c.bindService(new Intent(c, BenchmarkService.class), this, Context.BIND_AUTO_CREATE))
             throw new IllegalStateException("bind failed");
         try {
             if (!bound.await(15, TimeUnit.SECONDS))
@@ -118,7 +118,7 @@ public final class Runner extends Instrumentation implements ServiceConnection {
             }
         } finally {
             // finish() kills the worker, which would leave its job record open.
-            SystemClock.sleep(2 * RuntimeService.SETTLE_MS);
+            SystemClock.sleep(2 * BenchmarkService.SETTLE_MS);
             c.unbindService(this);
         }
     }

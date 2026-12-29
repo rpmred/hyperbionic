@@ -1,0 +1,13 @@
+{
+  "package": "dev.hyperbionic.preview",
+  "version": "0.1.0-alpha.3",
+  "versionCode": 4,
+  "signing": "local research key",
+  "profile": "full",
+  "sha256": "ae5e6dfee4334fc97d4c82cb3f825dc44efca3c65907a643e41e4a25d44e658f",
+  "bytes": 557966270,
+  "image": "f89792bf0dadc93e349bf0b37b4465c016564d2b0e3081d37b78f738f3be7214",
+  "unpackedBytes": 1557753510,
+  "inputs": "07052752c9b0a528b19238cdfb66b9d898cbe39beb2cd21a9d34b98cd9d9cdbc",
+  "engine": "cc055907fdd13d2bd3f6438f4de634eb1ef6b5d1f5d1f3ca2bb25c57ea582c67"
+}

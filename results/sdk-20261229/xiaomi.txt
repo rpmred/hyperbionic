@@ -1,0 +1,14 @@
+atomic submission: 1 creation, 7 replays, 2 conflicts, incomplete job rejected
+worker image bc397ad1aa0a9a7dfa8447e9f1c86a453229b3ec2407d3d8b57c841a3b722e58
+source imported
+client exited after submitting plan, pid 15388
+new client pid 15422
+legacy worker, skipping HTTP replay checks
+reconnected, completed 2 stages, verified artifact
+verified guest directory and literal environment value
+Node v26.15.1 served 3 encrypted HTTP replies (1115136 input bytes)
+cancelled live server
+observed stderr, exit 23 and interactive PTY input/output
+installed pinned Codex 0.180.0 and ran its exec help
+Codex edited a failing fixture using scripted local responses, independent test passed
+PASS

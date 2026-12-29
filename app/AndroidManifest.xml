@@ -19,7 +19,7 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <service android:name="dev.hyperbionic.lab.RuntimeService"
+        <service android:name="dev.hyperbionic.lab.BenchmarkService"
             android:exported="false" android:process=":worker"/>
         <service android:name="dev.hyperbionic.lab.WorkService"
             android:exported="true" android:process=":worker"

@@ -32,6 +32,7 @@ import android.widget.TextView;
  * immediately open Android Chrome for guest `xdg-open` OAuth flows without user taps.
  */
 public final class OpenUrlActivity extends Activity {
+    private CommandDialog commands;
     private TextView statusView;
     private TextView urlView;
     private Button openButton;
@@ -100,6 +101,7 @@ public final class OpenUrlActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        if (commands != null) commands.close();
         if (pending != null) pending.cancel(false);
         displayEnabled = false;
         super.onDestroy();
@@ -167,6 +169,13 @@ public final class OpenUrlActivity extends Activity {
             }
         });
         root.addView(openButton);
+        Button run = new Button(this);
+        run.setText("Run Linux command");
+        run.setOnClickListener(v -> {
+            commands = new CommandDialog(this, pad);
+            commands.show();
+        });
+        root.addView(run);
         Switch enable = new Switch(this);
         enable.setText("Show Linux display");
         enable.setTextColor(Color.WHITE);

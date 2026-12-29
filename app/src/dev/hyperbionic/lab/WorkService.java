@@ -227,7 +227,7 @@ public final class WorkService extends Service {
 
         String state() { return state; }
 
-        void ensureReady() throws Exception {
+        synchronized void ensureReady() throws Exception {
             synchronized (lock) {
                 if (ready && !stopRequested) return;
             }
@@ -236,7 +236,6 @@ public final class WorkService extends Service {
             init.prepareWorkspace();
             synchronized (lock) {
                 if (!ready) {
-                    ready = true;
                     stopRequested = false;
                     state = "ready " + android.os.Process.myPid();
                     Workspace.writeUnflushed(base.resolve("worker"), state);
@@ -246,6 +245,7 @@ public final class WorkService extends Service {
                     loopThread = new Thread(this::runLoop, "hb-session-" + (session.isEmpty() ? "default" : session));
                     loopThread.setDaemon(true);
                     loopThread.start();
+                    ready = true;
                 }
             }
         }
@@ -860,19 +860,11 @@ public final class WorkService extends Service {
             Files.writeString(tmp.resolve("sha"), actualSha + "\n", StandardCharsets.UTF_8);
             Files.createFile(tmp.resolve("ready"));
 
-            Path target = sc.jobsDir.resolve(id);
-            try {
-                Files.move(tmp, target, StandardCopyOption.ATOMIC_MOVE);
-                tmp = null;
-            } catch (FileAlreadyExistsException | DirectoryNotEmptyException | AccessDeniedException exists) {
-                // Idempotent retry check: same ID must match exact sha & deadline.
-                if (!Files.isDirectory(target)) throw exists;
-                String prevSha = Files.readString(target.resolve("sha"), StandardCharsets.UTF_8).trim();
-                String prevSec = Files.readString(target.resolve("seconds"), StandardCharsets.UTF_8).trim();
-                if (!prevSha.equals(actualSha) || !prevSec.equals(Integer.toString(seconds))) {
-                    sendJson(out, 409, Map.of("error", "job id already used for a different request"));
-                    return;
-                }
+            JobPublication.Result published = JobPublication.publish(tmp, sc.jobsDir.resolve(id), actualSha, seconds);
+            if (published == JobPublication.Result.CREATED) tmp = null;
+            if (published == JobPublication.Result.CONFLICT) {
+                sendJson(out, 409, Map.of("error", "job id already used for a different request"));
+                return;
             }
         } finally {
             if (tmp != null) ProjectStore.deleteTree(tmp);

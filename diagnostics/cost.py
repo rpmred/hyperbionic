@@ -101,10 +101,6 @@ def instrument(s):
         s = s.replace(old, new)
 
     insert(
-        "private static native void interrupt",
-        "private static native void strategy(boolean fast);\n    private static native long[] times();\n    private static native void interrupt",
-    )
-    insert(
         "        open();",
         "        long received = SystemClock.elapsedRealtimeNanos();\n        open();",
     )
@@ -156,8 +152,8 @@ def sources(full=False):
         data = path.read_text().replace("dev.hyperbionic.lab", APP)
         if path.name == "Workspace.java":
             data = data.replace(
-                "private static void sync(",
-                "static long syncNs;\n    private static void sync(",
+                "static void sync(",
+                "static long syncNs;\n    static void sync(",
             )
             for op in ["stream.getFD().sync();", "Os.fsync(fd);"]:
                 if data.count(op) != 1:
@@ -170,15 +166,21 @@ def sources(full=False):
                 )
         if path.name == "Journal.java":
             op = "file.force(false);"
-            if data.count(op) != 1:
+            if data.count(op) != 2:
                 raise ValueError(op)
             data = data.replace(
-                op,
-                "long ts = System.nanoTime(); "
-                + op
-                + " Workspace.syncNs+=System.nanoTime()-ts;",
+                op, "{ long ts = System.nanoTime(); " + op
+                + " Workspace.syncNs+=System.nanoTime()-ts; }",
             )
         if path.name == "RuntimeService.java":
+            marker = "static native void interrupt"
+            if data.count(marker) != 1:
+                raise ValueError(marker)
+            data = data.replace(
+                marker, "static native void strategy(boolean fast);\n"
+                "    static native long[] times();\n    " + marker,
+            )
+        if path.name == "BenchmarkService.java":
             data = instrument(data)
             if not full:
                 for call, phase in (
@@ -198,12 +200,6 @@ def sources(full=False):
                 data = data.replace(
                     "String dir = gen.toString();",
                     'if (id.equals("storage.sync")) return Storage.run(workspace,gen,id);\n        String dir = gen.toString();',
-                )
-                data = data.replace(
-                    "private static native int execute", "static native int execute"
-                )
-                data = data.replace(
-                    "private static native void strategy", "static native void strategy"
                 )
                 data = data.replace(
                     "byte[] stdout =",

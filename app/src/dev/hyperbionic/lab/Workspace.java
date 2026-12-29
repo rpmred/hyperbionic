@@ -101,7 +101,7 @@ final class Workspace implements AutoCloseable {
         Process child = tar.start();
         MessageDigest sha = MessageDigest.getInstance("SHA-256");
         try (DigestInputStream source =
-                 new DigestInputStream(app.getAssets().open("rootfs.tar.gz"), sha);
+                 new DigestInputStream(RuntimeService.asset(app, "rootfs.tar.gz"), sha);
             InputStream expanded = new GZIPInputStream(source, 131072);
             OutputStream out = child.getOutputStream()) {
             byte[] buf = new byte[131072];

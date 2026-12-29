@@ -11,8 +11,8 @@ from inputs import ROOT, digest
 from phone import require
 
 PACKAGE = "dev.hyperbionic.preview"
-VERSION = "0.1.0-alpha.2"
-CODE = 3
+VERSION = "0.1.0-alpha.3"
+CODE = 4
 OUT = build.OUT / ("preview-compact" if preload.PROFILE == "compact" else "preview")
 APK = OUT / "hyperbionic.apk"
 

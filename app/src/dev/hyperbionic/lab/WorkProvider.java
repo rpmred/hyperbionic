@@ -7,7 +7,7 @@ import android.net.Uri;
 import android.os.*;
 
 /**
- * Shell-only discovery bridge (`adb shell content call --uri content://<pkg>.work ...`).
+ * Same-UID discovery bridge, also accessible to the shell in the lab and preview (`adb shell content call --uri content://<pkg>.work ...`).
  *
  * Strictly enforces {@code Binder.getCallingUid() == Process.SHELL_UID || myUid()},
  * allowing the Mac CLI to obtain the WorkService loopback port and per-process 256-bit
