@@ -43,6 +43,16 @@ final class PackageUpgrade {
         return relative;
     }
 
+    // The image supplies fallback commands such as /usr/bin/python3 -> ../../opt/python/bin/python3.
+    // A Debian package may have replaced one with an executable or a versioned sibling link.
+    private static boolean fallbackAlias(Path rel, Path dst) throws IOException {
+        if (!rel.getParent().equals(Path.of("usr/bin")) || !Files.isSymbolicLink(dst)) return false;
+        Path fallback = Files.readSymbolicLink(dst);
+        return fallback.getNameCount() == 6 && fallback.equals(fallback.normalize())
+            && fallback.startsWith("../../opt")
+            && fallback.endsWith(Path.of("bin").resolve(rel.getFileName()));
+    }
+
     static void restore(Path old, Path next) throws IOException {
         Path previous = directory(old, STATE, false);
         if (previous == null || Files.notExists(previous.resolve("installed.json"), NOFOLLOW)) return;
@@ -51,6 +61,7 @@ final class PackageUpgrade {
         Map<String, Object> base = read(state.resolve("base-packages.json"));
         Map<String, Object> restored = new TreeMap<>();
         Set<Path> copied = new HashSet<>();
+        Map<Path, Path> aliases = new HashMap<>();
         for (Map.Entry<String, Object> entry : packages.entrySet()) {
             String name = entry.getKey();
             // The new signed base owns packages promoted into the image.
@@ -67,8 +78,21 @@ final class PackageUpgrade {
                     throw new IOException("missing package directory " + rel);
                 directory(next, rel.getParent(), true);
                 Path src = old.resolve(rel), dst = next.resolve(rel);
-                if (Files.exists(dst, NOFOLLOW))
-                    throw new IOException("package " + name + " conflicts with new image at " + rel);
+                if (Files.exists(dst, NOFOLLOW)) {
+                    if (!fallbackAlias(rel, dst))
+                        throw new IOException("package " + name + " conflicts with new image at " + rel);
+                    if (Files.isSymbolicLink(src)) {
+                        Path target = Files.readSymbolicLink(src);
+                        if (target.isAbsolute() || target.getNameCount() != 1
+                                || !target.toString().startsWith(rel.getFileName().toString() + "."))
+                            throw new IOException("invalid package alias " + rel);
+                        aliases.put(rel, target);
+                        continue;
+                    }
+                    if (!Files.isRegularFile(src, NOFOLLOW) || !Files.isExecutable(src))
+                        throw new IOException("invalid package executable " + rel);
+                    Files.delete(dst); // Unlink only the alias in the unpublished stage.
+                }
                 if (Files.isSymbolicLink(src)) {
                     Files.createSymbolicLink(dst, Files.readSymbolicLink(src));
                 } else if (Files.isRegularFile(src, NOFOLLOW)) {
@@ -80,6 +104,17 @@ final class PackageUpgrade {
                 }
             }
             restored.put(name, record);
+        }
+        // The target may belong to a different package later in the inventory. Replace only
+        // the staged link itself, never the bundled executable or a link in the old workspace.
+        for (Map.Entry<Path, Path> alias : aliases.entrySet()) {
+            Path rel = alias.getKey(), target = alias.getValue();
+            Path sibling = rel.resolveSibling(target);
+            if (!copied.contains(sibling) || !Files.isRegularFile(next.resolve(sibling), NOFOLLOW)
+                    || !Files.isExecutable(next.resolve(sibling)))
+                throw new IOException("missing package executable for " + rel);
+            Files.delete(next.resolve(rel));
+            Files.createSymbolicLink(next.resolve(rel), target);
         }
         // Publish receipts only after all payloads. Workspace publishes the whole stage atomically.
         Files.writeString(state.resolve("installed.json"), CanonicalJson.encode(restored) + "\n",

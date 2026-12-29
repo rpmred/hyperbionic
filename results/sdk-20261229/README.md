@@ -12,11 +12,13 @@ Xiaomi 2506BPN68G running Android 17, API 37, ARM64 with 4 KiB pages. The [full 
 4. The client observed a deliberate failure with exit code 23 and stderr. It resized a PTY, sent input, read the expected output and checked clean exit.
 5. npm installed pinned Codex 0.180.0. The CLI ran an edit through a [scripted local Responses endpoint](../../diagnostics/sdk/codex.cjs). Its tool result had to reach the endpoint. The original test failed before the edit and passed independently afterward with identical test source. This test disables the CLI sandbox in a trusted fixture. It evaluates tool execution without model inference.
 
-## What remains unverified
+## Original run and follow-up
 
 The installed worker returned HTTP 500 for an identical job submission because Android threw a plain FileSystemException for a nonempty destination. We extracted and corrected [job publication](../../app/src/dev/hyperbionic/lab/JobPublication.java). The new implementation ran directly on the Xiaomi filesystem. Eight concurrent submissions created one job and recognized seven replays. A changed request or deadline conflicted. An incomplete job was rejected. The legacy flag skips only the HTTP replay test on the old worker. The new worker still needs its end-to-end HTTP replay check.
 
 The [library entry point](../../app/src/dev/hyperbionic/Hyperbionic.java) and the existing app's command dialog compiled. Shell discovery in this test does not exercise same-UID startup through an activity. The dialog, a separate app integration, system reboot and a killed worker were outside this run. See the [API guide](../../docs/android-sdk.md) for reproduction and limits.
+
+The [in-place lab upgrade](upgrade.md) later exercised the current worker over HTTP and ran a command from the launcher on this Xiaomi.
 
 ## Local packaging
 

@@ -176,7 +176,7 @@ class Client:
             for _ in range(20):
                 time.sleep(0.5)
                 info = self._content_call("start", timeout=120)
-                if info.get("running"):
+                if info.get("running") or "error" in info:
                     break
         if "error" in info:
             raise RuntimeError(info["error"])

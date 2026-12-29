@@ -109,6 +109,15 @@ class WorkCli(unittest.TestCase):
         self.assertEqual(parsed["token"], "deadbeef0123456789")
         self.assertEqual(work.parse_bundle("Result: null"), {})
 
+    def test_start_stops_on_workspace_error_after_foreground_start(self):
+        client = work.Client("phone")
+        replies = [{"needsAmStart": True}, {"error": "package conflicts with new image"}]
+        with patch.object(client, "_content_call", side_effect=replies) as call, \
+                patch("work.sp.check_call"), patch("work.time.sleep"):
+            with self.assertRaisesRegex(RuntimeError, "package conflicts"):
+                client.start()
+        self.assertEqual(call.call_count, 2)
+
     def test_observe_retries_transport_and_stops_on_http_error(self):
         c = work.Client("10.0.0.230:34999", reconnect=5)
         calls = {"n": 0}

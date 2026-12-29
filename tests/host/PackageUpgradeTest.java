@@ -34,8 +34,57 @@ public final class PackageUpgradeTest {
         }
     }
 
+    private static void runtimeAlias(Path base) throws Exception {
+        Path old = Files.createTempDirectory(base, "debian");
+        Path interpreter = file(old, "usr/bin/python3.13", "debian");
+        assert interpreter.toFile().setExecutable(true);
+        Path alias = interpreter.resolveSibling("python3");
+        Files.createSymbolicLink(alias, interpreter.getFileName());
+        Path pip = file(old, "usr/bin/pip", "#!/usr/bin/python3\n");
+        assert pip.toFile().setExecutable(true);
+        file(old, STATE + "installed.json", CanonicalJson.encode(Map.of(
+            "python3-minimal", Map.of("version", "1", "files", List.of("/usr/bin/python3")),
+            "python3-pip", Map.of("version", "1", "files", List.of("/usr/bin/pip")),
+            "python3.13-minimal", Map.of("version", "1", "files", List.of("/usr/bin/python3.13")))));
+        Path next = stage(base);
+        Path bundled = file(next, "opt/python/bin/python3", "bundled");
+        Path fallback = Path.of("../../opt/python/bin/python3");
+        Path link = Files.createSymbolicLink(next.resolve("usr/bin/python3"), fallback);
+        Path bundledPip = file(next, "opt/python/bin/pip", "bundled pip");
+        Path pipLink = Files.createSymbolicLink(next.resolve("usr/bin/pip"), Path.of("../../opt/python/bin/pip"));
+        PackageUpgrade.restore(old, next);
+        assert Files.readSymbolicLink(link).equals(interpreter.getFileName());
+        assert Files.readString(link).equals("debian");
+        assert Files.readString(bundled).equals("bundled");
+        assert Files.readString(alias).equals("debian");
+        assert !Files.isSymbolicLink(pipLink) && Files.isExecutable(pipLink);
+        assert Files.readString(pipLink).equals(Files.readString(pip));
+        assert Files.readString(bundledPip).equals("bundled pip");
+
+        inventory(old, "/usr/bin/pip");
+        Path reserved = stage(base);
+        Files.createSymbolicLink(reserved.resolve("usr/bin/pip"), Path.of("../../opt/python/bin/other"));
+        reject(old, reserved);
+        assert pip.toFile().setExecutable(false, false);
+        Path data = stage(base);
+        Files.createSymbolicLink(data.resolve("usr/bin/pip"), Path.of("../../opt/python/bin/pip"));
+        reject(old, data);
+
+        // A missing package target or a path outside the bin directory is a collision.
+        inventory(old, "/usr/bin/python3");
+        for (String target : List.of("python3.13", "../bin/python3.13", "/usr/bin/python3.13")) {
+            Files.delete(alias);
+            Files.createSymbolicLink(alias, Path.of(target));
+            Path bad = stage(base);
+            Path original = Files.createSymbolicLink(bad.resolve("usr/bin/python3"), fallback);
+            reject(old, bad);
+            assert Files.readSymbolicLink(original).equals(fallback);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         Path base = Path.of(args[0]), old = Files.createDirectory(base.resolve("old"));
+        runtimeAlias(base);
         Path program = file(old, "usr/bin/tool", "command");
         assert program.toFile().setExecutable(true);
         Files.createSymbolicLink(program.resolveSibling("alias"), Path.of("tool"));
