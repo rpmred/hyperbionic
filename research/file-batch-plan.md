@@ -48,6 +48,40 @@ The guest sees the same results. The engine crosses into path walking once per d
 5. **Close or keep the backlog entry.** The entry closes only at or under the 10% gate,
    with a second-source check. Otherwise the measured split stays in the performance doc.
 
+## Audit: every fast-call site, classified
+
+Source: `vendor/tawcroot/src/fastcall.c`, lines 926–943 and 955–1014.
+A site earns a cache only when three conditions hold together:
+the call repeats in a real workload, the answer is stable or provably invalidated,
+and the measured cost is material. A missing condition means no cache.
+
+**Cache candidates (repeated, name-based, read-only):**
+
+- `fstatat` / `statx` — metadata. The measured gap. First candidate.
+- `faccessat` / `faccessat2` — existence and access checks. Compilers and shells repeat these.
+  Risk: a cached yes after a `chmod` is a wrong permission answer. Validate with the directory check.
+- `readlinkat` — link targets. Git and loaders repeat these. Invalidate on link changes.
+- `openat` — the file descriptor cannot be cached; each open owns offset and locks.
+  Only the resolved path can be reused. Path reuse already exists in the path table.
+
+**Already batched or constant (no work):**
+
+- `getdents64` — one call lists all names. Listing is not the gap.
+- `getuid` / `geteuid` / `getgid` / `getegid`, `uname`, `getcwd` — constant or near-constant per process.
+- Directory path mapping — the shared path table already answers from memory.
+
+**Never cache:**
+
+- `read`, `write`, positional reads and writes — file data changes under the engine.
+- `clone`, `execve` — process creation. A separate backlog entry, not a cache problem.
+- `mmap`, `mprotect`, `munmap`, `brk` — memory state belongs to the kernel.
+- `unlinkat`, `mkdirat`, `renameat`, `linkat`, `symlinkat`, `fchmodat`, `utimensat`, `chdir` —
+  mutations. Mutations are invalidation sources for the caches, never cache subjects.
+- `dup`, `dup3`, `close` — descriptor state belongs to the kernel.
+
+Order of work follows measured cost, not the length of the candidate list:
+metadata first, then access checks, then link targets. Each candidate repeats the five steps above.
+
 ## What batching will not fix
 
 Batching does not fix child program start. Eight-child spawn is a separate backlog entry.
