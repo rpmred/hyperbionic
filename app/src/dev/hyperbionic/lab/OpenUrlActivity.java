@@ -1,9 +1,12 @@
 package dev.hyperbionic.lab;
 
+import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.NotificationManager;
 import android.content.ClipboardManager;
 import android.content.ClipData;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.widget.ImageView;
 import android.widget.Switch;
@@ -189,6 +192,15 @@ public final class OpenUrlActivity extends Activity {
         root.addView(display, new LinearLayout.LayoutParams(-1, 0, 1));
         setContentView(root);
         display.post(() -> hardwareCanvas = display.isHardwareAccelerated());
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[] { Manifest.permission.POST_NOTIFICATIONS }, 101);
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == 101) refreshState();
     }
 
     @Override protected void onResume() {
@@ -215,10 +227,13 @@ public final class OpenUrlActivity extends Activity {
                 openButton.setVisibility(View.GONE);
                 return;
             }
+            NotificationManager nm = getSystemService(NotificationManager.class);
+            boolean notifEnabled = nm != null && nm.areNotificationsEnabled();
             statusView.setText(
                 "PID: " + android.os.Process.myPid()
                 + "\nForeground: " + svc.isForeground()
                 + "\nDNS port: " + svc.dnsPort()
+                + "\nNotifications: " + (notifEnabled ? "enabled" : "disabled")
                 + "\nBrowser opens: " + svc.openUrlCount());
             String last = svc.lastOpenedUrl();
             currentUrl = last;

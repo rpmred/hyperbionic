@@ -145,6 +145,7 @@ def base():
         "root",
         "dev",
         "proc",
+        "sys",
         "var/lib/hyperbionic",
         "var/cache/hb-apt",
     ):

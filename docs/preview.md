@@ -7,17 +7,18 @@ This is a private developer preview for trusted projects on stock ARM64 Android.
 Use the [Mac toolchain](implementation.md#build-and-run) and an authorized phone. The manifest requires API 34 or later. [Earlier alpha.2 evidence](../results/compat-20261228/README.md) covers a Pixel with 4 KiB pages. Budget at least 558 MB for the APK and 1.56 GB for image contents, plus filesystem overhead, app installation space, caches, build outputs and any previous generations.
 
 ```sh
-export SERIAL='your-adb-serial'
 ./hb fetch
 ./hb preview
 (cd .build/preview && shasum -a 256 -c SHA256SUMS)
-./hb work --preview --serial "$SERIAL" install
-./hb work --preview --serial "$SERIAL" start
-./hb exec --preview --serial "$SERIAL" -- node --version
+./hb work --preview install
+./hb work --preview start
+./hb exec --preview -- node --version
 sh diagnostics/preview/check.sh paths
 sh diagnostics/preview/check.sh smoke
-./hb work --preview --serial "$SERIAL" stop
+./hb work --preview stop
 ```
+
+Pass `--serial DEVICE` (or export `ANDROID_SERIAL`) when more than one phone is connected; with a single ADB device, `./hb work`, `./hb exec` and `./hb tty` auto-select it. `./hb work install` also grants `POST_NOTIFICATIONS` over ADB so background `xdg-open` prompts can post notifications.
 
 `./hb preview` builds offline after fetch, runs verification and packages `.build/preview/hyperbionic.apk`. The adjacent `preview.json` identifies the package, version, APK, tool inputs, image and engine. The packager compares the shipped code and assets against the verified lab APK. Installation checks the signed APK and compares the installed bytes with the local file. Keep `.cache/research.jks` local. Changing it breaks upgrades. The checksums identify one build and do not authenticate a third party's download.
 

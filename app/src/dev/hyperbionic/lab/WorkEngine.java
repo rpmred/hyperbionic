@@ -92,7 +92,19 @@ final class WorkEngine {
         }
     }
 
-    InteractiveSpec prepareInteractive(String projectName, boolean direct,
+    static final class InteractiveSession implements AutoCloseable {
+        final Workspace lease;
+        final InteractiveSpec spec;
+        InteractiveSession(Workspace lease, InteractiveSpec spec) {
+            this.lease = lease;
+            this.spec = spec;
+        }
+        @Override public void close() throws IOException {
+            lease.close();
+        }
+    }
+
+    InteractiveSession openInteractive(String projectName, boolean direct,
                                        List<String> argv, String term) throws Exception {
         String cleanProject = ProjectStore.checkName(projectName);
         if (argv == null || argv.isEmpty() || argv.size() > 120)
@@ -104,38 +116,45 @@ final class WorkEngine {
         }
         JSONObject manifest = RuntimeService.load(app);
         String image = manifest.getString("image");
-        Path gen = resolveGeneration(app, session, image);
-        Path rootfs = gen.resolve("rootfs");
-        if (!Files.isDirectory(rootfs)) {
-            prepareWorkspace();
-        } else if (dnsProxy != null) {
-            dnsProxy.configure(rootfs);
+        Files.createDirectories(base);
+        Workspace lease = new Workspace(storageContext(), image, manifest.getLong("size"));
+        try {
+            Path gen = lease.workspace(!direct);
+            Path rootfs = (direct ? base.resolve("g-" + image) : gen).resolve("rootfs");
+            if (!direct && dnsProxy != null) {
+                dnsProxy.configure(rootfs);
+            }
+            Path projectDir = rootfs.resolve("work/spaces").resolve(cleanProject);
+            Path build = Files.createDirectories(projectDir.resolve("build"));
+            Path home = Files.createDirectories(projectDir.resolve("home"));
+            if (!direct) ProjectDefaults.seed(rootfs, home);
+            String guestSrc = "/work/spaces/" + cleanProject;
+            Path currentSrc = projectDir.resolve("current/src");
+            if (Files.isDirectory(currentSrc)) {
+                guestSrc = "/work/spaces/" + cleanProject + "/current/src";
+            }
+            String guestBuild = "/work/spaces/" + cleanProject + "/build";
+            String guestHome = "/work/spaces/" + cleanProject + "/home";
+            String[] baseEnv = direct ? loadDirectEnv(manifest, base) : loadGuestEnv(manifest);
+            String[] execArgv = buildExecArgv(direct, guestSrc, argv);
+            String[] execEnv = buildExecEnv(
+                baseEnv,
+                direct,
+                direct ? home.toString() : guestHome,
+                direct ? build.toString() : guestBuild,
+                "pty",
+                openUrlEndpoint,
+                openUrlToken,
+                term != null && !term.isEmpty() ? term : "xterm-256color");
+            String[] config = {
+                app.getApplicationInfo().nativeLibraryDir,
+                direct ? base.toString() : gen.toString()
+            };
+            return new InteractiveSession(lease, new InteractiveSpec(direct ? 1 : 2, config, execArgv, execEnv));
+        } catch (Exception e) {
+            try { lease.close(); } catch (IOException ignored) {}
+            throw e;
         }
-        Path projectDir = rootfs.resolve("work/spaces").resolve(cleanProject);
-        Path build = Files.createDirectories(projectDir.resolve("build"));
-        Path home = Files.createDirectories(projectDir.resolve("home"));
-        String guestSrc = "/work/spaces/" + cleanProject;
-        Path currentSrc = projectDir.resolve("current/src");
-        if (Files.isDirectory(currentSrc)) {
-            guestSrc = "/work/spaces/" + cleanProject + "/current/src";
-        }
-        String guestBuild = "/work/spaces/" + cleanProject + "/build";
-        String guestHome = "/work/spaces/" + cleanProject + "/home";
-        String[] baseEnv = direct ? loadDirectEnv(manifest, base) : loadGuestEnv(manifest);
-        String[] execArgv = buildExecArgv(direct, guestSrc, argv);
-        String[] execEnv = buildExecEnv(
-            baseEnv,
-            direct ? home.toString() : guestHome,
-            direct ? build.toString() : guestBuild,
-            "pty",
-            openUrlEndpoint,
-            openUrlToken,
-            term != null && !term.isEmpty() ? term : "xterm-256color");
-        String[] config = {
-            app.getApplicationInfo().nativeLibraryDir,
-            direct ? base.toString() : gen.toString()
-        };
-        return new InteractiveSpec(direct ? 1 : 2, config, execArgv, execEnv);
     }
 
     Path baseDir() { return base; }
@@ -607,6 +626,7 @@ final class WorkEngine {
             int route = direct ? 1 : 2;
             String[] execArgv = buildExecArgv(direct, guestSrc, step.argv);
             String[] execEnv = buildExecEnv(direct ? directEnv : guestEnv,
+                direct,
                 direct ? home.toString() : guestHome,
                 direct ? build.toString() : guestBuild,
                 actId,
@@ -770,13 +790,30 @@ final class WorkEngine {
         return out;
     }
 
-    private static String[] buildExecEnv(String[] baseEnv, String home, String build,
-                                         String actionId, String openUrlEndpoint,
-                                         String openUrlToken, String termOverride) {
+    static String[] buildExecEnv(String[] baseEnv, boolean direct, String home, String build,
+                                 String actionId, String openUrlEndpoint,
+                                 String openUrlToken, String termOverride) {
         Map<String, String> map = new LinkedHashMap<>();
         for (String entry : baseEnv) {
             int eq = entry.indexOf('=');
             if (eq > 0) map.put(entry.substring(0, eq), entry.substring(eq + 1));
+        }
+        if (!direct) {
+            if ("off".equals(map.get("GOPROXY"))) {
+                map.put("GOPROXY", "https://proxy.golang.org,direct");
+            }
+            if ("2".equals(map.get("GOMAXPROCS"))) {
+                map.remove("GOMAXPROCS");
+            }
+            if ("C".equals(map.get("LANG"))) {
+                map.put("LANG", "C.UTF-8");
+            }
+            if ("C".equals(map.get("LC_ALL"))) {
+                map.put("LC_ALL", "C.UTF-8");
+            }
+            map.putIfAbsent("USER", "root");
+            map.putIfAbsent("LOGNAME", "root");
+            map.putIfAbsent("SHELL", "/bin/sh");
         }
         String basePath = map.getOrDefault("PATH", "/opt/node/bin:/opt/go/bin:/opt/python/bin:/usr/bin:/bin");
         if (!basePath.startsWith(home + "/.local/bin:")) {

@@ -6,6 +6,7 @@ import android.system.OsConstants;
 import java.io.*;
 import java.nio.channels.FileChannel;
 import java.nio.channels.FileLock;
+import java.nio.channels.OverlappingFileLockException;
 import java.nio.file.*;
 import java.security.*;
 import java.util.*;
@@ -46,7 +47,12 @@ final class Workspace implements AutoCloseable {
         base = context.getFilesDir().toPath();
         lease = FileChannel.open(
             base.resolve("lease"), StandardOpenOption.WRITE, StandardOpenOption.CREATE);
-        lock = lease.tryLock();
+        try {
+            lock = lease.tryLock();
+        } catch (OverlappingFileLockException e) {
+            lease.close();
+            throw new Busy();
+        }
         if (lock == null) {
             lease.close();
             throw new Busy();

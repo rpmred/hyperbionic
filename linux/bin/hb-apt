@@ -9,6 +9,8 @@ All repository indexes and .deb archives are verified by SHA-256 over HTTPS.
 from __future__ import annotations
 
 import bz2
+import contextlib
+import fcntl
 import gzip
 import hashlib
 import io
@@ -53,6 +55,7 @@ CACHE_DIR = Path(os.environ.get("HB_APT_CACHE", "/var/cache/hb-apt"))
 ROOT_DIR = Path(os.environ.get("HB_APT_ROOT", "/"))
 BASE_STATUS = STATE_DIR / "base-packages.json"
 INSTALLED_STATUS = STATE_DIR / "installed.json"
+LOCK_FILE = STATE_DIR / ".hb-apt.lock"
 INDEX_FILE = CACHE_DIR / "index.json"
 ARCHIVES_DIR = CACHE_DIR / "archives"
 
@@ -187,6 +190,59 @@ def save_json_atomic(path: Path, data) -> None:
     tmp = path.parent / f".{path.name}.{uuid.uuid4().hex}"
     tmp.write_text(json.dumps(data, sort_keys=True, indent=2) + "\n", encoding="utf-8")
     os.replace(tmp, path)
+
+
+@contextlib.contextmanager
+def apt_lock():
+    LOCK_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with open(LOCK_FILE, "a+", encoding="utf-8") as lf:
+        fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+
+
+ALTERNATIVE_LIBS = {
+    "/usr/lib/aarch64-linux-gnu/blas/libblas.so.3": ("/usr/lib/aarch64-linux-gnu/libblas.so.3", "blas/libblas.so.3"),
+    "/usr/lib/aarch64-linux-gnu/blas/libblas.so": ("/usr/lib/aarch64-linux-gnu/libblas.so", "blas/libblas.so"),
+    "/usr/lib/aarch64-linux-gnu/lapack/liblapack.so.3": ("/usr/lib/aarch64-linux-gnu/liblapack.so.3", "lapack/liblapack.so.3"),
+    "/usr/lib/aarch64-linux-gnu/lapack/liblapack.so": ("/usr/lib/aarch64-linux-gnu/liblapack.so", "lapack/liblapack.so"),
+}
+
+ALTERNATIVE_JVM_TOOLS = frozenset(
+    {"java", "javac", "jar", "javadoc", "javap", "jcmd", "jps", "keytool", "jshell"}
+)
+
+
+def reconcile_alternatives(files: list[str], root: Path = ROOT_DIR) -> list[str]:
+    """Create standard Debian update-alternatives symlinks skipped in rootless unpack."""
+    added: list[str] = []
+    seen = set(files)
+    for rel_abs in list(files):
+        lib_alt = ALTERNATIVE_LIBS.get(rel_abs)
+        if lib_alt:
+            link_abs, target = lib_alt
+            dst = root / link_abs.lstrip("/")
+            if not dst.exists() and not dst.is_symlink():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                os.symlink(target, dst)
+                if link_abs not in seen:
+                    added.append(link_abs)
+                    seen.add(link_abs)
+            continue
+        m = re.fullmatch(r"/usr/lib/jvm/([^/]+)/bin/([^/]+)", rel_abs)
+        if m and m.group(2) in ALTERNATIVE_JVM_TOOLS:
+            jvm_dir, tool = m.group(1), m.group(2)
+            link_abs = f"/usr/bin/{tool}"
+            dst = root / "usr/bin" / tool
+            if not dst.exists() and not dst.is_symlink():
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                os.symlink(f"../lib/jvm/{jvm_dir}/bin/{tool}", dst)
+                if link_abs not in seen:
+                    added.append(link_abs)
+                    seen.add(link_abs)
+    return added
 
 
 def installed_map() -> dict[str, dict]:
@@ -427,6 +483,7 @@ def extract_deb(deb_path: Path, root: Path = ROOT_DIR) -> list[str]:
             os.chmod(tmp, (src_path.stat().st_mode & 0o777) | 0o600)
             os.replace(tmp, dst_path)
 
+    written.extend(reconcile_alternatives(written, root=root))
     return written
 
 
@@ -578,7 +635,8 @@ def main(argv: list[str]) -> int:
         if not args or args[0] in ("-l", "--list"):
             return cmd_list()
         if args[0] in ("-i", "--install") and len(args) >= 2:
-            return cmd_install(args[1:])
+            with apt_lock():
+                return cmd_install(args[1:])
         sys.stderr.write("Usage: dpkg -l | dpkg -i <file.deb>\n")
         return 2
     if not args or args[0] in ("-h", "--help"):
@@ -587,9 +645,11 @@ def main(argv: list[str]) -> int:
     cmd = args[0]
     rest = args[1:]
     if cmd == "update":
-        return cmd_update()
+        with apt_lock():
+            return cmd_update()
     if cmd == "install":
-        return cmd_install(rest)
+        with apt_lock():
+            return cmd_install(rest)
     if cmd == "search":
         return cmd_search(rest)
     if cmd in ("show", "info"):
@@ -597,7 +657,8 @@ def main(argv: list[str]) -> int:
     if cmd in ("list", "installed"):
         return cmd_list()
     if cmd == "clean":
-        return cmd_clean()
+        with apt_lock():
+            return cmd_clean()
     sys.stderr.write(f"hb-apt: unknown command: {cmd}\n")
     return 2
 

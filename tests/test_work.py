@@ -139,6 +139,25 @@ class WorkCli(unittest.TestCase):
         with self.assertRaises(work.HttpError):
             c.observe("job1", conflict)
 
+    def test_resolve_serial_auto_detect(self):
+        with patch.dict(os.environ, {}, clear=False):
+            os.environ.pop("ANDROID_SERIAL", None)
+            self.assertEqual(work.resolve_serial("explicit-1"), "explicit-1")
+            with patch("work.sp.check_output", return_value="List of devices attached\nABC123\tdevice\n\n"):
+                self.assertEqual(work.resolve_serial(None), "ABC123")
+            with (
+                patch("work.sp.check_output", return_value="List of devices attached\n\n"),
+                self.assertRaisesRegex(ValueError, "no ADB device"),
+            ):
+                work.resolve_serial(None)
+            with (
+                patch("work.sp.check_output", return_value="List of devices attached\nA\tdevice\nB\tdevice\n"),
+                self.assertRaisesRegex(ValueError, "multiple ADB devices"),
+            ):
+                work.resolve_serial(None)
+        with patch.dict(os.environ, {"ANDROID_SERIAL": "ENV999"}):
+            self.assertEqual(work.resolve_serial(None), "ENV999")
+
     def test_no_debuggable_workbench_remains(self):
         self.assertFalse((ROOT / "experiments/workbench/AndroidManifest.xml").exists())
         self.assertFalse((ROOT / "experiments/workbench/controller.py").exists())
@@ -252,6 +271,8 @@ class GuestBridgeTools(unittest.TestCase):
 
             add_file("./usr/include/foo.h", b"#define FOO 42\n")
             add_file("./lib/aarch64-linux-gnu/libfoo.so.1.0", b"ELFDATA", 0o755)
+            add_file("./usr/lib/aarch64-linux-gnu/blas/libblas.so.3", b"BLAS", 0o644)
+            add_file("./usr/lib/jvm/java-21-openjdk-arm64/bin/java", b"JVM", 0o755)
             sym = tarfile.TarInfo("./lib/aarch64-linux-gnu/libfoo.so.1")
             sym.type = tarfile.SYMTYPE
             sym.linkname = "libfoo.so.1.0"
@@ -283,6 +304,21 @@ class GuestBridgeTools(unittest.TestCase):
             # Documentation skipped.
             self.assertFalse((root / "usr/share/doc/foo/README").exists())
             self.assertIn("/usr/include/foo.h", files)
+            # Debian alternatives reconciled & recorded for PackageUpgrade.
+            self.assertTrue((root / "usr/lib/aarch64-linux-gnu/libblas.so.3").is_symlink())
+            self.assertEqual(os.readlink(root / "usr/lib/aarch64-linux-gnu/libblas.so.3"), "blas/libblas.so.3")
+            self.assertIn("/usr/lib/aarch64-linux-gnu/libblas.so.3", files)
+            self.assertTrue((root / "usr/bin/java").is_symlink())
+            self.assertEqual(os.readlink(root / "usr/bin/java"), "../lib/jvm/java-21-openjdk-arm64/bin/java")
+            self.assertIn("/usr/bin/java", files)
+            # Lock file works cleanly.
+            old_lock = mod.LOCK_FILE
+            try:
+                mod.LOCK_FILE = Path(td) / ".hb-apt.lock"
+                with mod.apt_lock():
+                    self.assertTrue(mod.LOCK_FILE.is_file())
+            finally:
+                mod.LOCK_FILE = old_lock
             # Clean removes cached .deb archives.
             cache_dir = Path(td) / "cache/archives"
             cache_dir.mkdir(parents=True)

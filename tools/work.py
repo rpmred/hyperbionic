@@ -615,9 +615,38 @@ class Client:
             delay = min(2, delay * 2)
 
 
+def resolve_serial(explicit):
+    if explicit:
+        return explicit
+    env_serial = os.environ.get("ANDROID_SERIAL", "").strip()
+    if env_serial:
+        return env_serial
+    out = sp.check_output(["adb", "devices"], text=True, timeout=15)
+    devices = []
+    for line in out.splitlines()[1:]:
+        parts = line.strip().split()
+        if len(parts) >= 2 and parts[1] == "device":
+            devices.append(parts[0])
+    if len(devices) == 1:
+        return devices[0]
+    if not devices:
+        raise ValueError("no ADB device connected (pass --serial or connect a phone)")
+    raise ValueError(f"multiple ADB devices connected ({', '.join(devices)}); pass --serial")
+
+
+def _grant_notifications(adb, pkg):
+    with contextlib.suppress(Exception):
+        sp.run(
+            adb + ["shell", "pm", "grant", pkg, "android.permission.POST_NOTIFICATIONS"],
+            check=False,
+            capture_output=True,
+            timeout=15,
+        )
+
+
 def run_exec(argv, force_tty=False):
     parser = argparse.ArgumentParser(prog="hb tty" if force_tty else "hb exec")
-    parser.add_argument("--serial", required=True)
+    parser.add_argument("--serial", default=None)
     targets = parser.add_mutually_exclusive_group()
     targets.add_argument("--preview", action="store_true")
     targets.add_argument("--beside", action="store_true")
@@ -638,8 +667,12 @@ def run_exec(argv, force_tty=False):
             cmd = ["/usr/bin/bash", "-i"]
         else:
             parser.error("command required (use -- CMD...)")
+    try:
+        serial = resolve_serial(args.serial)
+    except ValueError as err:
+        parser.error(str(err))
     pkg = preview.PACKAGE if args.preview else BESIDE if args.beside else PACKAGE
-    c = Client(args.serial, None, args.session, pkg=pkg)
+    c = Client(serial, None, args.session, pkg=pkg)
     try:
         if force_tty or args.tty:
             rc = c.run_pty(
@@ -745,10 +778,12 @@ def main():
         else:
             sp.run([str(build.ROOT / "hb"), "build", "--offline"], check=True)
         return
-    if not args.serial:
-        parser.error("--serial required")
+    try:
+        serial = resolve_serial(args.serial)
+    except ValueError as err:
+        parser.error(str(err))
 
-    c = Client(args.serial, args.reconnect, args.session, pkg=pkg)
+    c = Client(serial, args.reconnect, args.session, pkg=pkg)
     try:
         if action == "install":
             if args.preview:
@@ -761,6 +796,7 @@ def main():
                     if endpoint.get("running") is not False:
                         sys.exit("Stop the preview after its jobs finish before upgrading.")
                 sp.check_call(c.adb + ["install", "-r", "--no-incremental", str(apk)])
+                _grant_notifications(c.adb, pkg)
                 preview.check_device(c.adb, apk)
                 return
             if (
@@ -775,6 +811,7 @@ def main():
                     c.stop()
                     time.sleep(1)
             sp.check_call(c.adb + ["install", "-r", "--no-incremental", str(apk)])
+            _grant_notifications(c.adb, pkg)
             return
         if action == "start":
             info = c.start()
@@ -876,7 +913,9 @@ if __name__ == "__main__":
         if e.status == 404:
             sys.exit("Job or workspace unavailable. Check the device, session and ID.")
         if e.status == 409:
-            sys.exit("Job ID already used for a different request or deadline.")
+            if "job id" in str(e).lower():
+                sys.exit("Job ID already used for a different request or deadline.")
+            sys.exit(f"Conflict (409): {e}")
         sys.exit(f"Service error ({e.status}): {e}")
     except (TransportError, sp.CalledProcessError) as e:
         sys.exit(f"Transport error: {e}")

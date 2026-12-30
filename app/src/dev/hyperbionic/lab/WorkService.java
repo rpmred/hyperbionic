@@ -622,7 +622,7 @@ public final class WorkService extends Service {
         boolean notificationPosted = false;
         try {
             NotificationManager nm = getSystemService(NotificationManager.class);
-            if (nm != null) {
+            if (nm != null && nm.areNotificationsEnabled()) {
                 if (nm.getNotificationChannel(BROWSER_CHANNEL_ID) == null) {
                     NotificationChannel ch = new NotificationChannel(
                         BROWSER_CHANNEL_ID, "Hyperbionic Browser OAuth", NotificationManager.IMPORTANCE_HIGH);
@@ -723,107 +723,121 @@ public final class WorkService extends Service {
         ensureSession(session);
         WorkEngine engine = new WorkEngine(
             this, session, false, dnsProxy, openUrlEndpoint(), openUrlToken());
-        WorkEngine.InteractiveSpec spec = engine.prepareInteractive(project, direct, argv, term);
-
-        int[] outFdAndErr = new int[2];
-        int deadlineMs = (int) Math.min(Integer.MAX_VALUE, timeoutSec * 1000L);
-        long ptyToken = SystemClock.elapsedRealtimeNanos();
-        int rc = RuntimeService.startPty(
-            ptyToken, spec.route, spec.config, spec.argv, spec.env, deadlineMs, cols, rows, outFdAndErr);
-        if (rc != 0 || outFdAndErr[0] < 0) {
-            sendJson(out, 500, Map.of("error", "startPty failed: " + rc));
+        WorkEngine.InteractiveSession interactive;
+        try {
+            interactive = engine.openInteractive(project, direct, argv, term);
+        } catch (Workspace.Busy busy) {
+            sendJson(out, 409, Map.of("error", "workspace busy"));
+            return;
+        } catch (Workspace.Quarantined q) {
+            sendJson(out, 409, Map.of("error", String.valueOf(q.getMessage())));
             return;
         }
 
-        ParcelFileDescriptor masterPfd = ParcelFileDescriptor.adoptFd(outFdAndErr[0]);
-        sock.setSoTimeout(0);
-        String hdr = "HTTP/1.1 200 OK\r\n"
-            + "Content-Type: application/octet-stream\r\n"
-            + "X-Hyperbionic-Pty: 1\r\n"
-            + "Connection: close\r\n\r\n";
-        out.write(hdr.getBytes(StandardCharsets.US_ASCII));
-        out.flush();
-
-        FileInputStream ptyIn = new FileInputStream(masterPfd.getFileDescriptor());
-        FileOutputStream ptyOut = new FileOutputStream(masterPfd.getFileDescriptor());
-
-        Thread outPump = new Thread(() -> {
-            byte[] buf = new byte[8192];
-            try {
-                for (int n; (n = ptyIn.read(buf)) != -1;) {
-                    writePtyFrame(out, PTY_STDOUT, buf, n);
-                }
-            } catch (IOException ignored) {
+        try (WorkEngine.InteractiveSession leased = interactive) {
+            WorkEngine.InteractiveSpec spec = leased.spec;
+            int[] outFdAndErr = new int[2];
+            int deadlineMs = (int) Math.min(Integer.MAX_VALUE, timeoutSec * 1000L);
+            long ptyToken = SystemClock.elapsedRealtimeNanos();
+            int rc = RuntimeService.startPty(
+                ptyToken, spec.route, spec.config, spec.argv, spec.env, deadlineMs, cols, rows, outFdAndErr);
+            if (rc != 0 || outFdAndErr[0] < 0) {
+                sendJson(out, 500, Map.of("error", "startPty failed: " + rc));
+                return;
             }
-        }, "hb-pty-out");
-        outPump.setDaemon(true);
-        outPump.start();
 
-        Thread inPump = new Thread(() -> {
-            byte[] fhdr = new byte[5];
-            try {
-                while (true) {
-                    int off = 0;
-                    while (off < 5) {
-                        int n = body.read(fhdr, off, 5 - off);
-                        if (n < 0) {
+            ParcelFileDescriptor masterPfd = ParcelFileDescriptor.adoptFd(outFdAndErr[0]);
+            sock.setSoTimeout(0);
+            String hdr = "HTTP/1.1 200 OK\r\n"
+                + "Content-Type: application/octet-stream\r\n"
+                + "X-Hyperbionic-Pty: 1\r\n"
+                + "Connection: close\r\n\r\n";
+            out.write(hdr.getBytes(StandardCharsets.US_ASCII));
+            out.flush();
+
+            FileInputStream ptyIn = new FileInputStream(masterPfd.getFileDescriptor());
+            FileOutputStream ptyOut = new FileOutputStream(masterPfd.getFileDescriptor());
+
+            Thread outPump = new Thread(() -> {
+                byte[] buf = new byte[8192];
+                try {
+                    for (int n; (n = ptyIn.read(buf)) != -1;) {
+                        writePtyFrame(out, PTY_STDOUT, buf, n);
+                    }
+                } catch (IOException ignored) {
+                }
+            }, "hb-pty-out");
+            outPump.setDaemon(true);
+            outPump.start();
+
+            Thread inPump = new Thread(() -> {
+                byte[] fhdr = new byte[5];
+                try {
+                    while (true) {
+                        int off = 0;
+                        while (off < 5) {
+                            int n = body.read(fhdr, off, 5 - off);
+                            if (n < 0) {
+                                RuntimeService.cancelPty(ptyToken);
+                                return;
+                            }
+                            off += n;
+                        }
+                        int type = fhdr[0] & 0xff;
+                        int len = ((fhdr[1] & 0xff) << 24)
+                            | ((fhdr[2] & 0xff) << 16)
+                            | ((fhdr[3] & 0xff) << 8)
+                            | (fhdr[4] & 0xff);
+                        if (len < 0 || len > 1_048_576) {
                             RuntimeService.cancelPty(ptyToken);
                             return;
                         }
-                        off += n;
+                        byte[] payload = len > 0 ? readExact(body, len) : new byte[0];
+                        if (type == PTY_STDIN) {
+                            ptyOut.write(payload);
+                            ptyOut.flush();
+                        } else if (type == PTY_RESIZE && len == 4) {
+                            int c = ((payload[0] & 0xff) << 8) | (payload[1] & 0xff);
+                            int r = ((payload[2] & 0xff) << 8) | (payload[3] & 0xff);
+                            RuntimeService.resizePty(masterPfd.getFd(), c, r);
+                        } else if (type == PTY_CANCEL) {
+                            RuntimeService.cancelPty(ptyToken);
+                        } else if (type == PTY_EOF) {
+                            ptyOut.write(0x04);
+                            ptyOut.flush();
+                        }
                     }
-                    int type = fhdr[0] & 0xff;
-                    int len = ((fhdr[1] & 0xff) << 24)
-                        | ((fhdr[2] & 0xff) << 16)
-                        | ((fhdr[3] & 0xff) << 8)
-                        | (fhdr[4] & 0xff);
-                    if (len < 0 || len > 1_048_576) {
-                        RuntimeService.cancelPty(ptyToken);
-                        return;
-                    }
-                    byte[] payload = len > 0 ? readExact(body, len) : new byte[0];
-                    if (type == PTY_STDIN) {
-                        ptyOut.write(payload);
-                        ptyOut.flush();
-                    } else if (type == PTY_RESIZE && len == 4) {
-                        int c = ((payload[0] & 0xff) << 8) | (payload[1] & 0xff);
-                        int r = ((payload[2] & 0xff) << 8) | (payload[3] & 0xff);
-                        RuntimeService.resizePty(masterPfd.getFd(), c, r);
-                    } else if (type == PTY_CANCEL) {
-                        RuntimeService.cancelPty(ptyToken);
-                    } else if (type == PTY_EOF) {
-                        ptyOut.write(0x04);
-                        ptyOut.flush();
-                    }
+                } catch (IOException ignored) {
+                    RuntimeService.cancelPty(ptyToken);
                 }
-            } catch (IOException ignored) {
-                RuntimeService.cancelPty(ptyToken);
-            }
-        }, "hb-pty-in");
-        inPump.setDaemon(true);
-        inPump.start();
+            }, "hb-pty-in");
+            inPump.setDaemon(true);
+            inPump.start();
 
-        int[] status = new int[5];
-        try {
-            RuntimeService.waitAndClosePty(ptyToken, status);
-            try { outPump.join(2000L); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
-            byte[] exitPayload = new byte[8];
-            int exitCode = status[0];
-            int signal = status[1];
-            exitPayload[0] = (byte) ((exitCode >>> 24) & 0xff);
-            exitPayload[1] = (byte) ((exitCode >>> 16) & 0xff);
-            exitPayload[2] = (byte) ((exitCode >>> 8) & 0xff);
-            exitPayload[3] = (byte) (exitCode & 0xff);
-            exitPayload[4] = (byte) ((signal >>> 24) & 0xff);
-            exitPayload[5] = (byte) ((signal >>> 16) & 0xff);
-            exitPayload[6] = (byte) ((signal >>> 8) & 0xff);
-            exitPayload[7] = (byte) (signal & 0xff);
+            int[] status = new int[5];
             try {
-                writePtyFrame(out, PTY_EXIT, exitPayload, 8);
-            } catch (IOException ignored) {
+                RuntimeService.waitAndClosePty(ptyToken, status);
+                try { outPump.join(2000L); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+                byte[] exitPayload = new byte[8];
+                int exitCode = status[0];
+                int signal = status[1];
+                exitPayload[0] = (byte) ((exitCode >>> 24) & 0xff);
+                exitPayload[1] = (byte) ((exitCode >>> 16) & 0xff);
+                exitPayload[2] = (byte) ((exitCode >>> 8) & 0xff);
+                exitPayload[3] = (byte) (exitCode & 0xff);
+                exitPayload[4] = (byte) ((signal >>> 24) & 0xff);
+                exitPayload[5] = (byte) ((signal >>> 16) & 0xff);
+                exitPayload[6] = (byte) ((signal >>> 8) & 0xff);
+                exitPayload[7] = (byte) (signal & 0xff);
+                try {
+                    writePtyFrame(out, PTY_EXIT, exitPayload, 8);
+                } catch (IOException ignored) {
+                }
+            } finally {
+                try { masterPfd.close(); } catch (IOException ignored) {}
+                try { sock.shutdownInput(); } catch (IOException ignored) {}
+                try { inPump.join(1000L); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
             }
-        } finally {
-            try { masterPfd.close(); } catch (IOException ignored) {}
         }
     }
 

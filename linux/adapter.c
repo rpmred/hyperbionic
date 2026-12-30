@@ -28,7 +28,8 @@ int hb_command_init(const hb_request* req, hb_command* cmd) {
         if (snprintf(cmd->tool, PATH_MAX, "%s/libtawcroot.so", req->libs) >= PATH_MAX ||
             snprintf(cmd->cwd, PATH_MAX, "%s/rootfs", req->workspace) >= PATH_MAX)
             return -ENAMETOOLONG;
-        char* prefix[] = {cmd->tool, "-r", cmd->cwd, "-b", "/dev:/dev", "-b", "/proc:/proc", "--"};
+        char* prefix[] = {cmd->tool, "-r", cmd->cwd, "-b", "/dev:/dev", "-b", "/proc:/proc",
+                          "-b", "/sys:/sys", "--"};
         for (size_t j = 0; j < sizeof(prefix) / sizeof(*prefix); j++) cmd->args[i++] = prefix[j];
         for (size_t j = 0; j < n; j++) cmd->args[i++] = req->argv[j];
     } else
