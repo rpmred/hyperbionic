@@ -1,0 +1,54 @@
+# Batch the file calls: plan
+
+Date: 30 December 2026.
+Backlog entry: 256-file traversal. See [failure backlog](molmoweb2-lessons.md).
+Measured gap: 256 metadata checks cost 0.265 ms direct, 3.116 ms on the Linux route.
+256 opens and closes cost 0.574 ms direct, 3.461 ms on the Linux route.
+Source: [performance, section 4](../docs/performance.md).
+
+## What one walk does today
+
+The probe in `tests/native/probe.c` walks 256 files.
+For each file the probe makes four calls:
+
+1. `fstatat` — check the file size.
+2. `openat` — open the file.
+3. `read` — read four bytes.
+4. `close` — close the file.
+
+Total: about 1,024 calls for one walk.
+On the Linux route, each name-based call pays path recovery and path walking.
+A directory listing (`getdents64`) is already one call for all names. Listing is not the gap.
+Name lookup and metadata are the gap.
+
+## What batching means here
+
+Batching does not change the guest program. The guest still makes 1,024 calls.
+Batching changes the engine answer:
+
+- Answer `fstatat` from engine memory when the directory is unchanged.
+- Prove the directory unchanged with one `statx` on the directory, not one walk per file.
+- Drop cached answers on rename, link, unlink, and directory replacement.
+  The path table already drops entries on those events.
+
+The guest sees the same results. The engine crosses into path walking once per directory, not once per file.
+
+## Steps, in order
+
+1. **Instrument first.** Count time in path recovery, path walking, and metadata adjustment
+   for one 256-file walk. Code points are named in [performance, section 4](../docs/performance.md):
+   `vendor/tawcroot/src/syscalls_fs.c`, `path_walk.c`, `syscalls_stat.c`.
+   No fix before the split is measured. Rule 2 in [the lessons file](molmoweb2-lessons.md) applies.
+2. **Prototype behind a flag.** Serve metadata from memory for one directory at a time.
+   Validate with one `statx` per directory walk. Keep the stopped fallback for any doubt.
+3. **Run the engine tests in the VM.** `tests/engine/run.sh` holds 1,104 tests.
+   All tests must pass. Add a test: rename a file mid-walk, expect the new name's metadata.
+4. **Measure on one phone, alone.** Exclusive Pixel window, 60 pairs, production build.
+   A contended run does not count. Rule 4 in [the lessons file](molmoweb2-lessons.md) applies.
+5. **Close or keep the backlog entry.** The entry closes only at or under the 10% gate,
+   with a second-source check. Otherwise the measured split stays in the performance doc.
+
+## What batching will not fix
+
+Batching does not fix child program start. Eight-child spawn is a separate backlog entry.
+Batching does not make the Linux route qualified. Batching is one candidate for one entry.
