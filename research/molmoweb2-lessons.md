@@ -86,6 +86,22 @@ a matched control, a second phone, exported bytes verified outside the app, or a
 
 Each entry closes only with: a fix, a clean exclusive-phone re-run, and a second-source check.
 
+## Where the loop runs, and where the loop does not run
+
+The loop runs only where work repeats, an independent checker exists,
+failures can be named and kept, and a next round can act on the failures.
+No language model takes part. Checkers are the gate, checksums, and external verification.
+
+| Place | Repeated task | Independent checker | Failure memory | Next round acts by |
+|---|---|---|---|---|
+| Qualification | Timed workloads on a phone | Matched native control, second-source check | The failure backlog in this file | Group D and Group E in [next steps](../docs/next-steps.md) |
+| Upgrade migration | Install over an existing image | Exported bytes verified outside the app | Blocked-migration cases in [preview](../docs/preview.md) | Preserving or rejecting each named case before release |
+| `hb-apt` installs | Debian package installs | SHA-256 digest on index and archive | Rejected packages and collision cases | Refusing the named package or path in later installs |
+
+The loop does not run in the syscall fast path.
+The fast path answers from current state, correctly, every time.
+The loop runs around the engine: measuring, naming failures, and choosing changes.
+
 ## How the rules get used
 
 - A new result names the backlog entry the result addresses, or states "no backlog entry."
