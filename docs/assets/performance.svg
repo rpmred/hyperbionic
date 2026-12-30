@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="980" height="430" viewBox="0 0 980 430">
+<rect width="100%" height="100%" fill="#0e1530"/>
+<defs><linearGradient id="iri" x1="0" x2="1"><stop offset="0" stop-color="#2dd4bf"/><stop offset=".5" stop-color="#8b5cf6"/><stop offset="1" stop-color="#ec4899"/></linearGradient></defs>
+<rect x="0" y="0" width="980" height="10" fill="url(#iri)"/>
+<text x="28" y="48" fill="#fff" font-family="monospace" font-size="24" font-weight="bold">OVERHEAD vs NATIVE — LOWER IS BETTER</text>
+<text x="28" y="72" fill="#9fb0d0" font-family="monospace" font-size="13">Pixel 11 Pro XL · median · cell-shaded blocks · green band = 10% gate</text>
+<rect x="250" y="82" width="62.0" height="276" fill="#123524"/>
+<text x="238" y="114" fill="#dbe4f5" font-family="monospace" font-size="14" text-anchor="end">Compute (app)</text>
+<rect x="250" y="90" width="11.16" height="30" fill="#2fbf71" stroke="#0e1530" stroke-width="3"/>
+<text x="271.16" y="111" fill="#fff" font-family="monospace" font-size="14">+1.8%</text>
+<text x="238" y="166" fill="#dbe4f5" font-family="monospace" font-size="14" text-anchor="end">8 children (app)</text>
+<rect x="250" y="142" width="83.7" height="30" fill="#f2b134" stroke="#0e1530" stroke-width="3"/>
+<text x="343.7" y="163" fill="#fff" font-family="monospace" font-size="14">+13.5%</text>
+<text x="238" y="218" fill="#dbe4f5" font-family="monospace" font-size="14" text-anchor="end">256 files (app)</text>
+<rect x="250" y="194" width="169.88" height="30" fill="#ef6461" stroke="#0e1530" stroke-width="3"/>
+<text x="429.88" y="215" fill="#fff" font-family="monospace" font-size="14">+27.4%</text>
+<text x="238" y="270" fill="#dbe4f5" font-family="monospace" font-size="14" text-anchor="end">256 files (Linux route)</text>
+<rect x="250" y="246" width="245.52" height="30" fill="#ef6461" stroke="#0e1530" stroke-width="3"/>
+<text x="505.52" y="267" fill="#fff" font-family="monospace" font-size="14">+39.6%</text>
+<text x="238" y="322" fill="#dbe4f5" font-family="monospace" font-size="14" text-anchor="end">8 children (Linux route)</text>
+<rect x="250" y="298" width="554.2800000000001" height="30" fill="#b8336a" stroke="#0e1530" stroke-width="3"/>
+<text x="814.2800000000001" y="319" fill="#fff" font-family="monospace" font-size="14">+89.4%</text>
+<line x1="312.0" y1="76" x2="312.0" y2="360" stroke="#2fbf71" stroke-width="3" stroke-dasharray="6 5"/>
+<text x="312.0" y="384" fill="#2fbf71" font-family="monospace" font-size="12" text-anchor="middle">10% GATE</text>
+<text x="28" y="408" fill="#9fb0d0" font-family="monospace" font-size="12">Removed already: 50–150 ms process copy/job · 3 storage syncs/job · repeated path walks. Remaining gap: per-program engine start + per-file lookup.</text>
+</svg>

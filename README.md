@@ -1,97 +1,58 @@
+<p align="center">
+  <img src="docs/assets/asl-penguin.png" alt="Android Subsystem for Linux mascot: an iridescent penguin with no ears" width="220">
+</p>
+
 # Android Subsystem for Linux
 
-**Linux programs, running natively on a stock Android phone. No root. No VM. No emulator.**
+**Run Linux programs on a stock Android phone. No root. No VM. No emulator.**
 
-The Android Subsystem for Linux (ASL) — formerly Hyperbionic — runs unmodified ARM64 Linux binaries inside an ordinary Android app. The guest and the host are the same process: ARM64 instructions execute directly on the phone CPU, and the Android kernel answers every syscall the two environments agree on. ASL intervenes only where Android and Linux differ.
+Getting anything real to run on Android is a pain, for reasons every Android developer already knows: the app lifecycle kills your process, there is no `/bin`, no shell, no hard links, no compiler, and the sandbox was designed to keep programs in, not let your programs run. Root fixes it by breaking the phone's security model. A VM fixes it by paying for a second computer inside the first.
 
-> **Status: 0.1.0-alpha.3 — private developer preview.** Trusted code only. See [Limits](#limits) before use.
+The Android Subsystem for Linux is the other door: an ordinary app that answers Linux system calls from inside its own process. ARM64 code runs natively on the phone CPU. The Android kernel handles every call the two systems agree on. This runtime intervenes only where Android and Linux disagree — patched loader and libc for the fast path, a stopped fallback for everything unusual.
 
-## Why
+> Status: 0.1.0-alpha.3, private developer preview. Trusted code only.
 
-A stock Android phone is the most capable computer most people own, and it will not run the programs they choose: no shell, no `/bin`, no hard links, no compiler, no package manager. Root, a VM, and an emulator each buy that back at a price ASL refuses to pay. ASL takes the fourth door: an ordinary app answers Linux system calls from inside its own process.
+## Pick your package
 
-## How it works
+| Package | Size | What is inside |
+| --- | --- | --- |
+| **Light** (`./hb preview --minimal`) | 84 MiB APK, 213 MiB unpacked | Debian userspace, bash, git, ripgrep, curl, SQLite, Python 3.15, and `hb-apt` to install the rest on demand |
+| **Full** (`./hb preview`) | ~558 MiB APK, 1.56 GiB unpacked | Everything in Light, plus Node.js, TypeScript, pnpm, Go, Rust, Cargo, GCC/G++, CMake, Ninja, uv, and pytest — the whole workstation, preloaded |
 
-1. **No stop, where possible.** A patched copy of the dynamic loader, libc, and static binaries sits in `<store>.shim/`. Calls ASL answers jump directly to the engine; originals are never modified.
-2. **Paths resolved once.** A shared table maps guest directories to real directories for every process in a session. Rename, link, and unlink invalidate exactly the affected entries.
-3. **Fewer kernel round-trips.** Paths are issued relative to the working directory or an open directory where shorter, and a new program inherits engine state instead of rebuilding it.
-4. **Hard links, emulated only where needed.** Android refuses hard links to apps, so linked files live behind special symlinks in a store, with a bitmap marking open files whose link count needs correction.
-5. **A safe fallback for everything else.** Unusual calls take a stopped (seccomp-style) route, and every shortcut falls back to that route when unsure.
+Both packages are the same runtime, same engine, same signing key. Light installs compilers and runtimes later with `hb-apt install nodejs` or `hb-apt install gcc g++ make`. Full starts working offline immediately.
 
-## What ships
-
-One non-debuggable Android Foreground Service APK (`dev.hyperbionic.lab`, preview: `dev.hyperbionic.preview`) with:
-
-- Node.js, TypeScript, pnpm, Python, pytest, uv, Go, Rust, Cargo, Git, ripgrep, SQLite, GCC/G++, CMake, Ninja
-- `./hb exec` — non-interactive commands, streamed output, up to 24 h deadlines
-- `./hb tty` — full interactive PTY (`./hb exec --tty`) with resize and controlling terminal
-- `./hb work` — persistent workspaces, detached jobs, disconnect/reconnect, cancellation, recovery after worker loss
-- `hb-apt` / `apt-get` — on-demand Debian 13 (`trixie`) ARM64 packages, SHA-256 verified
-- Host-assisted guest DNS (`127.0.0.53:53` → Android `DnsResolver`) and bundled TLS roots
-- A Browser OAuth bridge: guest `xdg-open` opens validated URLs in Android Chrome and returns the localhost callback
-- An Android library API (`./hb sdk`) for job submission, logs, cancellation, terminal sessions, and verified exports — see [the API guide](docs/android-sdk.md)
-
-## Quick start
-
-Requires a Mac build host and an authorized ARM64 phone (API 34+, 4 KiB pages tested).
+## Try it
 
 ```sh
-export SERIAL="$(adb devices | awk 'NR==2{print $1}')"   # or omit with one device attached
 ./hb fetch
-./hb preview                                             # builds .build/preview/hyperbionic.apk
-(cd .build/preview && shasum -a 256 -c SHA256SUMS)
-./hb work --preview --serial "$SERIAL" install
-./hb work --preview --serial "$SERIAL" start
-./hb exec --preview --serial "$SERIAL" -- node --version
-./hb tty  --preview --serial "$SERIAL" -- /usr/bin/bash -i
+./hb preview            # or: ./hb preview --minimal
+./hb work --preview install
+./hb work --preview start
+./hb exec --preview -- node --version
+./hb tty  --preview -- /usr/bin/bash -i
 ```
 
-Use the same local signing key for upgrades. Image upgrades preserve idle workspaces, project versions, `hb-apt` packages, and the emulated link store; details and failure modes are in [the preview guide](docs/preview.md).
+One authorized ARM64 phone (API 34+), auto-detected when a single device is attached. Long jobs survive disconnects; `./hb work` lists, rejoins, and cancels them. Guest `xdg-open` opens OAuth in Chrome and returns the callback. See the [preview guide](docs/preview.md).
 
-## What it runs
+## Performance, shown straight
 
-Measured on a physical Pixel 11 Pro XL — single observations, not a speed rating:
+<p align="center">
+  <img src="docs/assets/performance.svg" alt="Cell-shaded bar chart of overhead versus native on a Pixel: compute +1.8 percent inside the 10 percent gate, child programs and file traversal outside the gate, Linux route highest" width="100%">
+</p>
 
-| Input | Result on the phone | Elapsed |
-| --- | --- | ---: |
-| Node.js 26.15.1 | Built native addon, installed offline npm package, self-launch, hard-link identity check | 4.22 s |
-| CPython 3.15.3 | Built native extension, assembled and installed wheel offline, isolated import | 8.46 s |
-| Go 1.27.5 | Pure Go across 8 goroutines; cgo program with SQLite transaction | 14.38 s · 3.14 s |
-| SQLite 3.55.0 | Built amalgamation, CLI, and loadable extension; relink and reopen | 6.18 s · 1.63 s |
+The gate is 10% overhead against a matched native control, median and p95. Compute is inside the gate. Program startup and file traversal are not — yet. The chart does not hide the misses, and the work to close them is named: per-program engine start cost and per-file lookup cost ([Group D and Group E](docs/next-steps.md)). Already removed: a 50–150 ms process copy per job, three storage syncs per job, and repeated path walks. Full measurements and raw logs: [performance](docs/performance.md) and [qualification](docs/qualification.md).
 
-**Performance, honestly:** the gate requires both median and p95 overhead within 8% (target) / 10% (pass). Compute passes on both routes. File traversal (256 files) and process-spawn-heavy work (eight children) currently miss the gate in the app and in the Linux VM reference. ASL is a compatibility layer today, not yet a performance-qualified one. Full data: [qualification](docs/qualification.md) and [performance](docs/performance.md).
+What runs today, measured on a Pixel 11 Pro XL: Node.js 26 builds a native addon and installs an offline npm package in 4.2 s. CPython 3.15 builds and installs a wheel in 8.5 s. Go 1.27 builds pure Go and cgo+SQLite programs. SQLite builds from the amalgamation. These are single observations, not a speed rating.
 
 ## Limits
 
-- **Trusted code only.** All projects share the app UID and private files. ASL is a compatibility environment, not a security boundary or sandbox.
-- Android can suspend or kill the worker; recovery can repeat unfinished commands, including external writes.
-- Both phones tested so far use 4 KiB pages. 16 KiB-page devices, interrupted extraction, low storage, and reboot recovery remain open.
-- The Linux (`HB_LINUX`) route is experimental and outside the performance-qualified set. Direct execution is the default.
-- Locally signed builds only — no distribution key, no third-party artifact verification yet.
-
-## Build
-
-```sh
-./hb fetch
-./hb build --offline
-./hb verify
-./hb sdk        # Android library + separate Linux image
-```
-
-## What we take from WSL — and what we don't
-
-Microsoft's Windows Subsystem for Linux is the obvious prior art, and the mirror image of this project. We take five lessons from the WSL record:
-
-1. **Syscall translation is a long tail, so design for the fallback first.** WSL 1 (2016, `lxcore.sys` pico processes) translated Linux syscalls onto the NT kernel and spent years chasing filesystem, signal, and `/proc` semantics. ASL answers the common calls without a stop and routes everything unusual through a stopped fallback — coverage grows without correctness depending on it.
-2. **Don't reach for a VM to escape the tail.** WSL 2 (2019) bought compatibility with a real kernel in a utility VM, and paid for it in cross-boundary filesystem performance, memory, and networking integration. On a phone, that cost is worse. ASL's bet is the opposite: stay native, stay in-process, accept a narrower compatibility surface.
-3. **Filesystem semantics are the product.** WSL's VolFs/DrvFs → 9P → ext4-on-VHDX evolution is a decade of learning that metadata, case, and link behavior matter more than raw throughput. ASL's path cache and emulated link store are the same lesson, learned early.
-4. **Interop is what makes the subsystem feel native.** WSL grew Windows↔Linux interop, localhost networking, and eventually WSLg. ASL's `xdg-open` OAuth bridge, host-assisted DNS, and `hb-host capabilities` follow that order: CLI first, GUI (Wayland) explicitly deferred.
-5. **Ship the lifecycle, not just the runtime.** One-command install, decoupled image updates, and preserved user state made WSL durable. ASL's image generations and upgrade contract aim at the same property.
-
-What we are **not** taking, yet: systemd and service management, GUI support, Docker/kernel features, a broad distro matrix, or a general security-boundary claim. WSL added each of those years after launch, on a desktop OS. ASL stays over its skis on none of them.
+- Trusted code only. All projects share one app UID. Compatibility, not a security boundary.
+- Android can suspend or kill the worker. Recovery can repeat unfinished commands.
+- Tested on 4 KiB-page phones. 16 KiB-page devices and reboot recovery remain open.
+- Locally signed builds only. No distribution key yet.
 
 ## Documents
 
-[Developer preview](docs/preview.md) · [Unified runtime](docs/ultra.md) · [Android SDK](docs/android-sdk.md) · [Build and run](docs/implementation.md) · [Compatibility](docs/compatibility.md) · [Qualification](docs/qualification.md) · [Performance](docs/performance.md) · [Next steps](docs/next-steps.md) · [MolmoWeb2 lessons](research/molmoweb2-lessons.md)
+[Preview guide](docs/preview.md) · [Unified runtime](docs/ultra.md) · [Android SDK](docs/android-sdk.md) · [Build and run](docs/implementation.md) · [Compatibility](docs/compatibility.md) · [Next steps](docs/next-steps.md) · [MolmoWeb2 lessons](research/molmoweb2-lessons.md) · [File-batch plan](research/file-batch-plan.md)
 
-Illustrated briefing: [rpmred.github.io/hyperbionic](https://rpmred.github.io/hyperbionic/)
+The mascot: the Linux penguin, evolved — no ears, iridescent skin. The penguin on the tin is not Tux and is not a promise of penguin-grade maturity. Alpha.3 is alpha.
