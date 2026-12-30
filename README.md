@@ -92,6 +92,6 @@ What we are **not** taking, yet: systemd and service management, GUI support, Do
 
 ## Documents
 
-[Developer preview](docs/preview.md) · [Unified runtime](docs/ultra.md) · [Android SDK](docs/android-sdk.md) · [Build and run](docs/implementation.md) · [Compatibility](docs/compatibility.md) · [Qualification](docs/qualification.md) · [Performance](docs/performance.md) · [Next steps](docs/next-steps.md)
+[Developer preview](docs/preview.md) · [Unified runtime](docs/ultra.md) · [Android SDK](docs/android-sdk.md) · [Build and run](docs/implementation.md) · [Compatibility](docs/compatibility.md) · [Qualification](docs/qualification.md) · [Performance](docs/performance.md) · [Next steps](docs/next-steps.md) · [MolmoWeb2 lessons](research/molmoweb2-lessons.md)
 
 Illustrated briefing: [rpmred.github.io/hyperbionic](https://rpmred.github.io/hyperbionic/)
