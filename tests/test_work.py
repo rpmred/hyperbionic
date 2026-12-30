@@ -33,16 +33,26 @@ class PreloadedTools(unittest.TestCase):
             "pnpm", "tsc", "python3", "pytest", "uv", "go", "rustc", "cargo",
             "xdg-open", "hb-apt", "apt-get", "apt", "dpkg",
         ):
+            if preload.PROFILE == "minimal" and cmd in (
+                "gcc", "node", "npm", "pnpm", "tsc", "pytest", "uv", "go", "rustc", "cargo",
+            ):
+                self.assertNotIn(cmd, manifest["commands"])
+                self.assertFalse((TREE / "usr/bin" / cmd).exists())
+                continue
             if preload.PROFILE == "compact" and cmd in ("cargo", "rustc"):
                 self.assertNotIn(cmd, manifest["commands"])
                 self.assertFalse((TREE / "usr/bin" / cmd).exists())
                 continue
             self.assertIn(cmd, manifest["commands"], cmd)
         self.assertTrue((TREE / "etc/ssl/certs/ca-certificates.crt").is_file())
+        self.assertTrue((TREE / "usr/lib/python3/dist-packages").is_dir())
         self.assertEqual((TREE / "etc/nsswitch.conf").read_text(), "hosts: files dns\n")
         base_pkgs = json.loads((TREE / "var/lib/hyperbionic/base-packages.json").read_text())
-        for pkg in ("libc6", "libc6-dev", "zlib1g", "libstdc++6"):
+        expected_base = ("libc6", "zlib1g", "libstdc++6") if preload.PROFILE == "minimal" else ("libc6", "libc6-dev", "zlib1g", "libstdc++6")
+        for pkg in expected_base:
             self.assertIn(pkg, base_pkgs, pkg)
+        if preload.PROFILE == "minimal":
+            self.assertNotIn("libc6-dev", base_pkgs)
 
 
 class JavaWorkStore(unittest.TestCase):

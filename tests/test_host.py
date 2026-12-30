@@ -7,6 +7,7 @@ import tempfile
 import unittest
 
 import json
+import preload
 from projects import projects
 from build import catalog, route, lib, TREE, ndk
 from elf import geometry, linux
@@ -21,10 +22,12 @@ class Routing(unittest.TestCase):
         self.jobs, self.suites = catalog()
 
     def test_inventory(self):
-        self.assertTrue(
-            {"host", "guest", "projects", "tools", "smoke", "reopen", "saved"}
-            <= self.suites.keys()
+        expected_suites = (
+            {"host", "guest", "projects", "smoke", "reopen", "saved"}
+            if preload.PROFILE == "minimal"
+            else {"host", "guest", "projects", "tools", "smoke", "reopen", "saved"}
         )
+        self.assertTrue(expected_suites <= self.suites.keys())
         for suite, items in self.suites.items():
             self.assertTrue(
                 items
@@ -36,8 +39,10 @@ class Routing(unittest.TestCase):
         self.assertEqual(route(self.jobs["direct.tree"]), 1)
         self.assertEqual(route(self.jobs["linux.tree"]), 2)
         self.assertEqual(route(self.jobs["baseline.tree"]), 0)
-        self.assertTrue(
-            {
+        expected_projects = (
+            {"python.pool", "links.make"}
+            if preload.PROFILE == "minimal"
+            else {
                 "node",
                 "python.wheel",
                 "python.pool",
@@ -47,8 +52,8 @@ class Routing(unittest.TestCase):
                 "sqlite.clean",
                 "sqlite.incremental",
             }
-            <= set(self.suites["projects"])
         )
+        self.assertTrue(expected_projects <= set(self.suites["projects"]))
 
     def test_reject_undeclared_artifacts(self):
         for changes in (
@@ -113,6 +118,9 @@ class ProjectInputs(unittest.TestCase):
 class Packaging(unittest.TestCase):
     def test_go_stdlib_packaging(self):
         go = TREE / "opt/go"
+        if preload.PROFILE == "minimal":
+            self.assertFalse(go.exists())
+            return
         for path in ("src/go/doc/doc.go", "src/go/doc/comment/doc.go"):
             self.assertTrue((go / path).is_file(), path)
         for path in ("doc", "test"):

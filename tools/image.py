@@ -88,13 +88,18 @@ def deb(path):
 
 def runtimes():
     opt = TREE / "opt"
-    for pattern, directory, exclude in [
-        # bsdtar exclusion patterns otherwise also match any suffix,
-        # including the standard library under go/src/go/doc.
-        ("go*.tar.gz", "go", ["^go/test", "^go/doc"]),
-        ("node*.xz", "node", []),
+    bundles = [
         ("python-linux.tar.gz", "python", []),
-    ]:
+    ]
+    if preload.PROFILE != "minimal":
+        bundles = [
+            # bsdtar exclusion patterns otherwise also match any suffix,
+            # including the standard library under go/src/go/doc.
+            ("go*.tar.gz", "go", ["^go/test", "^go/doc"]),
+            ("node*.xz", "node", []),
+            *bundles,
+        ]
+    for pattern, directory, exclude in bundles:
         dst = opt / directory
         dst.mkdir(parents=True)
         archive = next(CACHE / n for n in LOCK["artifacts"] if Path(n).match(pattern))
@@ -159,30 +164,37 @@ def base():
     for name in ("bin", "lib", "sbin"):
         (TREE / name).symlink_to("usr/" + name)
     # Mostly what the packages' installers would do.
-    for name, target in {
+    symlinks = {
         "sh": "dash",
-        "cc": "gcc",
-        "c89": "c89-gcc",
-        "c99": "c99-gcc",
-        "g++": "g++-14",
-        "c++": "g++",
         "awk": "mawk",
-        "yacc": "bison.yacc",
         "which": "which.debianutils",
-        "automake": "automake-1.17",
-        "aclocal": "aclocal-1.17",
         "python3": "../../opt/python/bin/python3",
-        "node": "../../opt/node/bin/node",
-        "npm": "../../opt/node/bin/npm",
-        "npx": "../../opt/node/bin/npx",
-        "go": "../../opt/go/bin/go",
-        "gofmt": "../../opt/go/bin/gofmt",
-    }.items():
+    }
+    if preload.PROFILE != "minimal":
+        symlinks.update(
+            {
+                "cc": "gcc",
+                "c89": "c89-gcc",
+                "c99": "c99-gcc",
+                "g++": "g++-14",
+                "c++": "g++",
+                "yacc": "bison.yacc",
+                "automake": "automake-1.17",
+                "aclocal": "aclocal-1.17",
+                "node": "../../opt/node/bin/node",
+                "npm": "../../opt/node/bin/npm",
+                "npx": "../../opt/node/bin/npx",
+                "go": "../../opt/go/bin/go",
+                "gofmt": "../../opt/go/bin/gofmt",
+            }
+        )
+    for name, target in symlinks.items():
         link = TREE / "usr/bin" / name
         if not link.is_symlink():
             link.symlink_to(target)
         link.resolve(strict=True)
     # Where Debian's packages of Python programs, such as meson, have their modules.
+    (TREE / "usr/lib/python3/dist-packages").mkdir(parents=True, exist_ok=True)
     site = next(TREE.glob("opt/python/lib/python3.*/site-packages"))
     (site / "debian.pth").write_text("/usr/lib/python3/dist-packages\n")
     preload.install(TREE, site)
@@ -231,10 +243,12 @@ def pack(programs):
     stamp.unlink(missing_ok=True)
     shutil.rmtree(TREE / "work/tests", ignore_errors=True)
     shutil.copytree(inputs, TREE / "work/tests")
-    shutil.copytree(SQL, TREE / "work/sqlite", dirs_exist_ok=True)
+    shutil.rmtree(TREE / "work/sqlite", ignore_errors=True)
     shutil.rmtree(TREE / "work/projects", ignore_errors=True)
-    for name, src, _ in projects():
-        shutil.copytree(src, TREE / "work/projects" / name)
+    if preload.PROFILE != "minimal":
+        shutil.copytree(SQL, TREE / "work/sqlite", dirs_exist_ok=True)
+        for name, src, _ in projects():
+            shutil.copytree(src, TREE / "work/projects" / name)
 
     # Dereference hard links only. Android's system tar cannot create hard links in app data.
     files = {}

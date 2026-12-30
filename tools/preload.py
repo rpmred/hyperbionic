@@ -12,10 +12,104 @@ import urllib.parse
 from inputs import CACHE, LOCK, ROOT, digest
 
 RUST_PACKAGES = {"rustc.deb", "cargo.deb", "libstd-rust-dev.deb", "libstd-rust-1.85.deb", "libllvm19.deb"}
+MINIMAL_OMIT = RUST_PACKAGES | {
+    "libz3-4.deb",
+    "gcc.deb",
+    "gcc-14.deb",
+    "gcc-14-aarch64-linux-gnu.deb",
+    "gcc-aarch64-linux-gnu.deb",
+    "g++-14.deb",
+    "g++-14-aarch64-linux-gnu.deb",
+    "cpp.deb",
+    "cpp-14.deb",
+    "cpp-14-aarch64-linux-gnu.deb",
+    "cpp-aarch64-linux-gnu.deb",
+    "libgcc-14-dev.deb",
+    "libstdc++-14-dev.deb",
+    "libc6-dev.deb",
+    "libc-dev-bin.deb",
+    "linux-libc-dev.deb",
+    "libcrypt-dev.deb",
+    "libsqlite3-dev.deb",
+    "libzstd-dev.deb",
+    "rpcsvc-proto.deb",
+    "binutils.deb",
+    "binutils-common.deb",
+    "binutils-aarch64-linux-gnu.deb",
+    "libbinutils.deb",
+    "libctf0.deb",
+    "libctf-nobfd0.deb",
+    "libgprofng0.deb",
+    "libsframe1.deb",
+    "libcc1-0.deb",
+    "libisl23.deb",
+    "libmpfr6.deb",
+    "libmpc3.deb",
+    "libubsan1.deb",
+    "libgomp1.deb",
+    "libitm1.deb",
+    "libatomic1.deb",
+    "tcc.deb",
+    "cmake.deb",
+    "cmake-data.deb",
+    "librhash1.deb",
+    "libjsoncpp26.deb",
+    "libuv1t64.deb",
+    "libarchive13t64.deb",
+    "ninja-build.deb",
+    "make.deb",
+    "meson.deb",
+    "bison.deb",
+    "flex.deb",
+    "m4.deb",
+    "autoconf.deb",
+    "automake.deb",
+    "autotools-dev.deb",
+    "libtool.deb",
+    "pkgconf.deb",
+    "pkgconf-bin.deb",
+    "libpkgconf3.deb",
+    "gettext.deb",
+    "gettext-base.deb",
+    "perl.deb",
+    "perl-base.deb",
+    "perl-modules-5.40.deb",
+    "libperl5.40.deb",
+    "liberror-perl.deb",
+    "libgdbm6t64.deb",
+    "libgdbm-compat4t64.deb",
+    "libdb5.3t64.deb",
+    "git-man.deb",
+}
 PROFILE = os.environ.get("HB_IMAGE_PROFILE", "full")
-if PROFILE not in {"compact", "full"}:
+if PROFILE not in {"minimal", "compact", "full"}:
     raise ValueError(f"unknown HB_IMAGE_PROFILE {PROFILE}")
-OMIT = RUST_PACKAGES if PROFILE == "compact" else set()
+OMIT = (
+    MINIMAL_OMIT
+    if PROFILE == "minimal"
+    else RUST_PACKAGES
+    if PROFILE == "compact"
+    else set()
+)
+
+MINIMAL_COMMANDS = (
+    "bash",
+    "git",
+    "rg",
+    "curl",
+    "openssl",
+    "sqlite3",
+    "python",
+    "python3",
+    "pip",
+    "pip3",
+    "xdg-open",
+    "hb-apt",
+    "hb-host",
+    "apt-get",
+    "apt",
+    "dpkg",
+)
 
 COMMANDS = (
     "bash",
@@ -85,38 +179,46 @@ def wheels(tree, site):
 
 
 def install(tree, site):
-    wheels(tree, site)
     bins = tree / "usr/bin"
-    for package in ("typescript", "pnpm"):
-        folder = tree / "opt" / package
-        folder.mkdir()
-        sp.run(
-            [
-                "bsdtar",
-                "-xf",
-                CACHE / (package + ".tgz"),
-                "-C",
-                folder,
-                "--strip-components",
-                "1",
-                "--exclude=*.exe",
-                "--exclude=*.node",
-            ],
-            check=True,
-        )
-    for name, target in {
-        "tsc": "typescript/bin/tsc",
-        "tsserver": "typescript/bin/tsserver",
-        "pnpm": "pnpm/bin/pnpm.cjs",
-        "pnpx": "pnpm/bin/pnpx.cjs",
-        "python": "python/bin/python3",
-        "pip": "python/bin/pip",
-        "pip3": "python/bin/pip3",
-    }.items():
+    if PROFILE != "minimal":
+        wheels(tree, site)
+        for package in ("typescript", "pnpm"):
+            folder = tree / "opt" / package
+            folder.mkdir()
+            sp.run(
+                [
+                    "bsdtar",
+                    "-xf",
+                    CACHE / (package + ".tgz"),
+                    "-C",
+                    folder,
+                    "--strip-components",
+                    "1",
+                    "--exclude=*.exe",
+                    "--exclude=*.node",
+                ],
+                check=True,
+            )
+        links = {
+            "tsc": "typescript/bin/tsc",
+            "tsserver": "typescript/bin/tsserver",
+            "pnpm": "pnpm/bin/pnpm.cjs",
+            "pnpx": "pnpm/bin/pnpx.cjs",
+            "python": "python/bin/python3",
+            "pip": "python/bin/pip",
+            "pip3": "python/bin/pip3",
+        }
+        pytest = bins / "pytest"
+        pytest.write_text('#!/bin/sh\nexec /opt/python/bin/python3 -m pytest "$@"\n')
+        pytest.chmod(0o755)
+    else:
+        links = {
+            "python": "python/bin/python3",
+            "pip": "python/bin/pip",
+            "pip3": "python/bin/pip3",
+        }
+    for name, target in links.items():
         (bins / name).symlink_to("../../opt/" + target)
-    pytest = bins / "pytest"
-    pytest.write_text('#!/bin/sh\nexec /opt/python/bin/python3 -m pytest "$@"\n')
-    pytest.chmod(0o755)
     for helper in ("xdg-open", "hb-apt", "hb-host"):
         dst = bins / helper
         shutil.copyfile(ROOT / "linux/bin" / helper, dst)
@@ -148,16 +250,17 @@ def install(tree, site):
     # never the current contents of a mutable workspace or an overridden PATH.
     inventory = tree / "usr/share/hyperbionic"
     inventory.mkdir()
-    # node-gyp checks the cache format before using the locked runtime headers.
-    node = tree / "opt/node"
-    header = (node / "include/node/node_version.h").read_text()
-    parts = dict(re.findall(r"^#define NODE_(MAJOR|MINOR|PATCH)_VERSION (\d+)$", header, re.M))
-    version = ".".join(parts[k] for k in ("MAJOR", "MINOR", "PATCH"))
-    gyp = node / "lib/node_modules/npm/node_modules/node-gyp/package.json"
-    seed = inventory / "node-gyp" / version
-    seed.mkdir(parents=True)
-    (seed / "installVersion").write_text(str(int(json.loads(gyp.read_text())["installVersion"])) + "\n")
-    (seed / "include").symlink_to(os.path.relpath(node / "include", seed))
+    if PROFILE != "minimal":
+        # node-gyp checks the cache format before using the locked runtime headers.
+        node = tree / "opt/node"
+        header = (node / "include/node/node_version.h").read_text()
+        parts = dict(re.findall(r"^#define NODE_(MAJOR|MINOR|PATCH)_VERSION (\d+)$", header, re.M))
+        version = ".".join(parts[k] for k in ("MAJOR", "MINOR", "PATCH"))
+        gyp = node / "lib/node_modules/npm/node_modules/node-gyp/package.json"
+        seed = inventory / "node-gyp" / version
+        seed.mkdir(parents=True)
+        (seed / "installVersion").write_text(str(int(json.loads(gyp.read_text())["installVersion"])) + "\n")
+        (seed / "include").symlink_to(os.path.relpath(node / "include", seed))
     (inventory / "tools.json").write_text(
         json.dumps(describe(tree), sort_keys=True) + "\n"
     )
@@ -165,7 +268,8 @@ def install(tree, site):
 
 def describe(tree):
     files = {}
-    for command in COMMANDS:
+    commands = MINIMAL_COMMANDS if PROFILE == "minimal" else COMMANDS
+    for command in commands:
         if PROFILE == "compact" and command in {"cargo", "rustc", "rustdoc"}:
             continue
         path = (tree / "usr/bin" / command).resolve(strict=True)

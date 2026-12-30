@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import preload
 import preview
 import work
 from build import TREE
@@ -45,6 +46,9 @@ class Preview(unittest.TestCase):
             )
 
     def test_header_seed(self):
+        if preload.PROFILE == "minimal":
+            self.assertFalse((TREE / "usr/share/hyperbionic/node-gyp").exists())
+            return
         (seed,) = (TREE / "usr/share/hyperbionic/node-gyp").iterdir()
         node = TREE / "opt/node"
         gyp = node / "lib/node_modules/npm/node_modules/node-gyp/package.json"

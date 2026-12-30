@@ -37,6 +37,21 @@ HB_IMAGE_PROFILE=compact ./hb work --preview --serial "$SERIAL" install
 
 The compact profile uses the same guest commands. Check the installed tools in `/usr/share/hyperbionic/tools.json`. To add Rust later use `hb-apt install rustc cargo` in Linux. Repository versions can differ from the full image. Rebuild the default with `./hb preview` to restore the full local build tree. The [compatibility guide](compatibility.md) covers the test controls, Android bridge and optional Wayland probe.
 
+## Minimal build
+
+Use `./hb preview --minimal` for the lean base Linux image (84 MiB APK, 213 MiB unpacked) when you do not want prebundled Go, Node.js, Rust, LLVM, or C/C++ compilers. It keeps Debian userspace (`bash`, coreutils, `find`, `grep`, `sed`, `awk`, `diff`, `patch`, `tar`, `gzip`, `bzip2`, `xz`, `zstd`, `file`, `ps`), `git`, `rg`, `curl`, `openssl`, `sqlite3`, CA certificates, Python 3.15 (`/opt/python`), `hb-apt`, `xdg-open`, and `hb-host`. Install compilers and runtimes on demand with `hb-apt install` (for example `hb-apt install nodejs` or `hb-apt install gcc g++ make`).
+
+```sh
+./hb preview --minimal
+(cd .build/preview-minimal && shasum -a 256 -c SHA256SUMS)
+HB_IMAGE_PROFILE=minimal ./hb work --preview install
+./hb work --preview start
+./hb exec --preview -- hb-apt install nodejs
+./hb exec --preview -- node --version
+```
+
+The build host still verifies the full input cache. Rebuild the default with `./hb preview` to restore the full local build tree.
+
 ## Upgrade contract
 
 1. Check all sessions for unfinished work with `./hb work --preview --serial "$SERIAL" list` and `status JOB`. Include `--session NAME` before the action for named sessions. Finish jobs, export important outputs and stop the worker. The installer refuses a running preview.

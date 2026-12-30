@@ -13,7 +13,7 @@ from phone import require
 PACKAGE = "dev.hyperbionic.preview"
 VERSION = "0.1.0-alpha.3"
 CODE = 4
-OUT = build.OUT / ("preview-compact" if preload.PROFILE == "compact" else "preview")
+OUT = build.OUT / ("preview" if preload.PROFILE == "full" else f"preview-{preload.PROFILE}")
 APK = OUT / "hyperbionic.apk"
 
 

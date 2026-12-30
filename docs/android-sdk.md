@@ -4,7 +4,7 @@ The Java API runs trusted ARM64 Linux software under the owning Android applicat
 
 ## Build
 
-After `./hb fetch`, run `./hb sdk` for the full image or `./hb sdk --compact` to omit the Rust toolchain and LLVM 19. Select the corresponding output directory under `.build/sdk/full` or `.build/sdk/compact`. Verify the pair using `shasum -a 256 -c SHA256SUMS` inside that directory.
+After `./hb fetch`, run `./hb sdk` for the full image, `./hb sdk --compact` to omit the Rust toolchain and LLVM 19, or `./hb sdk --minimal` for the lean 80 MiB image without prebundled Go, Node.js, Rust, LLVM, or C/C++ toolchains. Select the corresponding output directory under `.build/sdk/full`, `.build/sdk/compact`, or `.build/sdk/minimal`. Verify the pair using `shasum -a 256 -c SHA256SUMS` inside that directory.
 
 | File | Contents |
 |---|---|

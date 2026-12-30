@@ -8,12 +8,54 @@ import zipfile
 
 from inputs import ROOT, LOCK, digest, fetch
 from image import OUT, TREE, ASSETS, base, pack
+import preload
 
 sys.path.insert(0, str(ROOT / "tests"))
 from catalog import catalog as fixtures, ELF_ROOTS
 from projects import projects
 import elf
 from phone import PACKAGE, BESIDE
+
+MINIMAL_ELF_ROOTS = [
+    "/usr/bin/probe",
+    "/usr/bin/hello",
+    "/bin/sh",
+    *[
+        "/usr/bin/" + name
+        for name in """bash awk sed grep find xargs diff cmp tar gzip bzip2 xz zstd patch
+        file git rg curl openssl sqlite3 ps getopt flock ls cp mv rm mkdir ln cat install
+        sort env uname tr head tail getconf iconv""".split()
+    ],
+    "/opt/python/bin/python3",
+    "/usr/lib/aarch64-linux-gnu/libsqlite3.so.0",
+    *[
+        "/opt/python/lib/python3.15/lib-dynload/"
+        + name
+        + ".cpython-315-aarch64-linux-gnu.so"
+        for name in ("_sqlite3", "_multiprocessing", "_posixshmem")
+    ],
+]
+
+MINIMAL_DROP_JOBS = frozenset(
+    {
+        "node.version",
+        "go.version",
+        "node",
+        "python.wheel",
+        "go.std",
+        "go.pure",
+        "go.cgo",
+        "sqlite.clean",
+        "sqlite.incremental",
+        "sqlite.reopen",
+        "go.reopen",
+        "cgo.reopen",
+        "tools.autotools",
+        "tools.cmake",
+        "tools.meson",
+        "tools.git",
+    }
+)
 
 cfg = LOCK["toolchain"]
 sdk = Path(os.environ.get("ANDROID_HOME", Path.home() / "Library/Android/sdk"))
@@ -26,6 +68,14 @@ apk = OUT / "hyperbionic.apk"
 
 def catalog():
     jobs, suites = fixtures()
+    if preload.PROFILE == "minimal":
+        jobs = {k: v for k, v in jobs.items() if k not in MINIMAL_DROP_JOBS}
+        suites = {
+            k: [j for j in v if j not in MINIMAL_DROP_JOBS]
+            for k, v in suites.items()
+        }
+        suites = {k: v for k, v in suites.items() if v}
+        return jobs, suites
     for name, src, project in projects():
         project["env"] = [
             "LANG=C",
@@ -39,8 +89,9 @@ def catalog():
 
 
 def required_elfs(jobs):
+    roots = MINIMAL_ELF_ROOTS if preload.PROFILE == "minimal" else ELF_ROOTS
     return sorted(
-        set(ELF_ROOTS) | {path for j in jobs.values() for path in j.get("requires", [])}
+        set(roots) | {path for j in jobs.values() for path in j.get("requires", [])}
     )
 
 
