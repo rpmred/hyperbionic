@@ -1,5 +1,6 @@
 <p align="center">
-  <img src="docs/assets/asl-penguin.png" alt="Android Subsystem for Linux mascot: an iridescent penguin with no ears" width="220">
+  <img width="220" alt="asl_logo_cutout" src="https://github.com/user-attachments/assets/3e872a62-24ad-4465-b769-d318c50b6512" />
+
 </p>
 
 # Android Subsystem for Linux
