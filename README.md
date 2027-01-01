@@ -34,8 +34,7 @@ Both packages are the same runtime, same engine, same signing key. Light install
 
 One authorized ARM64 phone (API 34+), auto-detected when a single device is attached. Long jobs survive disconnects; `./hb work` lists, rejoins, and cancels them. Guest `xdg-open` opens OAuth in Chrome and returns the callback. See the [preview guide](docs/preview.md).
 
-## Performance, shown straight
-
+## Perf
 <p align="center">
   <img src="docs/assets/performance.svg" alt="Cell-shaded bar chart of overhead versus native on a Pixel: compute +1.8 percent inside the 10 percent gate, child programs and file traversal outside the gate, Linux route highest" width="100%">
 </p>
@@ -51,8 +50,4 @@ What runs today, measured on a Pixel 11 Pro XL: Node.js 26 builds a native addon
 - Tested on 4 KiB-page phones. 16 KiB-page devices and reboot recovery remain open.
 - Locally signed builds only. No distribution key yet.
 
-## Documents
-
-[Preview guide](docs/preview.md) · [Unified runtime](docs/ultra.md) · [Android SDK](docs/android-sdk.md) · [Build and run](docs/implementation.md) · [Compatibility](docs/compatibility.md) · [Next steps](docs/next-steps.md) · [MolmoWeb2 lessons](research/molmoweb2-lessons.md) · [File-batch plan](research/file-batch-plan.md)
-
-The mascot: the Linux penguin, evolved — no ears, iridescent skin. The penguin on the tin is not Tux and is not a promise of penguin-grade maturity. Alpha.3 is alpha.
+##
